@@ -234,13 +234,14 @@ License: MIT
 LicenseUrl: https://github.com/maybk/librikit/blob/HEAD/LICENSE
 ShortDescription: Desktop workbench for books and long-form text
 Tags:
-- batch
 - book
 - chapter
+- ebook
 - markdown
 - novel
-- text
-- workbench
+- text-processing
+- text-splitter
+- txt
 ReleaseNotesUrl: https://github.com/maybk/librikit/releases/tag/v${version}
 ManifestType: defaultLocale
 ManifestVersion: ${winget_schema_ver}
@@ -256,12 +257,13 @@ PackageName: LibriKit
 ShortDescription: 面向书籍与长篇文本的桌面工作台
 Tags:
 - markdown
-- text
+- txt
+- 电子书
 - 书籍
 - 章节
 - 长文本
 - 小说
-- 工作台
+- 文本处理
 ManifestType: locale
 ManifestVersion: ${winget_schema_ver}
 EOF

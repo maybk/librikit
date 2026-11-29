@@ -2,7 +2,7 @@ name: Rolling
 
 on:
   schedule:
-    - cron: '17 19 * * *' # 每日 03:17 (UTC+8)
+    - cron: '17 21 * * *' # 每日 05:17 (UTC+8)
   workflow_dispatch:
     inputs:
       force:

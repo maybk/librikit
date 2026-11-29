@@ -17,7 +17,7 @@ done
 
 for required in \
   'schedule:' \
-  "- cron: '17 19 * * *'" \
+  "- cron: '17 21 * * *'" \
   'workflow_dispatch:' \
   'force:' \
   "github.event_name == 'schedule'" \
