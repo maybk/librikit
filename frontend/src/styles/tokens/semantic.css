@@ -1,0 +1,131 @@
+/* ==========================================================================
+ * Kit Instrument · Semantic Tokens & Tone System
+ * ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Surface Elevation Hierarchy (Light) */
+  --surface-0: var(--kit-graphite-1);
+  --surface-1: oklch(1 0 0);
+  --surface-2: var(--kit-graphite-2);
+  --surface-3: var(--kit-graphite-3);
+
+  /* shadcn-vue Semantic Tokens */
+  --background: var(--surface-0);
+  --foreground: var(--kit-graphite-12);
+
+  --card: var(--surface-1);
+  --card-foreground: var(--kit-graphite-12);
+
+  --popover: oklch(1 0 0);
+  --popover-foreground: var(--kit-graphite-12);
+
+  --primary: var(--brand-solid);
+  --primary-foreground: var(--brand-on-solid);
+
+  --secondary: var(--kit-graphite-2);
+  --secondary-foreground: var(--kit-graphite-11);
+
+  --muted: var(--kit-graphite-2);
+  --muted-foreground: var(--kit-graphite-10);
+
+  --accent: var(--kit-graphite-3);
+  --accent-foreground: var(--kit-graphite-12);
+
+  --destructive: var(--kit-red-solid);
+  --destructive-foreground: oklch(1 0 0);
+
+  --border-subtle: color-mix(in oklab, var(--kit-graphite-5) 58%, transparent);
+  --border: var(--kit-graphite-5);
+  --border-strong: var(--kit-graphite-6);
+  --input: var(--kit-graphite-6);
+  --ring: var(--brand-solid);
+  --selection-bg: var(--brand-selection);
+
+  --sidebar: var(--kit-graphite-2);
+  --sidebar-foreground: var(--kit-graphite-11);
+  --sidebar-accent: oklch(1 0 0);
+  --sidebar-border: var(--kit-graphite-5);
+
+  /* 6-Tone Semantic System (neutral / brand / info / success / warning / danger) */
+  --tone-neutral-solid: var(--kit-graphite-9);
+  --tone-neutral-fg: var(--kit-graphite-10);
+  --tone-neutral-soft: var(--kit-graphite-3);
+  --tone-neutral-border: var(--kit-graphite-6);
+
+  --tone-brand-solid: var(--brand-solid);
+  --tone-brand-fg: var(--brand-fg);
+  --tone-brand-soft: var(--brand-soft);
+  --tone-brand-border: var(--brand-border);
+
+  --tone-info-solid: var(--kit-sky-solid);
+  --tone-info-fg: var(--kit-sky-fg);
+  --tone-info-soft: var(--kit-sky-soft);
+  --tone-info-border: var(--kit-sky-border);
+
+  --tone-success-solid: var(--kit-emerald-solid);
+  --tone-success-fg: var(--kit-emerald-fg);
+  --tone-success-soft: var(--kit-emerald-soft);
+  --tone-success-border: var(--kit-emerald-border);
+
+  --tone-warning-solid: var(--kit-amber-solid);
+  --tone-warning-fg: var(--kit-amber-fg);
+  --tone-warning-soft: var(--kit-amber-soft);
+  --tone-warning-border: var(--kit-amber-border);
+
+  --tone-danger-solid: var(--kit-red-solid);
+  --tone-danger-fg: var(--kit-red-fg);
+  --tone-danger-soft: var(--kit-red-soft);
+  --tone-danger-border: var(--kit-red-border);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Surface Elevation Hierarchy (Dark) */
+  --surface-0: var(--kit-graphite-1);
+  --surface-1: var(--kit-graphite-2);
+  --surface-2: var(--kit-graphite-3);
+  --surface-3: var(--kit-graphite-4);
+
+  --background: var(--surface-0);
+  --foreground: var(--kit-graphite-12);
+
+  --card: var(--surface-1);
+  --card-foreground: var(--kit-graphite-12);
+
+  --popover: var(--surface-2);
+  --popover-foreground: var(--kit-graphite-12);
+
+  --primary: var(--brand-solid);
+  --primary-foreground: var(--brand-on-solid);
+
+  --secondary: var(--kit-graphite-3);
+  --secondary-foreground: var(--kit-graphite-11);
+
+  --muted: var(--kit-graphite-3);
+  --muted-foreground: var(--kit-graphite-10);
+
+  --accent: var(--kit-graphite-4);
+  --accent-foreground: var(--kit-graphite-12);
+
+  --destructive: var(--kit-red-solid);
+  --destructive-foreground: oklch(1 0 0);
+
+  --border-subtle: oklch(1 0 0 / 0.055);
+  --border: oklch(1 0 0 / 0.085);
+  --border-strong: oklch(1 0 0 / 0.14);
+  --input: oklch(1 0 0 / 0.12);
+  --ring: var(--brand-fg);
+
+  --sidebar: oklch(0.14 0.015 234);
+  --sidebar-foreground: var(--kit-graphite-11);
+  --sidebar-accent: var(--kit-graphite-3);
+  --sidebar-border: oklch(1 0 0 / 0.075);
+
+  --tone-neutral-solid: var(--kit-graphite-9);
+  --tone-neutral-fg: var(--kit-graphite-10);
+  --tone-neutral-soft: oklch(1 0 0 / 0.07);
+  --tone-neutral-border: oklch(1 0 0 / 0.14);
+}

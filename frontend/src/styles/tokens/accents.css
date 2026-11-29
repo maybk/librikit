@@ -1,0 +1,35 @@
+/* ==========================================================================
+ * Kit Instrument · Brand Accent Alias Layer
+ * Supports data-accent="kit" (default) | "pine" | "ink"
+ * ========================================================================== */
+
+:root,
+:root[data-accent='kit'] {
+  --brand-soft: var(--kit-cobalt-soft);
+  --brand-border: var(--kit-cobalt-border);
+  --brand-selection: var(--kit-cobalt-selection);
+  --brand-solid: var(--kit-cobalt-solid);
+  --brand-hover: var(--kit-cobalt-hover);
+  --brand-fg: var(--kit-cobalt-fg);
+  --brand-on-solid: var(--kit-cobalt-on-solid);
+}
+
+:root[data-accent='pine'] {
+  --brand-soft: var(--kit-pine-soft);
+  --brand-border: var(--kit-pine-border);
+  --brand-selection: var(--kit-pine-selection);
+  --brand-solid: var(--kit-pine-solid);
+  --brand-hover: var(--kit-pine-hover);
+  --brand-fg: var(--kit-pine-fg);
+  --brand-on-solid: var(--kit-pine-on-solid);
+}
+
+:root[data-accent='ink'] {
+  --brand-soft: var(--kit-ink-soft);
+  --brand-border: var(--kit-ink-border);
+  --brand-selection: var(--kit-ink-selection);
+  --brand-solid: var(--kit-ink-solid);
+  --brand-hover: var(--kit-ink-hover);
+  --brand-fg: var(--kit-ink-fg);
+  --brand-on-solid: var(--kit-ink-on-solid);
+}

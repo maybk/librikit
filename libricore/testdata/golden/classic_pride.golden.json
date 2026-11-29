@@ -1,0 +1,15 @@
+{
+  "expectedStyle": "part_volume_chapter",
+  "expectedRule": "builtin:en-chapter",
+  "headings": [
+    { "title": "Preface", "level": "part", "kind": "special" },
+    { "title": "Volume I", "level": "part", "kind": "heading" },
+    { "title": "Chapter I", "level": "chapter", "kind": "heading" },
+    { "title": "Chapter II", "level": "chapter", "kind": "heading" },
+    { "title": "Chapter III", "level": "chapter", "kind": "heading" },
+    { "title": "Volume II", "level": "part", "kind": "heading" },
+    { "title": "Chapter IV", "level": "chapter", "kind": "heading" },
+    { "title": "Chapter V", "level": "chapter", "kind": "heading" },
+    { "title": "Afterword", "level": "part", "kind": "special" }
+  ]
+}

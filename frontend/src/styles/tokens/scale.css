@@ -1,0 +1,66 @@
+/* ==========================================================================
+ * Kit Instrument · Scale, Geometry, Shadows & Motion Tokens
+ * ========================================================================== */
+
+:root {
+  /* Radius Scale */
+  --radius: 0.625rem; /* 10px */
+
+  /* Desktop Chrome Geometry Contract */
+  --desktop-chrome-height: 3.25rem;
+  --desktop-chrome-macos-leading-inset: 5.75rem;
+  --desktop-chrome-min-drag-width: 6rem;
+
+  /* Page Spatial & Rail Geometry Contract */
+  --layout-page-px: 1.5rem; /* 24px */
+  --layout-page-pt: 0.875rem; /* 14px */
+  --layout-page-pb: 1.25rem; /* 20px */
+  --layout-page-gap: 1rem; /* 16px */
+  --layout-rail-width: 21rem; /* 336px */
+  --layout-list-width: 19.5rem; /* 312px */
+  --layout-sheet-width: 24rem; /* 384px */
+  --layout-card-min-width: 18.5rem; /* 296px */
+
+  /* Dialog Geometry Contract */
+  --dialog-top-offset: clamp(1.25rem, 4vh, 2.5rem);
+  --dialog-fixed-height: 48rem; /* 768px */
+
+  /* Typography Families */
+  --app-font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI Variable Text',
+    'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --app-font-mono:
+    'SF Mono', 'Cascadia Mono', 'JetBrains Mono', ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+  /* Reading Surface Typography Contract */
+  --reading-body-size: 15px;
+  --reading-body-leading: 1.72;
+  --reading-heading-size: 17px;
+  --reading-heading-leading: 1.55;
+  --reading-gutter-height: 26px;
+
+  /* Elevation & Shadows (Light) */
+  --shadow-card:
+    0px 0px 0px 1px oklch(0 0 0 / 0.06), 0px 1px 2px -1px oklch(0 0 0 / 0.05),
+    0px 3px 8px -2px oklch(0 0 0 / 0.045);
+  --shadow-card-hover:
+    0px 0px 0px 1px oklch(0 0 0 / 0.105), 0px 3px 6px -2px oklch(0 0 0 / 0.075),
+    0px 8px 18px -4px oklch(0 0 0 / 0.075);
+  --shadow-control: 0px 1px 2px 0px oklch(0 0 0 / 0.045);
+  --shadow-overlay:
+    0px 0px 0px 1px oklch(0 0 0 / 0.07), 0px 12px 32px -6px oklch(0 0 0 / 0.14),
+    0px 4px 12px -2px oklch(0 0 0 / 0.06);
+
+  /* Motion Timing */
+  --dur-fast: 100ms;
+  --dur-base: 160ms;
+  --dur-slow: 220ms;
+  --ease-out-kit: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.dark {
+  --shadow-card: 0px 0px 0px 1px oklch(1 0 0 / 0.085), 0px 4px 12px -2px oklch(0 0 0 / 0.34);
+  --shadow-card-hover: 0px 0px 0px 1px oklch(1 0 0 / 0.15), 0px 8px 20px -4px oklch(0 0 0 / 0.48);
+  --shadow-control: 0px 1px 2px 0px oklch(0 0 0 / 0.26);
+  --shadow-overlay: 0px 0px 0px 1px oklch(1 0 0 / 0.1), 0px 16px 40px -8px oklch(0 0 0 / 0.56);
+}

@@ -1,0 +1,14 @@
+.DS_Store
+.task
+.wails
+bin
+dist
+node_modules
+references
+frontend/dist
+frontend/node_modules
+frontend/.eslintcache
+frontend/.vite-hooks
+build/linux/appimage/build
+build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+/.planning/

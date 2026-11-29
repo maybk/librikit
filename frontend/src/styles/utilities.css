@@ -1,0 +1,271 @@
+/* ==========================================================================
+ * Kit Instrument · Desktop Chrome, Surface & Theme Utilities
+ * ========================================================================== */
+
+@layer components {
+  .surface-card {
+    background-color: var(--card);
+    color: var(--card-foreground);
+    box-shadow: var(--shadow-card);
+  }
+
+  .surface-card-interactive {
+    background-color: var(--card);
+    color: var(--card-foreground);
+    box-shadow: var(--shadow-card);
+    transition-property: box-shadow, background-color, border-color, transform, scale;
+    transition-duration: var(--dur-base);
+    transition-timing-function: var(--ease-out-kit);
+  }
+
+  .surface-card-interactive:hover {
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  .surface-inset {
+    background-color: color-mix(in oklab, var(--surface-2) 78%, transparent);
+    border: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+  }
+}
+
+@layer utilities {
+  .app-drag-region {
+    --wails-draggable: drag;
+    -webkit-app-region: drag;
+  }
+
+  .app-no-drag {
+    --wails-draggable: no-drag;
+    -webkit-app-region: no-drag;
+  }
+
+  /* 光学垂直居中：裁切纯拉丁/等宽数字字体的上下冗余度量。
+     仅用于不含 CJK 汉字的短令牌，且必须作用于直接包裹文本的块级或 flex 子项元素。 */
+  .text-box-cap {
+    text-box: trim-both cap alphabetic;
+  }
+
+  /* 语义色温渐变表面：随亮暗模式与三套主题色自适应，保持克制通透。 */
+  .surface-tone-brand {
+    background-image: linear-gradient(
+      108deg,
+      color-mix(in oklab, var(--tone-brand-soft) 52%, var(--card)) 0%,
+      var(--card) 58%
+    );
+  }
+
+  .surface-tone-info {
+    background-image: linear-gradient(
+      108deg,
+      color-mix(in oklab, var(--tone-info-soft) 68%, var(--card)) 0%,
+      var(--card) 60%
+    );
+  }
+
+  .surface-tone-success {
+    background-image: linear-gradient(
+      108deg,
+      color-mix(in oklab, var(--tone-success-soft) 82%, var(--card)) 0%,
+      var(--card) 62%
+    );
+  }
+
+  .surface-tone-warning {
+    background-image: linear-gradient(
+      108deg,
+      color-mix(in oklab, var(--tone-warning-soft) 72%, var(--card)) 0%,
+      var(--card) 60%
+    );
+  }
+
+  .surface-tone-danger {
+    background-image: linear-gradient(
+      108deg,
+      color-mix(in oklab, var(--tone-danger-soft) 78%, var(--card)) 0%,
+      var(--card) 62%
+    );
+  }
+
+  .dialog-scroll-body {
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+  }
+
+  /* 切换强调色时暂停过渡，避免元素参差变色（明暗切换由 useColorMode 处理）。 */
+  html.accent-switching *,
+  html.accent-switching *::before,
+  html.accent-switching *::after {
+    transition: none !important;
+  }
+
+  /* 可排序列表拖拽态：悬浮项保持卡片光学表面，占位槽弱化，拖拽态抑制悬停，落位帧冻结过渡防止闪烁。 */
+  .sortable-drag-item {
+    background-color: var(--card) !important;
+    color: var(--card-foreground);
+    border-color: var(--tone-brand-border) !important;
+    box-shadow: var(--shadow-card-hover);
+    opacity: 0.96 !important;
+    cursor: grabbing !important;
+  }
+
+  .sortable-ghost-item {
+    background-color: var(--tone-brand-soft) !important;
+    border-color: var(--tone-brand-border) !important;
+  }
+
+  .sortable-ghost-item > * {
+    opacity: 0.32;
+  }
+
+  [data-sortable-dragging],
+  [data-sortable-dragging] * {
+    cursor: grabbing !important;
+    user-select: none;
+  }
+
+  [data-sortable-dragging]
+    > [data-slot='list-item']:not([data-selected='true']):not(.sortable-ghost-item):hover {
+    background-color: var(--card);
+    border-color: var(--border);
+  }
+
+  [data-sortable-settling],
+  [data-sortable-settling] * {
+    transition: none !important;
+  }
+
+  .update-progress-indeterminate {
+    animation: update-progress-slide 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+}
+
+@keyframes update-progress-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes status-halo {
+  0% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+  75%,
+  100% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+}
+
+/* 仪表盘状态提示叠卡栈平滑折叠过渡：位于 @layer utilities 之外，稳定覆盖静止轨道与间距类。 */
+.notice-stack-enter-active,
+.notice-stack-leave-active {
+  overflow: hidden;
+}
+
+.notice-stack-enter-active {
+  transition:
+    grid-template-rows var(--dur-slow) var(--ease-out-kit),
+    margin-top var(--dur-slow) var(--ease-out-kit),
+    translate var(--dur-slow) var(--ease-out-kit),
+    opacity var(--dur-base) ease-out 30ms;
+}
+
+.notice-stack-leave-active {
+  pointer-events: none;
+  transition:
+    grid-template-rows 200ms var(--ease-out-kit),
+    margin-top 200ms var(--ease-out-kit),
+    translate var(--dur-base) ease-out,
+    opacity 140ms ease-out;
+}
+
+.notice-stack-enter-from,
+.notice-stack-leave-to {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  opacity: 0;
+  translate: 0 -6px;
+}
+
+.notice-fold-enter-active,
+.notice-fold-leave-active {
+  overflow: hidden;
+}
+
+.notice-fold-enter-active {
+  transition:
+    grid-template-rows var(--dur-slow) var(--ease-out-kit),
+    opacity var(--dur-base) ease-out 30ms;
+}
+
+.notice-fold-leave-active {
+  pointer-events: none;
+  transition:
+    grid-template-rows 180ms var(--ease-out-kit),
+    opacity 130ms ease-out;
+}
+
+.notice-fold-enter-from,
+.notice-fold-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.notice-item-enter-active,
+.notice-item-leave-active {
+  overflow: hidden;
+}
+
+.notice-item-enter-active {
+  transition:
+    grid-template-rows var(--dur-slow) var(--ease-out-kit),
+    margin-top var(--dur-slow) var(--ease-out-kit),
+    opacity var(--dur-base) ease-out 30ms;
+}
+
+.notice-item-leave-active {
+  pointer-events: none;
+  transition:
+    grid-template-rows 180ms var(--ease-out-kit),
+    margin-top 180ms var(--ease-out-kit),
+    opacity 130ms ease-out;
+}
+
+.notice-item-enter-from,
+.notice-item-leave-to {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  opacity: 0;
+}
+
+/* 通用表单条件区块平滑折叠过渡：位于 @layer utilities 之外，同步收拢网格轨道与块向边距。 */
+.collapse-section-enter-active,
+.collapse-section-leave-active {
+  overflow: hidden;
+}
+
+.collapse-section-enter-active {
+  transition:
+    grid-template-rows var(--dur-slow) var(--ease-out-kit),
+    margin-block var(--dur-slow) var(--ease-out-kit),
+    opacity var(--dur-base) ease-out 30ms;
+}
+
+.collapse-section-leave-active {
+  pointer-events: none;
+  transition:
+    grid-template-rows 180ms var(--ease-out-kit),
+    margin-block 180ms var(--ease-out-kit),
+    opacity 130ms ease-out;
+}
+
+.collapse-section-enter-from,
+.collapse-section-leave-to {
+  grid-template-rows: 0fr;
+  margin-block: 0;
+  opacity: 0;
+}

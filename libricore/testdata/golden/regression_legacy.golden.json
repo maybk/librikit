@@ -1,0 +1,11 @@
+{
+  "expectedStyle": "volume_chapter",
+  "expectedRule": "builtin:cn-chapter",
+  "headings": [
+    { "title": "第一卷 启明之海", "level": "volume", "kind": "heading" },
+    { "title": "卷一 第一章 初见星港", "level": "chapter", "kind": "heading" },
+    { "title": "卷一 第二章 暗涌", "level": "chapter", "kind": "heading" },
+    { "title": "卷一 第三章 破雾", "level": "chapter", "kind": "heading" },
+    { "title": "番外 守灯人的笔记", "level": "volume", "kind": "special" }
+  ]
+}

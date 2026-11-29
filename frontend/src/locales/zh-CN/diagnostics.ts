@@ -1,0 +1,66 @@
+export const diagnostics = {
+  panelTitle: '结构诊断',
+  empty: '暂无结构告警',
+  ignoreCategory: '忽略此类',
+  attachAllSuspicious: '全部并入上一章',
+  lineTag: '第 {line} 行',
+  itemCount: '{count} 处',
+  codes: {
+    textioLowConfidence: {
+      title: '编码置信度较低',
+      detail: '识别为 {charset}（置信度 {confidence}），请核对正文或手动切换编码。',
+    },
+    textioMaybeWrongCharset: {
+      title: '疑似编码误判',
+      detail: '发现 {lines} 行疑似乱码，建议切换编码重新读取。',
+    },
+    cleanMojibakeLine: {
+      title: '疑似乱码行',
+      detail: '乱码评分 {score}，仅标记提示，不自动改写。',
+    },
+    outlineNoHeading: {
+      title: '未识别到章节标题',
+      detail: '已按全文单节点处理，可在「识别」中切换或自定义规则。',
+    },
+    outlineLowStructureScore: {
+      title: '结构得分偏低',
+      detail: '候选规则 {rule} 综合分仅 {score}，建议核对目录树或手动指定规则。',
+    },
+    outlineOrdinalGap: {
+      title: '章节序号跳号',
+      detail: '「{after}」与「{before}」之间疑似缺少第 {missing} 章。',
+    },
+    outlineOrdinalReorder: {
+      title: '章节序号乱序',
+      detail: '序号从 {from} 回退至 {to}，请确认是否乱序或误判。',
+    },
+    outlineDuplicateTitle: {
+      title: '重复章节标题',
+      detail: '「{title}」与前文标题重复，请确认是否重复粘贴或分节。',
+    },
+    outlineLevelJump: {
+      title: '层级跳变',
+      detail: '节点层级由 {from} 跳至 {to}，请核对卷/章归属。',
+    },
+    outlineOversized: {
+      title: '超大章节',
+      detail: '正文共 {runes} 字，远高于均值，可能漏识别中间标题。',
+    },
+    outlineTinyChapter: {
+      title: '极短章节',
+      detail: '正文仅 {runes} 字，可能是目录页、空章或误判标题。',
+    },
+    outlineSuspiciousTitle: {
+      title: '疑似误判标题',
+      detail: '「{title}」具有正文特征，可按需「并入上一章」。',
+    },
+    outlineAuthorNote: {
+      title: '疑似作者感言',
+      detail: '「{title}」疑似非正文，可按需排除或并入邻近章节。',
+    },
+    outlineRecovered: {
+      title: '跳号回补章节',
+      detail: '在缺号区间找回候选章节（序号 {ordinal}），请复核。',
+    },
+  },
+}

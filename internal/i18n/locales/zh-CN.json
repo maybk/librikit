@@ -1,0 +1,206 @@
+{
+  "errors": {
+    "internal_error": {
+      "title": "操作未完成",
+      "hint": "发生未预期的内部错误，请查看日志后重试。"
+    },
+    "invalid_config": {
+      "title": "配置参数无效",
+      "hint": "请检查输入项格式与取值范围后重试。"
+    },
+    "not_found": {
+      "title": "未找到目标项",
+      "hint": "目标资源不存在或已被移除。"
+    },
+    "busy": {
+      "title": "正在处理中",
+      "hint": "请等待当前操作完成后再试。"
+    },
+    "elevation_required": {
+      "title": "需要管理员权限",
+      "hint": "目标目录受系统保护，需要管理员权限才能完成替换。"
+    },
+    "elevation_cancelled": {
+      "title": "已取消授权",
+      "hint": "未授予管理员权限，本次操作已取消。"
+    },
+    "task.interrupted": {
+      "title": "任务已中断",
+      "hint": "上次应用关闭时任务尚未完成，可一键重试。"
+    },
+    "task.storage": {
+      "title": "任务记录读写失败",
+      "hint": "请检查应用数据目录的权限与可用空间，必要时检查 tasks.json 文件。"
+    },
+    "task.queue_full": {
+      "title": "任务队列已满",
+      "hint": "请等待部分任务完成或清理队列后再提交。"
+    },
+    "preset.read_only": {
+      "title": "内置预设不可修改",
+      "hint": "请先复制为用户预设后再进行编辑。"
+    },
+    "preset.in_use": {
+      "title": "预设正在被引用",
+      "hint": "请先解除相关配方对此预设的引用后再删除。"
+    },
+    "preset.invalid": {
+      "title": "预设格式无效",
+      "hint": "请检查预设文件内容或字段约束后重试。"
+    },
+    "update_check_failed": {
+      "title": "检查更新失败",
+      "hint": "无法获取最新版本信息，请检查网络连接后重试。"
+    },
+    "update_download_failed": {
+      "title": "下载更新失败",
+      "hint": "下载安装包中断，请稍后重试或前往发布页手动下载。"
+    },
+    "update_verify_failed": {
+      "title": "更新包校验失败",
+      "hint": "安装包 SHA-256 校验未通过，已拒绝安装。"
+    },
+    "update_install_failed": {
+      "title": "安装更新失败",
+      "hint": "无法原地替换应用文件，请确认文件未被占用或手动安装。"
+    },
+    "update_unsupported": {
+      "title": "当前环境不支持原地更新",
+      "hint": "请前往 GitHub Releases 页面手动下载最新版本。"
+    },
+    "update_busy": {
+      "title": "更新正在进行",
+      "hint": "请等待当前更新流程完成。"
+    },
+    "update_cancelled": {
+      "title": "已取消下载更新",
+      "hint": "更新下载已取消，当前版本未受影响。"
+    },
+    "input.not_found": {
+      "title": "源文件不存在",
+      "hint": "请确认文件路径有效且未被移动或删除。"
+    },
+    "input.is_directory": {
+      "title": "不能直接读取目录",
+      "hint": "请选择具体的 TXT 或 Markdown 文件。"
+    },
+    "input.empty": {
+      "title": "文件内容为空",
+      "hint": "所选文件不包含可处理的文本内容。"
+    },
+    "input.changed": {
+      "title": "源文件已变更",
+      "hint": "源文件在打开或提交后已改动，请重新加载文件或重新提交任务。"
+    },
+    "input.too_large": {
+      "title": "文件超过大小上限",
+      "hint": "输入文件的体积或总行数超出支持上限。"
+    },
+    "input.markdown_too_large": {
+      "title": "Markdown 文件超过解析上限",
+      "hint": "Markdown 最多支持 64 MB 或 100 万行，请先拆分或转换为 TXT 后继续处理。"
+    },
+    "textio.decode_failed": {
+      "title": "文本解码失败",
+      "hint": "无法按指定编码读取文本，请尝试在工作台手动切换编码。"
+    },
+    "textio.unsupported_charset": {
+      "title": "不支持的字符编码",
+      "hint": "请选择受支持的常见文本编码后重试。"
+    },
+    "rule.invalid_regex": {
+      "title": "正则表达式无效",
+      "hint": "请检查正则语法后重新保存或测试。"
+    },
+    "rule.timeout": {
+      "title": "正则匹配超时",
+      "hint": "表达式触发回溯保护，请简化正则模式。"
+    },
+    "rule.too_long": {
+      "title": "正则表达式过长",
+      "hint": "单条正则表达式超出最大长度限制。"
+    },
+    "recipe.invalid": {
+      "title": "处理配方配置无效",
+      "hint": "请检查识别、清洗、过滤、切分或输出选项。"
+    },
+    "recipe.version_unsupported": {
+      "title": "不支持的配方版本",
+      "hint": "该配方由更高版本的 LibriKit 导出，请先升级应用。"
+    },
+    "plan.no_chapters": {
+      "title": "未识别到可切分章节",
+      "hint": "请调整章节识别规则或改用按体积/不切分模式。"
+    },
+    "plan.filter_empty": {
+      "title": "过滤后无剩余章节",
+      "hint": "当前过滤条件排除了全部内容，请放宽条件后重试。"
+    },
+    "plan.edits_unmapped": {
+      "title": "部分章节校对已失效",
+      "hint": "清洗或识别规则变更导致已校对的章节或手动拆章位置发生变化，请重新检查目录后再试。"
+    },
+    "plan.dangling_attach": {
+      "title": "存在悬空的章节并入",
+      "hint": "「并入上一章」前或「并入下一章」后缺少可承接的保留章节，请调整处置。"
+    },
+    "output.same_as_input": {
+      "title": "输出路径不能与源文件重合",
+      "hint": "为保护原始文件，请修改输出目录或命名模板。"
+    },
+    "output.conflict": {
+      "title": "目标输出路径已存在",
+      "hint": "请修改输出位置，或调整冲突策略。"
+    },
+    "output.unsafe_name": {
+      "title": "输出文件名不安全",
+      "hint": "命名模板生成了非法路径或系统保留名，请调整模板。"
+    },
+    "output.disk_full": {
+      "title": "磁盘空间不足",
+      "hint": "目标磁盘可用空间不足，未能完成文件写出。"
+    },
+    "canceled": {
+      "title": "操作已取消",
+      "hint": "已取消本次处理，未生成半成品文件。"
+    }
+  },
+  "reasons": {
+    "invalid_language": "不支持的界面语言设置。",
+    "invalid_theme": "主题模式必须为跟随系统、浅色或深色。",
+    "invalid_accent": "不支持的品牌主题色预设。",
+    "invalid_close_action": "关闭窗口行为必须为最小化到托盘或直接退出。",
+    "invalid_output_mode": "默认输出位置模式必须为源文件同目录或自定义目录。",
+    "invalid_output_path": "自定义输出位置需要有效的绝对路径。",
+    "invalid_conflict_policy": "冲突策略必须为自动重命名或覆盖。",
+    "invalid_task_concurrency": "并发任务数必须在 1 到 4 之间。",
+    "update_no_release": "当前仓库尚未发布正式版本。",
+    "update_invalid_version": "发布元数据格式无效，请稍后重试。",
+    "update_not_ready": "请先下载更新包后再执行安装。",
+    "update_rollback_failed": "更新失败且自动回滚未完全恢复，请手动重新安装应用。"
+  },
+  "tray": {
+    "openWindow": "工作台",
+    "checkUpdate": "检查更新…",
+    "checkingUpdate": "正在检查更新…",
+    "updateAvailable": "更新至 {version}…",
+    "updateAvailableGeneric": "发现新版本…",
+    "downloadingUpdate": "正在下载更新…",
+    "installUpdate": "安装更新 {version}…",
+    "installUpdateGeneric": "安装更新…",
+    "installingUpdate": "正在安装更新…",
+    "upToDate": "已是最新版本",
+    "noPublishedRelease": "暂无已发布版本",
+    "checkUpdateFailed": "检查更新失败",
+    "updaterWindowTitle": "软件更新",
+    "quit": "退出",
+    "tooltip": "LibriKit"
+  },
+  "dialogs": {
+    "pickFilesTitle": "选择文本文件",
+    "pickDirectoryTitle": "选择输出目录",
+    "quitConfirmTitle": "退出 LibriKit",
+    "quitConfirmMessage": "当前有任务正在运行，退出将取消未完成的任务。是否继续退出？",
+    "cancel": "取消"
+  }
+}

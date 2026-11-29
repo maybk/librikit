@@ -1,0 +1,13 @@
+{
+  "expectedStyle": "flat",
+  "expectedRule": "builtin:cn-hui",
+  "headings": [
+    { "title": "序言", "level": "chapter", "kind": "special" },
+    { "title": "第一回 宴桃园豪杰三结义 斩黄巾英雄首立功", "level": "chapter", "kind": "heading" },
+    { "title": "第二回 张翼德怒鞭督邮 何国舅谋诛宦竖", "level": "chapter", "kind": "heading" },
+    { "title": "第三回 议温明董卓叱丁原 馈金珠李肃说吕布", "level": "chapter", "kind": "heading" },
+    { "title": "第四回 废汉帝陈留践位 谋董贼孟德献刀", "level": "chapter", "kind": "heading" },
+    { "title": "第五回 发矫诏诸镇应曹公 破关兵三英战吕布", "level": "chapter", "kind": "heading" },
+    { "title": "后记", "level": "chapter", "kind": "special" }
+  ]
+}

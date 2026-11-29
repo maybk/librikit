@@ -1,0 +1,40 @@
+<!-- Generated from assets/brand/brand-mark.svg; DO NOT EDIT. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="icon-bg-plate" x1="25" y1="18.5" x2="103" y2="109.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.65" stop-color="#F8FAFC"/>
+      <stop offset="1" stop-color="#EEF4FF"/>
+    </linearGradient>
+    <radialGradient id="icon-bg-glow" cx="64" cy="64" r="44.72" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#10B981" stop-opacity="0.1"/>
+      <stop offset="0.55" stop-color="#3B82F6" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#EEF4FF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="12" y="12" width="104" height="104" rx="23.1563" fill="url(#icon-bg-plate)"/>
+  <rect x="12" y="12" width="104" height="104" rx="23.1563" fill="url(#icon-bg-glow)"/>
+  <rect x="12.5" y="12.5" width="103" height="103" rx="22.6563" fill="none" stroke="#0F172A" stroke-opacity="0.08" stroke-width="1"/>
+  <g transform="translate(26.56 26.56) scale(0.117) translate(0 0)">
+    <defs>
+      <linearGradient id="lk-navy" x1="20" y1="95" x2="296" y2="589" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#2B5CE6"/>
+        <stop offset="0.48" stop-color="#1D4ED8"/>
+        <stop offset="1" stop-color="#1A3A8A"/>
+      </linearGradient>
+      <linearGradient id="lk-cobalt" x1="344" y1="95" x2="624" y2="589" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#60A5FA"/>
+        <stop offset="0.48" stop-color="#3B82F6"/>
+        <stop offset="1" stop-color="#2563EB"/>
+      </linearGradient>
+      <linearGradient id="lk-emerald" x1="444" y1="51" x2="548" y2="265" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#34D399"/>
+        <stop offset="0.48" stop-color="#10B981"/>
+        <stop offset="1" stop-color="#059669"/>
+      </linearGradient>
+    </defs>
+    <path d="M 0 130.7 A 42 42 0 0 1 42 88.7 L 185 88.7 C 251.08 88.7 303 131.54 303 190.7 L 303 572.96 A 16 16 0 0 1 283.69 588.62 C 184.38 567.61 158.01 552.7 42 552.7 A 42 42 0 0 1 0 510.7 Z" fill="url(#lk-navy)"/>
+    <path d="M 572 88.7 L 598 88.7 A 42 42 0 0 1 640 130.7 L 640 510.7 A 42 42 0 0 1 598 552.7 C 481.99 552.7 455.62 567.61 356.31 588.62 A 16 16 0 0 1 337 572.96 L 337 190.7 C 337 143.18 370.5 106.19 417.93 93.47 A 8 8 0 0 1 428 101.2 L 428 259.3 A 19.74 19.74 0 0 0 459.28 275.32 L 491.91 251.83 A 7 7 0 0 1 500.09 251.83 L 532.72 275.32 A 19.74 19.74 0 0 0 564 259.3 L 564 96.7 A 8 8 0 0 1 572 88.7 Z" fill="url(#lk-cobalt)"/>
+    <path d="M 446 64.7 A 14 14 0 0 1 460 50.7 L 532 50.7 A 14 14 0 0 1 546 64.7 L 546 247.08 A 8 8 0 0 1 533.33 253.57 L 498.92 228.8 A 5 5 0 0 0 493.08 228.8 L 458.67 253.57 A 8 8 0 0 1 446 247.08 Z" fill="url(#lk-emerald)"/>
+  </g>
+</svg>

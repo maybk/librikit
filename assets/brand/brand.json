@@ -1,0 +1,37 @@
+{
+  "master": "assets/brand/brand-mark.svg",
+  "linuxIconName": "librikit",
+  "trayStyle": "tile",
+  "windowsTray": "color",
+  "glyphRatio": { "default": 0.72 },
+  "darkGlyphColors": {
+    "#34D399": "#6EE7B7",
+    "#10B981": "#34D399",
+    "#059669": "#10B981",
+    "#60A5FA": "#93C5FD",
+    "#3B82F6": "#60A5FA",
+    "#2563EB": "#3B82F6",
+    "#2B5CE6": "#4F83FA",
+    "#1D4ED8": "#3B72F6",
+    "#1A3A8A": "#2563EB"
+  },
+  "plate": {
+    "background": [
+      { "offset": 0, "color": "#FFFFFF" },
+      { "offset": 0.65, "color": "#F8FAFC" },
+      { "offset": 1, "color": "#EEF4FF" }
+    ],
+    "glow": [
+      { "offset": 0, "color": "#10B981", "opacity": 0.1 },
+      { "offset": 0.55, "color": "#3B82F6", "opacity": 0.08 },
+      { "offset": 1, "color": "#EEF4FF", "opacity": 0 }
+    ],
+    "edge": "#0F172A",
+    "edgeOpacity": 0.08
+  },
+  "iconComposer": {
+    "layer": "librikit_glyph",
+    "lightGradient": ["srgb:1.00000,1.00000,1.00000,1.00000", "srgb:0.93333,0.95686,1.00000,1.00000"],
+    "darkGradient": ["srgb:0.09020,0.15686,0.26667,1.00000", "srgb:0.02353,0.04314,0.07843,1.00000"]
+  }
+}

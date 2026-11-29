@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Name=LibriKit
+Comment=Desktop workbench for books and long-form text
+# The Exec line includes %u to pass the URL to the application
+Exec=librikit %u
+Terminal=false
+Type=Application
+Icon=librikit
+Categories=Utility;Office;
+StartupWMClass=com.librikit.app

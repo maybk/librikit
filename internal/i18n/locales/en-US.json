@@ -1,0 +1,206 @@
+{
+  "errors": {
+    "internal_error": {
+      "title": "Operation incomplete",
+      "hint": "An unexpected internal error occurred. Check the logs and try again."
+    },
+    "invalid_config": {
+      "title": "Invalid configuration",
+      "hint": "Check the input format and allowed ranges, then try again."
+    },
+    "not_found": {
+      "title": "Item not found",
+      "hint": "The requested resource does not exist or was removed."
+    },
+    "busy": {
+      "title": "Operation in progress",
+      "hint": "Wait for the current operation to finish before retrying."
+    },
+    "elevation_required": {
+      "title": "Administrator privileges required",
+      "hint": "The target directory is protected and requires administrator privileges to update."
+    },
+    "elevation_cancelled": {
+      "title": "Authorization cancelled",
+      "hint": "Administrator authorization was cancelled."
+    },
+    "task.interrupted": {
+      "title": "Task interrupted",
+      "hint": "The app closed before this task finished. You can retry it anytime."
+    },
+    "task.storage": {
+      "title": "Failed to read or save task history",
+      "hint": "Check permissions and free space in the app data directory, or inspect tasks.json."
+    },
+    "task.queue_full": {
+      "title": "Task queue is full",
+      "hint": "Wait for running tasks to complete or clear finished tasks before submitting more."
+    },
+    "preset.read_only": {
+      "title": "Built-in preset is read-only",
+      "hint": "Duplicate it as a user preset before editing."
+    },
+    "preset.in_use": {
+      "title": "Preset is in use",
+      "hint": "Remove references from recipes before deleting this preset."
+    },
+    "preset.invalid": {
+      "title": "Invalid preset format",
+      "hint": "Verify the preset file schema and field values, then try again."
+    },
+    "update_check_failed": {
+      "title": "Update check failed",
+      "hint": "Could not fetch release metadata. Check your network connection and retry."
+    },
+    "update_download_failed": {
+      "title": "Update download failed",
+      "hint": "The download was interrupted. Retry later or download from the releases page."
+    },
+    "update_verify_failed": {
+      "title": "Update verification failed",
+      "hint": "SHA-256 checksum mismatch detected. Installation was aborted."
+    },
+    "update_install_failed": {
+      "title": "Update installation failed",
+      "hint": "Could not replace application files in place. Close busy files or install manually."
+    },
+    "update_unsupported": {
+      "title": "In-place update unavailable",
+      "hint": "Download the latest version manually from GitHub Releases."
+    },
+    "update_busy": {
+      "title": "Update in progress",
+      "hint": "Wait for the active update process to complete."
+    },
+    "update_cancelled": {
+      "title": "Update download cancelled",
+      "hint": "The download was cancelled and your current installation was not modified."
+    },
+    "input.not_found": {
+      "title": "Source file not found",
+      "hint": "Confirm the file path exists and has not been moved or deleted."
+    },
+    "input.is_directory": {
+      "title": "Cannot open a directory directly",
+      "hint": "Choose a TXT or Markdown file instead."
+    },
+    "input.empty": {
+      "title": "File is empty",
+      "hint": "The selected file contains no processable text."
+    },
+    "input.changed": {
+      "title": "Source file changed",
+      "hint": "The file changed after it was opened or queued. Reload it or submit the task again."
+    },
+    "input.too_large": {
+      "title": "File exceeds size limit",
+      "hint": "The selected file exceeds the supported size or line count limit."
+    },
+    "input.markdown_too_large": {
+      "title": "Markdown file exceeds parsing limit",
+      "hint": "Markdown supports up to 64 MB or 1,000,000 lines. Split the file or convert it to TXT first."
+    },
+    "textio.decode_failed": {
+      "title": "Text decoding failed",
+      "hint": "Could not decode the file with the selected charset. Try switching encoding manually."
+    },
+    "textio.unsupported_charset": {
+      "title": "Unsupported character encoding",
+      "hint": "Select a supported text encoding and try again."
+    },
+    "rule.invalid_regex": {
+      "title": "Invalid regular expression",
+      "hint": "Check the regular expression syntax before saving or testing."
+    },
+    "rule.timeout": {
+      "title": "Regular expression timed out",
+      "hint": "The pattern hit the backtracking timeout guard. Simplify the expression."
+    },
+    "rule.too_long": {
+      "title": "Regular expression too long",
+      "hint": "The pattern exceeds the maximum allowed expression length."
+    },
+    "recipe.invalid": {
+      "title": "Invalid processing recipe",
+      "hint": "Check recognition, cleaning, filtering, splitting, and output settings."
+    },
+    "recipe.version_unsupported": {
+      "title": "Unsupported recipe version",
+      "hint": "This recipe was created by a newer version of LibriKit. Upgrade the app first."
+    },
+    "plan.no_chapters": {
+      "title": "No chapters detected",
+      "hint": "Adjust the recognition rule or choose size-based / single-file output."
+    },
+    "plan.filter_empty": {
+      "title": "No chapters matched filter",
+      "hint": "The current filter excluded all chapters. Relax the filter conditions and retry."
+    },
+    "plan.edits_unmapped": {
+      "title": "Some chapter edits no longer match",
+      "hint": "Cleaning or recognition changes shifted edited chapters or manual splits. Review the outline and try again."
+    },
+    "plan.dangling_attach": {
+      "title": "Dangling chapter attachment",
+      "hint": "An attached chapter is missing a valid neighbor chapter. Adjust its disposition."
+    },
+    "output.same_as_input": {
+      "title": "Output path matches source file",
+      "hint": "To protect source files, pick another output directory or naming template."
+    },
+    "output.conflict": {
+      "title": "Output path already exists",
+      "hint": "Choose another location or adjust the conflict policy."
+    },
+    "output.unsafe_name": {
+      "title": "Unsafe output filename",
+      "hint": "The naming template produced an invalid path or reserved system filename."
+    },
+    "output.disk_full": {
+      "title": "Insufficient disk space",
+      "hint": "Free up space on the target volume and try again."
+    },
+    "canceled": {
+      "title": "Operation cancelled",
+      "hint": "Processing was cancelled with no partial output left behind."
+    }
+  },
+  "reasons": {
+    "invalid_language": "Unsupported display language setting.",
+    "invalid_theme": "Theme mode must be system, light, or dark.",
+    "invalid_accent": "Unsupported accent color preset.",
+    "invalid_close_action": "Close window action must be tray or quit.",
+    "invalid_output_mode": "Default output mode must be beside or custom.",
+    "invalid_output_path": "Custom output location requires a valid absolute path.",
+    "invalid_conflict_policy": "Conflict policy must be rename or overwrite.",
+    "invalid_task_concurrency": "Task concurrency must be between 1 and 4.",
+    "update_no_release": "No official release has been published yet.",
+    "update_invalid_version": "Release metadata format is invalid. Try again later.",
+    "update_not_ready": "Download the update package before installing.",
+    "update_rollback_failed": "Update failed and rollback did not complete cleanly. Please reinstall manually."
+  },
+  "tray": {
+    "openWindow": "Workbench",
+    "checkUpdate": "Check for Updates…",
+    "checkingUpdate": "Checking for Updates…",
+    "updateAvailable": "Update to {version}…",
+    "updateAvailableGeneric": "Update Available…",
+    "downloadingUpdate": "Downloading Update…",
+    "installUpdate": "Install Update {version}…",
+    "installUpdateGeneric": "Install Update…",
+    "installingUpdate": "Installing Update…",
+    "upToDate": "Up to Date",
+    "noPublishedRelease": "No Releases Yet",
+    "checkUpdateFailed": "Update Check Failed",
+    "updaterWindowTitle": "Software Update",
+    "quit": "Quit",
+    "tooltip": "LibriKit"
+  },
+  "dialogs": {
+    "pickFilesTitle": "Select Text Files",
+    "pickDirectoryTitle": "Select Output Directory",
+    "quitConfirmTitle": "Quit LibriKit",
+    "quitConfirmMessage": "Tasks are currently running. Quitting will cancel unfinished tasks. Continue?",
+    "cancel": "Cancel"
+  }
+}

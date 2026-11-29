@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "builtin:cn-chapter",
+      "nameKey": "rules.builtin.cnChapter",
+      "level": "chapter",
+      "syntax": "regex",
+      "pattern": "^[\\s　]{0,4}(?:(?:第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,8}[\\s　]{0,2}[部卷篇集]|卷[0-9０-９零〇一二两三四五六七八九十百千万]{1,6})(?:[\\s　:：·\\-—_]{1,4}[^\\r\\n。！？!?第]{1,16})?[\\s　:：·\\-—_]{1,4})?第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}(?:(?:\\.[0-9]{1,2})|(?:[\\s　]{0,1}[-—~～、,至/&][\\s　]{0,1}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}))?[\\s　]{0,2}章(?:[\\s　]{0,1}[-—~～、,/&][\\s　]{0,1}第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}[\\s　]{0,2}章)?(?:$|[\\s　:：、.．·\\-—_（(【\\[].*|(?![的了里中就是在把被有说道写讲提也还都和与到从向给让将着过得地]).{1,30})$",
+      "example": "第一章 启程",
+      "maxTitleRunes": 80,
+      "strong": true,
+      "enabled": true,
+      "order": 10
+    },
+    {
+      "id": "builtin:cn-hui",
+      "nameKey": "rules.builtin.cnHui",
+      "level": "chapter",
+      "syntax": "regex",
+      "pattern": "^[\\s　]{0,4}第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}(?:(?:\\.[0-9]{1,2})|(?:[\\s　]{0,1}[-—~～、,至/&][\\s　]{0,1}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}))?[\\s　]{0,2}回(?:[\\s　]{0,1}[-—~～、,/&][\\s　]{0,1}第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}[\\s　]{0,2}回)?(?:$|[\\s　:：、.．·\\-—_（(【\\[].*|(?![的了里中就是在把被有说道写讲提也还都和与到从向给让将着过得地]).{1,30})$",
+      "example": "第三回 宴桃园豪杰三结义",
+      "maxTitleRunes": 80,
+      "strong": true,
+      "enabled": true,
+      "order": 20
+    },
+    {
+      "id": "builtin:cn-volume",
+      "nameKey": "rules.builtin.cnVolume",
+      "level": "volume",
+      "syntax": "regex",
+      "pattern": "^[\\s　]{0,4}(?:第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,8}[\\s　]{0,2}(?:卷|集(?![合和团中市]))|卷[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万]{1,6})(?!.*第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}(?:(?:\\.[0-9]{1,2})|(?:[\\s　]{0,1}[-—~～、,至/&][\\s　]{0,1}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}))?[\\s　]{0,2}[章回节话])(?:$|[\\s　:：、.．·\\-—_（(【\\[].*)$",
+      "example": "第一卷 黑暗崛起",
+      "maxTitleRunes": 60,
+      "strong": true,
+      "enabled": true,
+      "order": 30
+    },
+    {
+      "id": "builtin:cn-part",
+      "nameKey": "rules.builtin.cnPart",
+      "level": "part",
+      "syntax": "regex",
+      "pattern": "^[\\s　]{0,4}(?:第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,6}[\\s　]{0,2}(?:部(?![分门署队落长位])|篇)|[上中下]篇)(?!.*第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万]{1,10}(?:(?:\\.[0-9]{1,2})|(?:[\\s　]{0,1}[-—~～、,至/&][\\s　]{0,1}[0-9０-９零〇一二两三四五六七八九十百千万]{1,10}))?[\\s　]{0,2}[章回节话])(?:$|[\\s　:：、.．·\\-—_（(【\\[].*)$",
+      "example": "第一部 暗流涌动",
+      "maxTitleRunes": 60,
+      "strong": true,
+      "enabled": true,
+      "order": 40
+    },
+    {
+      "id": "builtin:cn-section",
+      "nameKey": "rules.builtin.cnSection",
+      "level": "section",
+      "syntax": "regex",
+      "pattern": "^[\\s　]{0,4}第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,8}(?:(?:\\.[0-9]{1,2})|(?:[\\s　]{0,1}[-—~～、,至/&][\\s　]{0,1}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,8}))?[\\s　]{0,2}节(?![课目日拍奏气点])(?:$|[\\s　:：、.．·\\-—_（(【\\[].*)$",
+      "example": "第一节 午夜敲门声",
+      "maxTitleRunes": 60,
+      "strong": true,
+      "enabled": true,
+      "order": 50
+    },
+    {
+      "id": "builtin:cn-episode",
+      "nameKey": "rules.builtin.cnEpisode",
+      "level": "chapter",
+      "syntax": "regex",
+      "pattern": "^[\\s　]{0,4}第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}(?:(?:\\.[0-9]{1,2})|(?:[\\s　]{0,1}[-—~～、,至/&][\\s　]{0,1}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}))?[\\s　]{0,2}话(?:[\\s　]{0,1}[-—~～、,/&][\\s　]{0,1}第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}[\\s　]{0,2}话)?(?:$|[\\s　:：、.．·\\-—_（(【\\[].*|(?![的了里中就是在把被有说道写讲提也还都和与到从向给让将着过得地]).{1,30})$",
+      "example": "第十话 归途",
+      "maxTitleRunes": 80,
+      "strong": true,
+      "enabled": true,
+      "order": 60
+    },
+    {
+      "id": "builtin:special",
+      "nameKey": "rules.builtin.special",
+      "level": "special",
+      "syntax": "regex",
+      "pattern": "^[\\s　]{0,4}(?:序[章言曲幕]?|楔子|引[子言]|前言|后记|尾声|尾章|终章|终幕|间章|幕间|后日谈|特典|外篇|番外(?:篇|(?:之)?[0-9０-９零〇一二两三四五六七八九十百千万]{1,6}(?:\\.[0-9]{1,2})?)?|外传|大结局|完结感言|完本感言|Prologue|Epilogue|Preface|Afterword|Interlude)(?:$|[\\s　:：、.．·\\-—_（(【\\[].*)$",
+      "example": "序章 起始之夜",
+      "maxTitleRunes": 60,
+      "strong": true,
+      "enabled": true,
+      "order": 70,
+      "ignoreCase": true
+    },
+    {
+      "id": "builtin:number-title",
+      "nameKey": "rules.builtin.numberTitle",
+      "level": "chapter",
+      "syntax": "regex",
+      "pattern": "^[\\s　]{0,4}[0-9０-９]{1,4}(?:[-—~～][0-9０-９]{1,4})?(?:(?![0-9０-９])[.、．\\s　\\-—_]+[^:：].*|)$",
+      "example": "12. 归途",
+      "maxTitleRunes": 40,
+      "strong": false,
+      "enabled": true,
+      "order": 80
+    },
+    {
+      "id": "builtin:en-chapter",
+      "nameKey": "rules.builtin.enChapter",
+      "level": "chapter",
+      "syntax": "regex",
+      "pattern": "^[\\s　]{0,4}(?:Chapters?|Chap\\.)[\\s]+(?:[0-9]{1,5}(?:(?:\\.[0-9]{1,2})|(?:[\\s]{0,1}[-—~&][\\s]{0,1}[0-9]{1,5}))?|[IVXLCDM]{1,12}|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Thirteen|Fourteen|Fifteen|Sixteen|Seventeen|Eighteen|Nineteen|Twenty)(?:$|[\\s:：.\\-—_].*)$",
+      "example": "CHAPTER IV. The Storm",
+      "maxTitleRunes": 100,
+      "strong": true,
+      "enabled": true,
+      "order": 90,
+      "ignoreCase": true
+    },
+    {
+      "id": "builtin:en-part",
+      "nameKey": "rules.builtin.enPart",
+      "level": "part",
+      "syntax": "regex",
+      "pattern": "^[\\s　]{0,4}(?:Part|Book|Volume|Vol\\.)[\\s]+(?:[0-9]{1,4}|[IVXLCDM]{1,12}|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Thirteen|Fourteen|Fifteen|Sixteen|Seventeen|Eighteen|Nineteen|Twenty)(?:$|[\\s:：.\\-—_].*)$",
+      "example": "Part One: Departure",
+      "maxTitleRunes": 100,
+      "strong": true,
+      "enabled": true,
+      "order": 100,
+      "ignoreCase": true
+    },
+    {
+      "id": "builtin:decorated",
+      "nameKey": "rules.builtin.decorated",
+      "level": "chapter",
+      "syntax": "regex",
+      "pattern": "^[\\s　]{0,4}(?:[【\\[《☆★*~═=─━]{1,4}[\\s　]{0,2}(?:第[\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}(?:(?:\\.[0-9]{1,2})|(?:[\\s　]{0,1}[-—~～、,至/&][\\s　]{0,1}[0-9０-９零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬]{1,10}))?[\\s　]{0,2}[章回节话]|[0-9０-９零〇一二两三四五六七八九十百千万]{1,6}|序章|楔子|番外|间章|幕间)[^。！？!?]{0,40}[】\\]》☆★*~═=─━]{0,4}|[（(][\\s　]{0,2}[0-9０-９零〇一二两三四五六七八九十百千万]{1,6}[\\s　]{0,2}[)）](?:$|[^。！？!?]{1,40})|[☆★◆◇●○][、.\\s　]+[^。！？!?]{1,36})$",
+      "example": "【第一章】启程",
+      "maxTitleRunes": 60,
+      "strong": false,
+      "enabled": true,
+      "order": 110
+    }
+  ]
+}
