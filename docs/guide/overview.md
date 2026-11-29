@@ -53,8 +53,8 @@ librikit/
 │   └── icons/                 # 窗口与三端托盘内嵌图标
 ├── frontend/                  # Vue 3 + TypeScript + Vite+ 前端工程
 ├── build/                     # Wails 构建配置、平台图标与打包脚本
-├── scripts/                   # 发布校验、清单生成与 CI 回归测试脚本
-├── docs/                      # 设计文档、规格说明与开发指南
+├── scripts/                   # 构建打包、版本发布与 CI 回归测试脚本
+├── docs/                      # 架构、配置、开发与发布指南
 ├── CHANGELOG.md               # 版本更新日志
 ├── .golangci.yml              # Go 静态分析与安全扫描配置
 └── Taskfile.yml               # 根级开发、检查与打包任务入口

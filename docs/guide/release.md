@@ -1,19 +1,18 @@
 # 发布指南
 
-LibriKit 使用 GitHub Actions 统一编排 Rolling 预发布与正式版本发布。
+LibriKit 使用 GitHub Actions 统一编排 Rolling 预发布与正式版本发布；包管理器清单由 [`maybk/homebrew-tap`](https://github.com/maybk/homebrew-tap) 统一维护与同步。
 
 ## 相关文件
 
 - [`ci.yml`](../../.github/workflows/ci.yml)：`main` 分支推送与 Pull Request 的三端质量与安全门禁，同时供发布工作流复用
 - [`release-assets.yml`](../../.github/workflows/release-assets.yml)：正式版与 Rolling 共用的跨平台打包流水线（macOS / Windows / Linux）
 - [`rolling.yml`](../../.github/workflows/rolling.yml)：每日定时或手动按需构建 `main` 分支 Rolling 预发布
-- [`release.yml`](../../.github/workflows/release.yml)：`v*` 版本标签触发的正式 GitHub Release 发布与过期 Rolling 清理
+- [`release.yml`](../../.github/workflows/release.yml)：`v*` 版本标签触发的正式 GitHub Release 发布、过期 Rolling 清理与 `maybk/homebrew-tap` 同步触发
 - [`package_macos_dmg.sh`](../../scripts/package_macos_dmg.sh) 与 [`build/darwin/dmg/settings.py`](../../build/darwin/dmg/settings.py)：使用 `dmgbuild` 直接写入 `.DS_Store`、`Applications` 拖拽快捷方式、Retina `@1x/@2x` 引导背景图与卷标图标
 - [`extract_pending_version.sh`](../../scripts/extract_pending_version.sh)：读取并校验 `CHANGELOG.md` 顶部唯一的待发布版本
 - [`extract_release_notes.sh`](../../scripts/extract_release_notes.sh)：从 `CHANGELOG.md` 提取指定版本的更新内容
 - [`render_release_notes.sh`](../../scripts/render_release_notes.sh)：渲染正式版与 Rolling 预发布的 GitHub Release 说明与三端下载表
 - [`prepare_release.sh`](../../scripts/prepare_release.sh)：一键同步 `build/config.yml` 与 `CHANGELOG.md` 版本段落
-- [`render_package_manifests.sh`](../../scripts/render_package_manifests.sh)：根据版本号与 `SHA256SUMS.txt` 渲染 Homebrew Cask、Scoop 与 WinGet 清单
 - [`build/config.yml`](../../build/config.yml)：应用版本号唯一权威来源（`info.version`）
 - [`CHANGELOG.md`](../../CHANGELOG.md)：正式版本与待发布版本更新记录
 
@@ -118,4 +117,14 @@ wails3 task linux:create:rpm
    git tag -a "v$version" -m "LibriKit v$version"
    git push --atomic origin main "v$version"
    ```
-4. Release 发布完成后，[`maybk/homebrew-tap`](https://github.com/maybk/homebrew-tap) 会自动定时同步 Homebrew Cask、Scoop 与 WinGet 清单。
+4. 正式版公开后，`release.yml` 会通过 `workflow_dispatch` 自动触发 [`maybk/homebrew-tap`](https://github.com/maybk/homebrew-tap) 同步 Homebrew Cask、Scoop Bucket 与 WinGet 清单；如需手动同步，可执行：
+   ```bash
+   gh workflow run sync.yml -R maybk/homebrew-tap --ref main -f app=librikit
+   ```
+
+## 跨仓同步凭据
+
+`release.yml` 仅向 `maybk/homebrew-tap` 发送 `workflow_dispatch` 触发信号，仅需目标仓库 `Actions: write` 权限（不需 `Contents: write`）；未配置时自动跳过，不影响正式版发布（完整架构与 App 创建见 [`homebrew-tap` 维护指南](https://github.com/maybk/homebrew-tap/blob/main/docs/guide/maintenance.md)）：
+
+- **GitHub App（推荐，优先使用）**：配置仓库变量 `TAP_DISPATCH_APP_CLIENT_ID` 与密钥 `TAP_DISPATCH_APP_PRIVATE_KEY`。
+- **Fine-grained PAT（备选）**：配置仓库密钥 `TAP_DISPATCH_TOKEN`。

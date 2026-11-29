@@ -7,7 +7,7 @@
 | Go | `>= 1.27.4` |
 | Wails CLI | Wails v3，版本与 `go.mod` 及 `frontend/package.json` 中的 `@wailsio/runtime` 保持一致 |
 | Node.js / pnpm / Vite+ | Node.js `>= 26.5.0`，使用 `pnpm` 与内置 `vite-plus` (`vp`) 工具链 |
-| 静态与漏洞扫描（可选） | `golangci-lint` v2、`govulncheck`（未预装时由 `wails3 task lint` / `check` 自动通过 `go run` 执行） |
+| 静态与漏洞扫描（可选） | `golangci-lint` v2、`govulncheck`（未预装时由 `wails3 task lint` / `check:go` / `check` 自动通过 `go run` 执行） |
 | 操作系统 | Windows `10/11`、macOS `13.3+`（需 Xcode Command Line Tools）或 Linux（需 `GTK4` / `WebKitGTK 6.0`） |
 
 ## 本地开发
