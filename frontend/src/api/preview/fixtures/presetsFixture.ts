@@ -1,0 +1,280 @@
+import { buildCleanRulesFromDefs, createDefaultRecipe } from '@/domain/workbench'
+import type { PresetItem } from '@/types/preset'
+import type { CleanRuleSpec } from '@/types/recipe'
+import type { BuiltinCleanDef } from '@/types/workbench'
+
+export const PREVIEW_SUPPORTED_CHARSETS = [
+  'UTF-8',
+  'GB18030',
+  'GBK',
+  'Big5',
+  'Shift_JIS',
+  'EUC-KR',
+  'UTF-16LE',
+  'UTF-16BE',
+] as const
+
+export const PREVIEW_BUILTIN_CLEAN_DEFS: BuiltinCleanDef[] = [
+  { id: 'builtin:zero-width', nameKey: 'clean.builtin.zeroWidth', defaultEnabled: true },
+  { id: 'builtin:control-chars', nameKey: 'clean.builtin.controlChars', defaultEnabled: true },
+  { id: 'builtin:trailing-space', nameKey: 'clean.builtin.trailingSpace', defaultEnabled: true },
+  {
+    id: 'builtin:blank-lines',
+    nameKey: 'clean.builtin.blankLines',
+    defaultEnabled: true,
+    defaultParams: { max: 1 },
+  },
+  {
+    id: 'builtin:indent',
+    nameKey: 'clean.builtin.indent',
+    defaultEnabled: false,
+    defaultParams: { mode: 'keep' },
+  },
+  {
+    id: 'builtin:unwrap',
+    nameKey: 'clean.builtin.unwrap',
+    defaultEnabled: false,
+    defaultParams: { factor: 0.4 },
+  },
+  {
+    id: 'builtin:punct-width',
+    nameKey: 'clean.builtin.punctWidth',
+    defaultEnabled: false,
+    defaultParams: { scope: 'cjk-only' },
+  },
+  { id: 'builtin:fullwidth-ascii', nameKey: 'clean.builtin.fullwidthAscii', defaultEnabled: false },
+  { id: 'builtin:ad-lines', nameKey: 'clean.builtin.adLines', defaultEnabled: false },
+  {
+    id: 'builtin:mojibake-scan',
+    nameKey: 'clean.builtin.mojibakeScan',
+    defaultEnabled: true,
+    detectOnly: true,
+    defaultParams: { threshold: 4 },
+  },
+]
+
+export function createPreviewPresets(): PresetItem[] {
+  const defaultCleanRules: CleanRuleSpec[] = buildCleanRulesFromDefs(PREVIEW_BUILTIN_CLEAN_DEFS)
+  const webnovelClean = defaultCleanRules.map((r) =>
+    r.ref === 'builtin:ad-lines' ? { ...r, enabled: true } : { ...r },
+  )
+  const ebookClean = defaultCleanRules.map((r) =>
+    r.ref === 'builtin:unwrap' ? { ...r, enabled: true } : { ...r },
+  )
+
+  const defRecipe = createDefaultRecipe()
+  defRecipe.clean = { set: 'builtin:clean-default' }
+
+  const mdRecipe = createDefaultRecipe()
+  mdRecipe.clean = { set: 'builtin:clean-default' }
+  mdRecipe.output.format = 'md'
+  mdRecipe.output.lineEnding = 'LF'
+  mdRecipe.output.markdown = { ...mdRecipe.output.markdown, separateToc: true }
+
+  const splitRecipe = createDefaultRecipe()
+  splitRecipe.clean = { set: 'builtin:clean-default' }
+  splitRecipe.split = {
+    mode: 'every_n',
+    n: 50,
+    maxBytes: 1024 * 1024,
+    level: 3,
+    groupByVolume: false,
+  }
+
+  return [
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'rule',
+      id: 'builtin:cn-chapter',
+      nameKey: 'rules.builtin.cnChapter',
+      builtin: true,
+      enabled: true,
+      order: 10,
+      level: 'chapter',
+      syntax: 'regex',
+      pattern: '^[\\s　]{0,4}第[0-9零〇一二两三四五六七八九十百千万]{1,10}章.*$',
+      example: '第一章 启程',
+      maxTitleRunes: 80,
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'rule',
+      id: 'builtin:cn-hui',
+      nameKey: 'rules.builtin.cnHui',
+      builtin: true,
+      enabled: true,
+      order: 20,
+      level: 'chapter',
+      syntax: 'regex',
+      pattern: '^[\\s　]{0,4}第[0-9零〇一二两三四五六七八九十百千万]{1,10}回.*$',
+      example: '第三回 宴桃园豪杰三结义',
+      maxTitleRunes: 80,
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'rule',
+      id: 'builtin:cn-volume',
+      nameKey: 'rules.builtin.cnVolume',
+      builtin: true,
+      enabled: true,
+      order: 30,
+      level: 'volume',
+      syntax: 'regex',
+      pattern: '^[\\s　]{0,4}第[0-9零〇一二两三四五六七八九十百千万]{1,8}[卷集].*$',
+      example: '第一卷 黑暗崛起',
+      maxTitleRunes: 60,
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'rule',
+      id: 'builtin:en-chapter',
+      nameKey: 'rules.builtin.enChapter',
+      builtin: true,
+      enabled: true,
+      order: 90,
+      level: 'chapter',
+      syntax: 'regex',
+      pattern: '^(?:Chapter|Chap\\.)\\s+(?:\\d+|[IVXLCDM]+).*$',
+      example: 'CHAPTER IV. The Storm',
+      maxTitleRunes: 100,
+      ignoreCase: true,
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'cleanset',
+      id: 'builtin:clean-default',
+      nameKey: 'presets.builtin.cleanDefault',
+      builtin: true,
+      enabled: true,
+      order: 10,
+      rules: defaultCleanRules,
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'cleanset',
+      id: 'builtin:clean-webnovel',
+      nameKey: 'presets.builtin.cleanWebnovel',
+      builtin: true,
+      enabled: true,
+      order: 20,
+      rules: webnovelClean,
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'cleanset',
+      id: 'builtin:clean-ebook',
+      nameKey: 'presets.builtin.cleanEbook',
+      builtin: true,
+      enabled: true,
+      order: 30,
+      rules: ebookClean,
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'naming',
+      id: 'builtin:naming-book',
+      nameKey: 'presets.builtin.namingBook',
+      builtin: true,
+      enabled: true,
+      order: 10,
+      template: '{name}',
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'naming',
+      id: 'builtin:naming-chunk',
+      nameKey: 'presets.builtin.namingChunk',
+      builtin: true,
+      enabled: true,
+      order: 20,
+      template: '{name}_{index}',
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'naming',
+      id: 'builtin:naming-chapter',
+      nameKey: 'presets.builtin.namingChapter',
+      builtin: true,
+      enabled: true,
+      order: 30,
+      template: '{index}_{title}',
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'naming',
+      id: 'builtin:naming-volume-chapter',
+      nameKey: 'presets.builtin.namingVolumeChapter',
+      builtin: true,
+      enabled: true,
+      order: 35,
+      template: '{index}_{volume}_{title}',
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'naming',
+      id: 'builtin:naming-range',
+      nameKey: 'presets.builtin.namingRange',
+      builtin: true,
+      enabled: true,
+      order: 40,
+      template: '{index}_{title_range}',
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'recipe',
+      id: 'builtin:default',
+      nameKey: 'presets.builtin.recipeDefault',
+      builtin: true,
+      enabled: true,
+      order: 10,
+      recognition: defRecipe.recognition,
+      clean: defRecipe.clean,
+      filter: defRecipe.filter,
+      split: defRecipe.split,
+      output: defRecipe.output,
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'recipe',
+      id: 'builtin:to-markdown',
+      nameKey: 'presets.builtin.recipeToMarkdown',
+      builtin: true,
+      enabled: true,
+      order: 20,
+      recognition: mdRecipe.recognition,
+      clean: mdRecipe.clean,
+      filter: mdRecipe.filter,
+      split: mdRecipe.split,
+      output: mdRecipe.output,
+    },
+    {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'recipe',
+      id: 'builtin:split-50',
+      nameKey: 'presets.builtin.recipeSplit50',
+      builtin: true,
+      enabled: true,
+      order: 30,
+      recognition: splitRecipe.recognition,
+      clean: splitRecipe.clean,
+      filter: splitRecipe.filter,
+      split: splitRecipe.split,
+      output: splitRecipe.output,
+    },
+  ]
+}

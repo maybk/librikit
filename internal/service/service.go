@@ -1,4 +1,4 @@
-// Package service 编排 LibriKit 桌面端的会话、任务队列、预设库、设置管理、本地目录维护与应用生命周期。
+// Package service 编排 LibriKit 桌面端的受管书库、计算缓存、任务队列、预设库、设置管理、本地目录维护与应用生命周期。
 package service
 
 import (
@@ -14,6 +14,7 @@ import (
 
 	"librikit/internal/apperr"
 	"librikit/internal/i18n"
+	"librikit/internal/library"
 	"librikit/internal/logging"
 	"librikit/internal/platform"
 	"librikit/internal/preset"
@@ -21,6 +22,7 @@ import (
 	"librikit/internal/settings"
 	"librikit/internal/storage"
 	"librikit/internal/task"
+	"librikit/libricore"
 	"librikit/libricore/pipeline"
 )
 
@@ -50,7 +52,8 @@ type Service struct {
 	rootDir       string
 	version       string
 	settingsStore *settings.Store
-	recentStore   *storage.RecentStore
+	outputDirs    *storage.OutputDirsStore
+	libraryMgr    *library.Manager
 	presetStore   *preset.Store
 	sessionMgr    *session.Manager
 	taskMgr       *task.Manager
@@ -63,7 +66,7 @@ type Service struct {
 	callbacks     EventCallbacks
 }
 
-// New 创建桌面服务实例并装配预设库、预览会话管理器与有界任务队列。
+// New 创建桌面服务实例并装配受管书库、预设库、按需计算缓存与有界任务队列。
 func New(rootDir, version string, settingsStore *settings.Store) *Service {
 	if settingsStore == nil {
 		settingsStore = settings.NewStore(rootDir)
@@ -74,15 +77,17 @@ func New(rootDir, version string, settingsStore *settings.Store) *Service {
 		concurrency = 2
 	}
 
-	recentStore := storage.NewRecentStore(rootDir)
+	outputDirs := storage.NewOutputDirsStore(rootDir)
+	libraryMgr := library.NewManager(rootDir)
 	presetStore := preset.NewStore(rootDir)
-	sessionMgr := session.NewManager(storage.CacheDir(rootDir))
+	sessionMgr := session.NewManager(libraryMgr, storage.CacheDir(rootDir))
 
 	svc := &Service{
 		rootDir:       rootDir,
 		version:       version,
 		settingsStore: settingsStore,
-		recentStore:   recentStore,
+		outputDirs:    outputDirs,
+		libraryMgr:    libraryMgr,
 		presetStore:   presetStore,
 		sessionMgr:    sessionMgr,
 		logger:        slog.Default(),
@@ -93,8 +98,12 @@ func New(rootDir, version string, settingsStore *settings.Store) *Service {
 
 	svc.taskMgr = task.NewManager(rootDir, concurrency, task.Hooks{
 		ResolveRecipe: presetStore.ResolveRecipe,
+		RefreshBookSnapshot: func(ctx context.Context, bookID string, recipe libricore.Recipe) (string, error) {
+			dir, _, err := svc.freezeBookExportSnapshot(ctx, bookID, recipe)
+			return dir, err
+		},
 		OnOutputDir: func(dir string) {
-			_ = recentStore.RecordOutputDir(dir)
+			_ = outputDirs.Record(dir)
 		},
 		OnChanged: func(rec task.Record) {
 			svc.callbacksMu.RLock()
@@ -143,7 +152,7 @@ func (s *Service) GetAppInfo() AppInfo {
 	}
 }
 
-// Bootstrap 初始化本地数据目录布局、清理过期缓存与崩溃输出残留，并启动任务调度循环。
+// Bootstrap 初始化本地数据目录布局、恢复未完成的书库目录替换事务、清理过期缓存与崩溃输出残留，并启动任务调度循环。
 func (s *Service) Bootstrap(ctx context.Context) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -153,6 +162,8 @@ func (s *Service) Bootstrap(ctx context.Context) {
 	}
 	for _, dir := range []string{
 		s.rootDir,
+		storage.BooksDir(s.rootDir),
+		storage.StateDir(s.rootDir),
 		storage.LogsDir(s.rootDir),
 		storage.CacheDir(s.rootDir),
 		storage.PresetsDir(s.rootDir),
@@ -166,6 +177,9 @@ func (s *Service) Bootstrap(ctx context.Context) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			s.logger.Warn("prepare data directory failed", "component", "service", "error", err)
 		}
+	}
+	if err := s.libraryMgr.BootstrapRecover(ctx); err != nil {
+		s.logger.Warn("recover managed library failed", "component", "service", "error", err)
 	}
 	s.cleanupStaleCache(ctx, time.Now())
 	s.cleanupStaleOutputTemps(ctx)
@@ -202,8 +216,7 @@ func (s *Service) cleanupStaleOutputTemps(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	recent := s.recentStore.Load()
-	for _, dir := range recent.OutputDirs {
+	for _, dir := range s.outputDirs.List() {
 		if ctx.Err() != nil {
 			return
 		}
@@ -321,7 +334,7 @@ func (s *Service) EndUpdate(restarting bool) {
 	}
 }
 
-// Shutdown 在应用退出前关闭全部预览会话并有序停止后台任务 worker。
+// Shutdown 在应用退出前关闭全部计算缓存并有序停止后台任务 worker。
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.sessionMgr.CloseAll()
 	return s.taskMgr.Shutdown(ctx)

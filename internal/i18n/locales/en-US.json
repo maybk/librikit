@@ -24,6 +24,26 @@
       "title": "Authorization cancelled",
       "hint": "Administrator authorization was cancelled."
     },
+    "book.busy": {
+      "title": "Book has active tasks",
+      "hint": "Wait for running export tasks to finish or cancel them first."
+    },
+    "book.revision_conflict": {
+      "title": "Book content changed",
+      "hint": "The book was updated concurrently. Refresh and try again."
+    },
+    "book.chapter_too_large": {
+      "title": "Chapter is too large to edit directly",
+      "hint": "Chapters over 512 KB or 10,000 lines cannot be edited inline. Split it in Text mode or refine recognition rules first."
+    },
+    "book.last_chapter": {
+      "title": "At least one chapter must remain",
+      "hint": "Cannot delete the last chapter. Delete the book from the library instead."
+    },
+    "book.reset_confirmation_required": {
+      "title": "Confirmation required to reset edits",
+      "hint": "Re-recognizing rebuilds chapters from the original file and clears edited text, trash, and applied cleaning."
+    },
     "task.interrupted": {
       "title": "Task interrupted",
       "hint": "The app closed before this task finished. You can retry it anytime."

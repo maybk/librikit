@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, CornerLeftDown, CornerLeftUp, EyeOff, MoreHorizontal, Undo2 } from '@lucide/vue'
+import { Check, CornerLeftDown, CornerLeftUp, MoreHorizontal, Pencil, Trash2 } from '@lucide/vue'
 import AppDropdownMenu from '@/components/base/AppDropdownMenu.vue'
 import AppDropdownMenuContent from '@/components/base/AppDropdownMenuContent.vue'
 import AppDropdownMenuItem from '@/components/base/AppDropdownMenuItem.vue'
@@ -8,22 +8,30 @@ import AppDropdownMenuTrigger from '@/components/base/AppDropdownMenuTrigger.vue
 import AppButton from '@/components/base/button/AppButton.vue'
 import { t } from '@/lib/i18n'
 import type { HeadingLevel } from '@/types/recipe'
-import type { Disposition } from '@/types/workbench'
 
 withDefaults(
   defineProps<{
-    disposition: Disposition
     level?: HeadingLevel
     allowLevelEdit?: boolean
-    isManualSplit?: boolean
+    canAttachPrevious?: boolean
+    canAttachNext?: boolean
+    canDelete?: boolean
   }>(),
-  { level: 3, allowLevelEdit: false, isManualSplit: false },
+  {
+    level: 3,
+    allowLevelEdit: false,
+    canAttachPrevious: false,
+    canAttachNext: false,
+    canDelete: true,
+  },
 )
 
 const emit = defineEmits<{
-  'set-disposition': [value: Disposition]
+  rename: []
+  'attach-previous': []
+  'attach-next': []
   'set-level': [value: HeadingLevel]
-  'remove-manual-split': []
+  delete: []
 }>()
 
 const LEVELS: readonly { value: HeadingLevel; key: string }[] = [
@@ -41,7 +49,8 @@ const LEVELS: readonly { value: HeadingLevel; key: string }[] = [
         type="button"
         variant="ghost"
         size="icon-xs"
-        :aria-label="t('workbench.disposition.menuAria')"
+        :aria-label="t('workbench.outline.actionMenuAria')"
+        data-testid="chapter-action-menu-trigger"
         class="size-6 text-muted-foreground opacity-70 hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
         @click.stop
       >
@@ -50,39 +59,26 @@ const LEVELS: readonly { value: HeadingLevel; key: string }[] = [
     </AppDropdownMenuTrigger>
 
     <AppDropdownMenuContent align="end" class="w-44">
-      <AppDropdownMenuItem @select="emit('set-disposition', 'include')">
-        <Check class="size-3.5" aria-hidden="true" />
-        <span class="flex-1">{{ t('workbench.disposition.include') }}</span>
-        <Check v-if="disposition === 'include'" class="size-3 text-tone-brand-fg" />
+      <AppDropdownMenuItem data-testid="chapter-action-rename" @select="emit('rename')">
+        <Pencil class="size-3.5" aria-hidden="true" />
+        <span class="flex-1">{{ t('workbench.outline.renameChapter') }}</span>
       </AppDropdownMenuItem>
-      <AppDropdownMenuItem @select="emit('set-disposition', 'exclude')">
-        <EyeOff class="size-3.5" aria-hidden="true" />
-        <span class="flex-1">{{ t('workbench.disposition.exclude') }}</span>
-        <Check v-if="disposition === 'exclude'" class="size-3 text-tone-brand-fg" />
-      </AppDropdownMenuItem>
-      <AppDropdownMenuItem @select="emit('set-disposition', 'attach_previous')">
+      <AppDropdownMenuItem
+        :disabled="!canAttachPrevious"
+        data-testid="chapter-action-attach-prev"
+        @select="emit('attach-previous')"
+      >
         <CornerLeftUp class="size-3.5" aria-hidden="true" />
-        <span class="flex-1">{{ t('workbench.disposition.attachPrevious') }}</span>
-        <Check v-if="disposition === 'attach_previous'" class="size-3 text-tone-brand-fg" />
+        <span class="flex-1">{{ t('workbench.outline.attachPrevious') }}</span>
       </AppDropdownMenuItem>
-      <AppDropdownMenuItem @select="emit('set-disposition', 'attach_next')">
+      <AppDropdownMenuItem
+        :disabled="!canAttachNext"
+        data-testid="chapter-action-attach-next"
+        @select="emit('attach-next')"
+      >
         <CornerLeftDown class="size-3.5" aria-hidden="true" />
-        <span class="flex-1">{{ t('workbench.disposition.attachNext') }}</span>
-        <Check v-if="disposition === 'attach_next'" class="size-3 text-tone-brand-fg" />
+        <span class="flex-1">{{ t('workbench.outline.attachNext') }}</span>
       </AppDropdownMenuItem>
-
-      <template v-if="isManualSplit">
-        <AppDropdownMenuSeparator />
-        <AppDropdownMenuItem
-          data-testid="disposition-undo-manual-split"
-          @select="emit('remove-manual-split')"
-        >
-          <Undo2 class="size-3.5 text-tone-warning-fg" aria-hidden="true" />
-          <span class="flex-1 text-tone-warning-fg">{{
-            t('workbench.outline.removeManualSplit')
-          }}</span>
-        </AppDropdownMenuItem>
-      </template>
 
       <template v-if="allowLevelEdit">
         <AppDropdownMenuSeparator />
@@ -98,6 +94,19 @@ const LEVELS: readonly { value: HeadingLevel; key: string }[] = [
           <Check v-if="level === item.value" class="size-3 text-tone-brand-fg" />
         </AppDropdownMenuItem>
       </template>
+
+      <AppDropdownMenuSeparator />
+
+      <AppDropdownMenuItem
+        :disabled="!canDelete"
+        :title="!canDelete ? t('workbench.outline.deleteLastProtectedHint') : undefined"
+        data-testid="chapter-action-delete"
+        class="text-tone-danger-fg focus:bg-tone-danger-soft focus:text-tone-danger-fg"
+        @select="emit('delete')"
+      >
+        <Trash2 class="size-3.5" aria-hidden="true" />
+        <span class="flex-1">{{ t('workbench.outline.deleteChapter') }}</span>
+      </AppDropdownMenuItem>
     </AppDropdownMenuContent>
   </AppDropdownMenu>
 </template>

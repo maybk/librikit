@@ -1,10 +1,9 @@
 import type { MergePort } from '@/api/ports'
 import { naturalCompareNames } from '@/domain/workbench'
 import type { FilePreviewResult, MergeOpenRequest, ScannedFile } from '@/types/merge'
-import type { SessionSnapshot } from '@/types/workbench'
-import { deepClone } from '@/utils/clone'
-import { createPreviewSnapshot, PREVIEW_BOOK_LINES } from './fixtures/bookFixture'
-import { registerPreviewSession } from './workbench'
+import type { BookState } from '@/types/workbench'
+import { createPreviewBookRecord, PREVIEW_BOOK_LINES } from './fixtures/bookFixture'
+import { registerPreviewBook } from './workbench'
 
 export const mergeApi: MergePort = {
   async scan(paths: string[]): Promise<ScannedFile[]> {
@@ -40,12 +39,13 @@ export const mergeApi: MergePort = {
     }
   },
 
-  async open(req: MergeOpenRequest): Promise<SessionSnapshot> {
-    const snap = createPreviewSnapshot(req.files[0]?.path || 'merged.txt', {
-      isMerge: true,
+  async importMerged(req: MergeOpenRequest): Promise<BookState> {
+    const rec = createPreviewBookRecord({
+      originPath: req.files[0]?.path || '/Users/demo/Books/merged.txt',
+      isMerged: true,
       name: req.name || req.options.name || 'MergedBook',
+      encoding: 'UTF-8',
     })
-    registerPreviewSession(snap)
-    return deepClone(snap)
+    return registerPreviewBook(rec)
   },
 }

@@ -1,83 +1,57 @@
-// Package session 管理工作台与合并页的预览会话：LRU 容量控制、空闲淘汰、修订号递增与同类计算取消合并。
+// Package session 管理受管书籍的按需计算缓存：按 bookID + revision 缓存装配后的
+// pipeline.Session，提供 LRU 容量控制、空闲淘汰与按计算域取消合并，不持有持久化事实。
 package session
 
 import (
 	"context"
-	"maps"
-	"slices"
 	"sync"
 	"time"
-	"uuid"
 
+	"librikit/internal/apperr"
+	"librikit/internal/library"
 	"librikit/libricore"
-	"librikit/libricore/clean"
-	"librikit/libricore/merge"
 	"librikit/libricore/outline/builtin"
 	"librikit/libricore/pipeline"
-	"librikit/libricore/textio"
 )
 
 const (
 	maxActiveSessions = 3
 	sessionIdleTTL    = 15 * time.Minute
-	maxReadRangeBytes = 256 * 1024
 )
 
-// Snapshot 是桌面会话返回给前端的唯一事实快照（不含正文全文，带单调递增 Revision）。
-type Snapshot struct {
-	ID           string                  `json:"id"`
-	Revision     uint64                  `json:"revision"`
-	IsMerge      bool                    `json:"isMerge,omitempty"`
-	Source       libricore.Source        `json:"source"`
-	Stats        libricore.DocumentStats `json:"stats"`
-	Outline      libricore.Outline       `json:"outline"`
-	Diagnostics  []libricore.Diagnostic  `json:"diagnostics,omitempty"`
-	Edits        libricore.Dispositions  `json:"edits,omitempty"`
-	ManualSplits []libricore.ManualSplit `json:"manualSplits,omitempty"`
-	DroppedEdits int                     `json:"droppedEdits,omitempty"`
-	Clean        *clean.Report           `json:"clean,omitempty"`
-	Plan         *pipeline.PlanPreview   `json:"plan,omitempty"`
-	PlanError    string                  `json:"planError,omitempty"`
+// PlanResult 返回单本受管书籍的输出规划预览结果。
+type PlanResult struct {
+	BookID       string                `json:"bookId"`
+	BookRevision uint64                `json:"bookRevision"`
+	Plan         *pipeline.PlanPreview `json:"plan,omitempty"`
+	PlanError    string                `json:"planError,omitempty"`
 }
 
-// ExecutePayload 是提交到任务队列前的不可变快照，提交后工作台继续编辑不会影响任务。
-type ExecutePayload struct {
-	Name         string
-	IsMerge      bool
-	SourcePath   string
-	Encoding     string
-	MergeInputs  []merge.InputFile
-	MergeOpts    merge.Options
-	Recipe       libricore.Recipe
-	Edits        libricore.Dispositions
-	ManualSplits []libricore.ManualSplit
-	Sources      []textio.SourceVersion
-	OutlineKey   string
-}
+type bookCacheEntry struct {
+	bookID            string
+	mu                sync.Mutex // 保护 pipe/revision/lastUsed 字段
+	pipeMu            sync.Mutex // 串行化装配与消费 pipe 的预览计算
+	pipe              *pipeline.Session
+	bookRevision      uint64
+	fallbackOutputDir string
+	lastUsed          time.Time
 
-type entry struct {
-	mu           sync.Mutex
-	mutMu        sync.Mutex // 串行化目录改写、校对和消费两者的规划，不阻塞 ReadWindow
-	id           string
-	isMerge      bool
-	mergeInputs  []merge.InputFile
-	mergeOpts    merge.Options
-	pipe         *pipeline.Session
-	revision     uint64
-	edits        libricore.Dispositions
-	droppedEdits int
-	cleanReport  *clean.Report
-	planPreview  *pipeline.PlanPreview
-	planError    string
-	lastUsed     time.Time
-	// 按计算域取消旧的预览请求并用代次号拦截乱序结果，保证慢请求不覆写新状态。
 	cancelMu   sync.Mutex
 	closed     bool
 	cancelWork map[string]context.CancelFunc
 	workSeq    map[string]uint64
 }
 
-func (e *entry) beginWork(domain string, parent context.Context, alsoCancel ...string) (context.Context, uint64, func()) {
+func newBookCacheEntry(bookID string, now time.Time) *bookCacheEntry {
+	return &bookCacheEntry{
+		bookID:     bookID,
+		lastUsed:   now,
+		cancelWork: make(map[string]context.CancelFunc),
+		workSeq:    make(map[string]uint64),
+	}
+}
+
+func (e *bookCacheEntry) beginWork(domain string, parent context.Context, alsoCancel ...string) (context.Context, uint64, func()) {
 	if parent == nil {
 		parent = context.Background()
 	}
@@ -114,27 +88,17 @@ func (e *entry) beginWork(domain string, parent context.Context, alsoCancel ...s
 	return ctx, seq, cleanup
 }
 
-func (e *entry) cancelDomains(domains ...string) {
-	e.cancelMu.Lock()
-	for _, d := range domains {
-		e.workSeq[d]++
-		if prev, ok := e.cancelWork[d]; ok {
-			prev()
-			delete(e.cancelWork, d)
-		}
-	}
-	e.cancelMu.Unlock()
-}
-
-func (e *entry) isLatestWork(domain string, seq uint64) bool {
+func (e *bookCacheEntry) isLatestWork(domain string, seq uint64) bool {
 	e.cancelMu.Lock()
 	defer e.cancelMu.Unlock()
 	return !e.closed && seq != 0 && e.workSeq[domain] == seq
 }
 
-func (e *entry) cancelAllWork() {
+func (e *bookCacheEntry) cancelAllWork(markClosed bool) {
 	e.cancelMu.Lock()
-	e.closed = true
+	if markClosed {
+		e.closed = true
+	}
 	for k, fn := range e.cancelWork {
 		fn()
 		delete(e.cancelWork, k)
@@ -145,235 +109,213 @@ func (e *entry) cancelAllWork() {
 	e.cancelMu.Unlock()
 }
 
-// Manager 维护活跃预览会话池（最多 3 个 LRU，15 分钟空闲自动回收）。
+func (e *bookCacheEntry) closePipe() {
+	e.pipeMu.Lock()
+	e.mu.Lock()
+	pipe := e.pipe
+	e.pipe = nil
+	e.bookRevision = 0
+	e.mu.Unlock()
+	e.pipeMu.Unlock()
+	if pipe != nil {
+		_ = pipe.Close()
+	}
+}
+
+// Manager 维护受管书籍的按需计算会话池（最多 3 本 LRU，15 分钟空闲自动淘汰）。
 type Manager struct {
 	mu       sync.Mutex
+	lib      *library.Manager
 	cacheDir string
-	sessions map[string]*entry
+	entries  map[string]*bookCacheEntry
 	nowFn    func() time.Time
 }
 
-// NewManager 创建会话管理器。
-func NewManager(cacheDir string) *Manager {
+// NewManager 创建受管书籍计算缓存管理器。
+func NewManager(lib *library.Manager, cacheDir string) *Manager {
 	return &Manager{
+		lib:      lib,
 		cacheDir: cacheDir,
-		sessions: make(map[string]*entry),
+		entries:  make(map[string]*bookCacheEntry),
 		nowFn:    time.Now,
 	}
 }
 
-// Open 打开单个文件并建立预览会话。
-func (m *Manager) Open(
+// PreviewPlan 按当前受管书籍最新修订版本计算导出文件列表预览；领域级阻断错误由调用方呈现为 PlanError。
+func (m *Manager) PreviewPlan(
 	ctx context.Context,
-	path string,
-	encoding string,
-	spec libricore.RecognitionSpec,
+	bookID string,
+	recipe libricore.Recipe,
 	extraRules []builtin.RuleDef,
-) (Snapshot, error) {
-	pipeSess, err := pipeline.Inspect(ctx, pipeline.Input{
-		Path:     path,
-		Encoding: encoding,
-		CacheDir: m.cacheDir,
-	}, spec, extraRules)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	e := &entry{
-		id:         uuid.NewV7().String(),
-		pipe:       pipeSess,
-		revision:   1,
-		edits:      make(libricore.Dispositions),
-		lastUsed:   m.nowFn(),
-		cancelWork: make(map[string]context.CancelFunc),
-		workSeq:    make(map[string]uint64),
-	}
-	snap := e.snapshotLocked()
-	m.register(e)
-	return snap, nil
-}
-
-// OpenMerge 创建合并会话，复用与单文件完全一致的工作台交互模型。
-func (m *Manager) OpenMerge(
-	ctx context.Context,
-	in pipeline.MergeInput,
-	spec libricore.RecognitionSpec,
-	extraRules []builtin.RuleDef,
-) (Snapshot, error) {
-	in.CacheDir = m.cacheDir
-	pipeSess, err := pipeline.InspectMerge(ctx, in, spec, extraRules)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	e := &entry{
-		id:          uuid.NewV7().String(),
-		isMerge:     true,
-		mergeInputs: slices.Clone(in.Files),
-		mergeOpts:   in.Options,
-		pipe:        pipeSess,
-		revision:    1,
-		edits:       make(libricore.Dispositions),
-		lastUsed:    m.nowFn(),
-		cancelWork:  make(map[string]context.CancelFunc),
-		workSeq:     make(map[string]uint64),
-	}
-	snap := e.snapshotLocked()
-	m.register(e)
-	return snap, nil
-}
-
-// SetEncoding 切换编码并重新规范化与识别。
-func (m *Manager) SetEncoding(
-	ctx context.Context,
-	sessionID string,
-	charset string,
-	spec libricore.RecognitionSpec,
-	extraRules []builtin.RuleDef,
-) (Snapshot, error) {
-	e, err := m.lookup(sessionID)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	workCtx, seq, done := e.beginWork("encoding", ctx, "recognize", "clean", "plan", "output_preview")
+	fallbackOutputDir string,
+) (PlanResult, error) {
+	e := m.getOrCreate(bookID)
+	workCtx, seq, done := e.beginWork("plan", ctx)
 	defer done()
 
-	e.mutMu.Lock()
-	defer e.mutMu.Unlock()
-	if workCtx.Err() != nil || !e.isLatestWork("encoding", seq) {
-		return Snapshot{}, libricore.WrapError(libricore.CodeCanceled, "encoding override canceled", workCtx.Err())
+	e.pipeMu.Lock()
+	defer e.pipeMu.Unlock()
+	if workCtx.Err() != nil || !e.isLatestWork("plan", seq) {
+		return PlanResult{}, libricore.WrapError(libricore.CodeCanceled, "plan preview canceled", workCtx.Err())
 	}
 
-	oldOutline := e.pipe.Outline()
-	newOutline, err := e.pipe.SetEncoding(workCtx, charset, spec, extraRules)
+	pipe, rev, err := m.ensurePipeLocked(workCtx, e, fallbackOutputDir)
 	if err != nil {
-		return Snapshot{}, err
+		return PlanResult{}, err
 	}
-	// 内核成功提交后同步更新校对锚点，即使下一次重算已在等待。
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.edits, e.droppedEdits = remapEditsByLine(oldOutline, newOutline, e.edits)
-	e.cleanReport = nil
-	e.planPreview = nil
-	e.planError = ""
-	e.revision++
-	e.lastUsed = m.nowFn()
-	return e.snapshotLocked(), nil
+	plan, planErr := pipe.PreviewPlan(workCtx, recipe, nil, extraRules)
+	if workCtx.Err() != nil || !e.isLatestWork("plan", seq) {
+		return PlanResult{}, libricore.WrapError(libricore.CodeCanceled, "plan preview superseded", workCtx.Err())
+	}
+
+	res := PlanResult{
+		BookID:       bookID,
+		BookRevision: rev,
+	}
+	if planErr != nil {
+		res.PlanError = string(apperr.CodeOf(planErr))
+	} else {
+		res.Plan = &plan
+	}
+	return res, planErr
 }
 
-// Recognize 调整识别参数并重算目录，尽量按原始行号保留用户已有处置、手工拆点与标题改写。
-func (m *Manager) Recognize(
+// PreviewOutput 复用正式渲染器预览单个待输出文件的前段内容（支持并发取消与截断保护）。
+func (m *Manager) PreviewOutput(
 	ctx context.Context,
-	sessionID string,
-	spec libricore.RecognitionSpec,
+	bookID string,
+	recipe libricore.Recipe,
 	extraRules []builtin.RuleDef,
-) (Snapshot, error) {
-	e, err := m.lookup(sessionID)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	workCtx, seq, done := e.beginWork("recognize", ctx, "plan", "output_preview")
+	fallbackOutputDir string,
+	fileIndex int,
+	isTOC bool,
+	maxBytes int,
+) (pipeline.OutputPreviewResult, error) {
+	e := m.getOrCreate(bookID)
+	workCtx, seq, done := e.beginWork("output_preview", ctx)
 	defer done()
 
-	e.mutMu.Lock()
-	defer e.mutMu.Unlock()
-	if workCtx.Err() != nil || !e.isLatestWork("recognize", seq) {
-		return Snapshot{}, libricore.WrapError(libricore.CodeCanceled, "recognition canceled", workCtx.Err())
+	e.pipeMu.Lock()
+	defer e.pipeMu.Unlock()
+	if workCtx.Err() != nil || !e.isLatestWork("output_preview", seq) {
+		return pipeline.OutputPreviewResult{}, libricore.WrapError(libricore.CodeCanceled, "output preview canceled", workCtx.Err())
 	}
 
-	oldOutline := e.pipe.Outline()
-	newOutline, err := e.pipe.Recognize(workCtx, spec, extraRules)
+	pipe, _, err := m.ensurePipeLocked(workCtx, e, fallbackOutputDir)
 	if err != nil {
-		return Snapshot{}, err
+		return pipeline.OutputPreviewResult{}, err
 	}
-	// 内核成功提交后同步更新校对锚点，即使下一次重算已在等待。
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.edits, e.droppedEdits = remapEditsByLine(oldOutline, newOutline, e.edits)
-	e.planPreview = nil
-	e.planError = ""
-	e.revision++
-	e.lastUsed = m.nowFn()
-	return e.snapshotLocked(), nil
+	res, err := pipe.PreviewOutput(workCtx, recipe, nil, extraRules, fileIndex, isTOC, maxBytes)
+	if err != nil {
+		return pipeline.OutputPreviewResult{}, err
+	}
+	if workCtx.Err() != nil || !e.isLatestWork("output_preview", seq) {
+		return pipeline.OutputPreviewResult{}, libricore.WrapError(libricore.CodeCanceled, "output preview superseded", workCtx.Err())
+	}
+	return res, nil
 }
 
-// BuildExecutePayload 导出提交任务队列所需的不可变快照。
-func (m *Manager) BuildExecutePayload(sessionID string, recipe libricore.Recipe) (ExecutePayload, error) {
-	e, err := m.lookup(sessionID)
+// PreflightExport 在提交后台导出任务前执行一次无副作用规划预检，拦截空过滤、命名冲突或同源覆盖。
+func (m *Manager) PreflightExport(
+	ctx context.Context,
+	bookID string,
+	recipe libricore.Recipe,
+	extraRules []builtin.RuleDef,
+	fallbackOutputDir string,
+) error {
+	e := m.getOrCreate(bookID)
+	e.pipeMu.Lock()
+	defer e.pipeMu.Unlock()
+
+	pipe, _, err := m.ensurePipeLocked(ctx, e, fallbackOutputDir)
 	if err != nil {
-		return ExecutePayload{}, err
+		return err
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.executePayloadLocked(recipe)
+	_, err = pipe.PreviewPlan(ctx, recipe, nil, extraRules)
+	return err
 }
 
-// PreflightExecute 让规划预检与后台任务共用同一份校对快照。
-func (m *Manager) PreflightExecute(ctx context.Context, sessionID string, recipe libricore.Recipe, rules []builtin.RuleDef) (ExecutePayload, error) {
-	e, err := m.lookup(sessionID)
-	if err != nil {
-		return ExecutePayload{}, err
-	}
-	e.mutMu.Lock()
-	defer e.mutMu.Unlock()
-	e.mu.Lock()
-	payload, err := e.executePayloadLocked(recipe)
-	e.mu.Unlock()
-	if err != nil {
-		return ExecutePayload{}, err
-	}
-	if _, err := e.pipe.PreviewPlan(ctx, recipe, payload.Edits, rules); err != nil {
-		return ExecutePayload{}, err
-	}
-	return payload, nil
-}
-
-func (e *entry) executePayloadLocked(recipe libricore.Recipe) (ExecutePayload, error) {
-	sources, err := e.pipe.InputVersions()
-	if err != nil {
-		return ExecutePayload{}, err
-	}
-	src := e.pipe.Source()
-	outlineKey := ""
-	if len(e.edits) > 0 {
-		outlineKey = pipeline.EditedOutlineKey(e.pipe.Outline(), e.edits)
-	}
-	return ExecutePayload{
-		Name:         src.Name,
-		IsMerge:      e.isMerge,
-		SourcePath:   src.Path,
-		Encoding:     src.Encoding.Charset,
-		MergeInputs:  slices.Clone(e.mergeInputs),
-		MergeOpts:    e.mergeOpts,
-		Recipe:       recipe,
-		Edits:        maps.Clone(e.edits),
-		ManualSplits: e.pipe.ManualSplits(),
-		Sources:      sources,
-		OutlineKey:   outlineKey,
-	}, nil
-}
-
-// Close 关闭并移除指定会话，清理其临时缓存。
-func (m *Manager) Close(sessionID string) error {
+// InvalidateBook 在书籍内容变更后取消进行中的预览并清空已缓存装配结果，下一次预览将按新修订重新装配。
+func (m *Manager) InvalidateBook(bookID string) {
 	m.mu.Lock()
-	e, ok := m.sessions[sessionID]
+	e, ok := m.entries[bookID]
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	e.cancelAllWork(false)
+	e.closePipe()
+}
+
+// CloseBook 彻底移除并释放指定书籍的计算缓存与临时装配文件（用于删书、关闭标签或重识别）。
+func (m *Manager) CloseBook(bookID string) {
+	m.mu.Lock()
+	e, ok := m.entries[bookID]
 	if ok {
-		delete(m.sessions, sessionID)
+		delete(m.entries, bookID)
 	}
 	m.mu.Unlock()
 	if !ok {
-		return nil
+		return
 	}
-	e.cancelAllWork()
-	return e.pipe.Close()
+	e.cancelAllWork(true)
+	e.closePipe()
 }
 
-// CloseAll 释放所有活跃会话与临时缓存（应用退出时调用）。
+// CloseAll 释放所有活跃计算缓存与临时文件（应用退出时调用）。
 func (m *Manager) CloseAll() {
 	m.mu.Lock()
-	all := make([]*entry, 0, len(m.sessions))
-	for id, e := range m.sessions {
+	all := make([]*bookCacheEntry, 0, len(m.entries))
+	for id, e := range m.entries {
 		all = append(all, e)
-		delete(m.sessions, id)
+		delete(m.entries, id)
 	}
 	m.mu.Unlock()
 	closeEntries(all)
+}
+
+func (m *Manager) ensurePipeLocked(
+	ctx context.Context,
+	e *bookCacheEntry,
+	fallbackOutputDir string,
+) (*pipeline.Session, uint64, error) {
+	state, err := m.lib.GetBookState(e.bookID)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	e.mu.Lock()
+	if e.pipe != nil && e.bookRevision == state.Book.Revision && e.fallbackOutputDir == fallbackOutputDir {
+		e.lastUsed = m.nowFn()
+		pipe := e.pipe
+		rev := e.bookRevision
+		e.mu.Unlock()
+		return pipe, rev, nil
+	}
+	oldPipe := e.pipe
+	e.pipe = nil
+	e.mu.Unlock()
+	if oldPipe != nil {
+		_ = oldPipe.Close()
+	}
+
+	input, latestState, err := m.lib.BuildChaptersInput(e.bookID, fallbackOutputDir)
+	if err != nil {
+		return nil, 0, err
+	}
+	if input.CacheDir == "" {
+		input.CacheDir = m.cacheDir
+	}
+	newPipe, err := pipeline.InspectChapters(ctx, input)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	e.mu.Lock()
+	e.pipe = newPipe
+	e.bookRevision = latestState.Book.Revision
+	e.fallbackOutputDir = fallbackOutputDir
+	e.lastUsed = m.nowFn()
+	e.mu.Unlock()
+	return newPipe, latestState.Book.Revision, nil
 }

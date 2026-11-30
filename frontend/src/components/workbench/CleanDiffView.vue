@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import AppButton from '@/components/base/button/AppButton.vue'
 import { t } from '@/lib/i18n'
-import type { CleanDiffSample } from '@/types/workbench'
+import type { BookCleanDiffSample } from '@/types/workbench'
 
 defineProps<{
-  samples: readonly CleanDiffSample[]
+  samples: readonly BookCleanDiffSample[]
 }>()
 
-const emit = defineEmits<{ 'jump-line': [line: number] }>()
+const emit = defineEmits<{
+  'jump-hit': [payload: { chapterId: string; line: number }]
+}>()
 
 const CLEAN_KEY_MAP: Record<string, string> = {
   'builtin:zero-width': 'clean.builtin.zeroWidth',
@@ -40,7 +42,7 @@ const ruleLabel = (ruleId: string) => {
     <div v-else class="space-y-3">
       <div
         v-for="(sample, idx) in samples"
-        :key="`${sample.ruleId}-${sample.line}-${idx}`"
+        :key="`${sample.chapterId}-${sample.ruleId}-${sample.line}-${idx}`"
         class="overflow-hidden rounded-lg border border-border bg-card"
       >
         <div
@@ -53,10 +55,15 @@ const ruleLabel = (ruleId: string) => {
             type="button"
             variant="ghost"
             size="xs"
-            class="h-6 px-2 text-micro text-tone-brand-fg tabular-nums hover:bg-tone-brand-soft/70"
-            @click="emit('jump-line', sample.line)"
+            class="h-6 max-w-64 shrink-0 truncate px-2 text-micro text-tone-brand-fg tabular-nums hover:bg-tone-brand-soft/70"
+            @click="emit('jump-hit', { chapterId: sample.chapterId, line: sample.line })"
           >
-            {{ t('workbench.preview.diffLine', { line: String(sample.line + 1) }) }}
+            {{
+              t('workbench.preview.diffChapterLine', {
+                chapter: sample.chapterTitle || sample.chapterId,
+                line: String(sample.line + 1),
+              })
+            }}
           </AppButton>
         </div>
 

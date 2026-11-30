@@ -2,36 +2,50 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vite-plus/test'
 import SideRail from '@/components/common/SideRail.vue'
 import SplitWorkspace from '@/components/common/SplitWorkspace.vue'
-import RecentBookCard from '@/components/workbench/RecentBookCard.vue'
-import type { RecentFile } from '@/types/workbench'
+import BookCard from '@/components/workbench/BookCard.vue'
+import type { BookSummary } from '@/types/workbench'
 
-const sampleRecent: RecentFile[] = [
+const sampleBooks: BookSummary[] = [
   {
-    path: '/books/novel-a.txt',
+    id: 'book-a',
+    revision: 3,
     name: 'Novel A',
     author: 'Author A',
     genre: 'xuanhuan',
     format: 'txt',
-    size: 12000,
-    openedAt: '2026-11-27T12:00:00Z',
-    summary: {
-      encoding: 'UTF-8',
-      chapters: 18,
-      runes: 42000,
-      diagnosticsCount: 0,
-      hasErrors: false,
-    },
+    encoding: 'UTF-8',
+    chapters: 18,
+    trashedChapters: 2,
+    runes: 42000,
+    bytes: 120000,
+    editedChapters: 3,
+    diagnosticsCount: 0,
+    hasErrors: false,
+    originPath: '/books/novel-a.txt',
+    createdAt: '2026-11-27T10:00:00Z',
+    updatedAt: '2026-11-27T12:00:00Z',
+    lastOpenedAt: '2026-11-27T12:00:00Z',
   },
   {
-    path: '/books/legacy-b.md',
+    id: 'book-b',
+    revision: 1,
     name: 'Legacy B',
     format: 'md',
-    size: 24000,
-    openedAt: '2026-11-27T11:00:00Z',
+    encoding: 'UTF-8',
+    chapters: 0,
+    trashedChapters: 0,
+    runes: 0,
+    bytes: 24000,
+    editedChapters: 0,
+    diagnosticsCount: 2,
+    hasErrors: true,
+    createdAt: '2026-11-27T10:00:00Z',
+    updatedAt: '2026-11-27T11:00:00Z',
+    lastOpenedAt: '2026-11-27T11:00:00Z',
   },
 ]
 
-describe('SplitWorkspace, SideRail & RecentBookCard primitives', () => {
+describe('SplitWorkspace, SideRail & BookCard primitives', () => {
   it('renders unified geometry tokens and three-part SideRail slots', () => {
     const wrapper = mount(SplitWorkspace, {
       slots: {
@@ -63,39 +77,39 @@ describe('SplitWorkspace, SideRail & RecentBookCard primitives', () => {
     expect(rail.find('[data-testid="rail-footer-btn"]').exists()).toBe(true)
   })
 
-  it('renders RecentBookCard summary metrics, active state badge, graceful absence without summary, and non-bubbling remove', async () => {
-    const richCard = mount(RecentBookCard, {
-      props: { file: sampleRecent[0]!, active: true },
+  it('renders BookCard summary metrics, edited/trash badges, active state badge, and non-bubbling actions', async () => {
+    const richCard = mount(BookCard, {
+      props: { book: sampleBooks[0]!, active: true },
     })
     expect(richCard.text()).toContain('Author A')
     expect(richCard.text()).toContain('玄幻')
     expect(richCard.text()).toContain('18')
     expect(richCard.text()).toContain('4.2')
+    expect(richCard.text()).toContain('3')
+    expect(richCard.text()).toContain('2')
     expect(richCard.text()).not.toContain('UTF-8')
-    expect(richCard.text()).not.toContain('KB')
     expect(richCard.text()).not.toContain('/books/')
-    expect(richCard.find('[data-testid="recent-file-Novel A"]').attributes('title')).toBe(
+    expect(richCard.find('[data-testid="book-card-Novel A"]').attributes('title')).toBe(
       '/books/novel-a.txt',
     )
-    expect(richCard.find('[data-testid="recent-active-badge"]').exists()).toBe(true)
+    expect(richCard.find('[data-testid="book-active-badge"]').exists()).toBe(true)
 
-    await richCard.find('[data-testid="recent-edit-Novel A"]').trigger('click')
-    expect(richCard.emitted('edit')).toEqual([[sampleRecent[0]]])
+    await richCard.find('[data-testid="book-edit-Novel A"]').trigger('click')
+    expect(richCard.emitted('edit')).toEqual([[sampleBooks[0]]])
     expect(richCard.emitted('open')).toBeUndefined()
 
-    await richCard.find('[data-testid="recent-remove-Novel A"]').trigger('click')
-    expect(richCard.emitted('remove')).toEqual([['/books/novel-a.txt']])
+    await richCard.find('[data-testid="book-delete-Novel A"]').trigger('click')
+    expect(richCard.emitted('delete')).toEqual([[sampleBooks[0]]])
     expect(richCard.emitted('open')).toBeUndefined()
 
-    await richCard.find('[data-testid="recent-file-Novel A"]').trigger('click')
-    expect(richCard.emitted('open')).toEqual([['/books/novel-a.txt']])
+    await richCard.find('[data-testid="book-card-Novel A"]').trigger('click')
+    expect(richCard.emitted('open')).toEqual([['book-a']])
 
-    const minimalCard = mount(RecentBookCard, {
-      props: { file: sampleRecent[1]! },
+    const minimalCard = mount(BookCard, {
+      props: { book: sampleBooks[1]! },
     })
     expect(minimalCard.text()).toContain('Legacy B')
     expect(minimalCard.text()).toContain('KB')
-    expect(minimalCard.text()).not.toContain('UTF-8')
-    expect(minimalCard.find('[data-testid="recent-active-badge"]').exists()).toBe(false)
+    expect(minimalCard.find('[data-testid="book-active-badge"]').exists()).toBe(false)
   })
 })

@@ -14,16 +14,24 @@ import type { DroppedFilesEvent, SystemInfo } from '@/types/system'
 import type { BatchSubmitRequest, TaskProgressEvent, TaskRecord } from '@/types/task'
 import type { UpdateInfo, UpdateState } from '@/types/update'
 import type {
+  ApplyCleanResult,
+  AttachDirection,
+  BookCleanReport,
+  BookManifest,
   BookMetadataPatch,
+  BookPlanResult,
+  BookSessionSnapshot,
+  BookState,
+  BookSummary,
+  BookUpdatedEvent,
   BuiltinCleanDef,
-  Disposition,
+  ChapterEditContent,
+  ChapterWindow,
+  ImportPathsResult,
+  MergeChaptersResult,
   OutputPreviewResult,
-  Range,
-  ReadRangeResult,
-  ReadWindowResult,
-  RecentFile,
-  SessionSnapshot,
-  SessionUpdatedEvent,
+  ReRecognizeImpact,
+  SplitChapterResult,
 } from '@/types/workbench'
 
 export interface SettingsPort {
@@ -71,57 +79,78 @@ export interface DesktopWindowPort {
 }
 
 export interface WorkbenchPort {
-  open(path: string, encoding?: string): Promise<SessionSnapshot>
-  close(sessionId: string): Promise<void>
-  setEncoding(sessionId: string, charset: string, spec: RecognitionSpec): Promise<SessionSnapshot>
-  recognize(sessionId: string, spec: RecognitionSpec): Promise<SessionSnapshot>
-  setDispositions(sessionId: string, updates: Record<string, Disposition>): Promise<SessionSnapshot>
-  editNode(
-    sessionId: string,
-    nodeId: string,
+  listBooks(): Promise<BookSummary[]>
+  parseBookFilename(path: string): Promise<BookMetadataPatch>
+  importBook(path: string, meta: BookMetadataPatch, encoding?: string): Promise<BookState>
+  importBookPaths(paths: string[]): Promise<ImportPathsResult>
+  updateBookMeta(bookId: string, patch: BookMetadataPatch): Promise<BookManifest>
+  deleteBook(bookId: string): Promise<void>
+  openBook(bookId: string): Promise<BookSessionSnapshot>
+  closeBook(bookId: string): Promise<void>
+  readChapterWindow(
+    bookId: string,
+    chapterId: string,
+    fromLine: number,
+    maxLines?: number,
+    maxBytes?: number,
+  ): Promise<ChapterWindow>
+  readChapterForEdit(bookId: string, chapterId: string): Promise<ChapterEditContent>
+  saveChapterContent(
+    bookId: string,
+    chapterId: string,
+    title: string | null,
+    body: string,
+  ): Promise<BookState>
+  editChapterMeta(
+    bookId: string,
+    chapterId: string,
     title: string | null,
     level: HeadingLevel | null,
-  ): Promise<SessionSnapshot>
-  addManualSplit(
-    sessionId: string,
-    line: number,
-    title: string,
+  ): Promise<BookState>
+  splitChapter(
+    bookId: string,
+    chapterId: string,
+    splitLine: number,
+    newTitle: string,
     level: HeadingLevel,
-  ): Promise<SessionSnapshot>
-  removeManualSplit(sessionId: string, line: number): Promise<SessionSnapshot>
-  previewClean(sessionId: string, spec: CleanSpec, fullScan: boolean): Promise<SessionSnapshot>
-  previewPlan(sessionId: string, recipe: Recipe): Promise<SessionSnapshot>
+  ): Promise<SplitChapterResult>
+  mergeChapters(bookId: string, chapterIds: string[], title?: string): Promise<MergeChaptersResult>
+  attachChapter(
+    bookId: string,
+    chapterId: string,
+    direction: AttachDirection,
+  ): Promise<MergeChaptersResult>
+  deleteChapters(bookId: string, chapterIds: string[]): Promise<BookState>
+  restoreChapters(bookId: string, chapterIds: string[]): Promise<BookState>
+  emptyTrash(bookId: string): Promise<BookState>
+  inspectReRecognizeImpact(bookId: string): Promise<ReRecognizeImpact>
+  reRecognize(
+    bookId: string,
+    encoding: string,
+    spec: RecognitionSpec,
+    acknowledgeReset: boolean,
+  ): Promise<BookState>
+  previewClean(bookId: string, spec: CleanSpec): Promise<BookCleanReport>
+  applyClean(bookId: string, spec: CleanSpec): Promise<ApplyCleanResult>
+  saveRecipe(bookId: string, recipe: Recipe): Promise<void>
+  previewPlan(bookId: string, recipe: Recipe): Promise<BookPlanResult>
   previewOutput(
-    sessionId: string,
+    bookId: string,
     recipe: Recipe,
     fileIndex: number,
     isToc: boolean,
     maxBytes?: number,
   ): Promise<OutputPreviewResult>
-  readRange(sessionId: string, range: Range, maxBytes?: number): Promise<ReadRangeResult>
-  readWindow(
-    sessionId: string,
-    range: Range,
-    fromLine: number,
-    maxLines?: number,
-    maxBytes?: number,
-  ): Promise<ReadWindowResult>
-  execute(sessionId: string, recipe: Recipe): Promise<TaskRecord>
-  listRecent(): Promise<RecentFile[]>
-  parseBookFilename(path: string): Promise<BookMetadataPatch>
-  addRecentBook(path: string, meta: BookMetadataPatch): Promise<RecentFile[]>
-  updateRecentMetadata(path: string, patch: BookMetadataPatch): Promise<RecentFile[]>
-  removeRecent(path: string): Promise<RecentFile[]>
-  clearRecent(): Promise<void>
+  executeExport(bookId: string, recipe: Recipe): Promise<TaskRecord>
   supportedCharsets(): Promise<string[]>
   builtinCleanRules(): Promise<BuiltinCleanDef[]>
-  subscribeSessionUpdated(listener: (event: SessionUpdatedEvent) => void): () => void
+  subscribeBookUpdated(listener: (event: BookUpdatedEvent) => void): () => void
 }
 
 export interface MergePort {
   scan(paths: string[]): Promise<ScannedFile[]>
   previewFile(path: string, encoding?: string): Promise<FilePreviewResult>
-  open(req: MergeOpenRequest): Promise<SessionSnapshot>
+  importMerged(req: MergeOpenRequest): Promise<BookState>
 }
 
 export interface TaskPort {

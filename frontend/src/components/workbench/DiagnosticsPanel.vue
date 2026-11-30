@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { CornerLeftUp, EyeOff, X } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
-import { collectSuspiciousNodeIds, groupDiagnostics } from '@/domain/workbench'
+import { collectSuspiciousChapterIds, groupDiagnostics } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import {
   diagnosticSeverityTone,
@@ -18,15 +18,14 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'jump-node': [nodeId: string | undefined, line: number]
+  'jump-chapter': [chapterId: string | undefined, line: number]
   'ignore-code': [code: string]
-  'attach-all-suspicious': [nodeIds: string[]]
+  'attach-all-suspicious': [chapterIds: string[]]
   close: []
 }>()
 
 const groups = computed(() => groupDiagnostics(props.diagnostics, new Set(props.ignoredCodes)))
-
-const suspiciousIds = computed(() => collectSuspiciousNodeIds(props.diagnostics))
+const suspiciousIds = computed(() => collectSuspiciousChapterIds(props.diagnostics))
 </script>
 
 <template>
@@ -91,7 +90,7 @@ const suspiciousIds = computed(() => collectSuspiciousNodeIds(props.diagnostics)
             :key="`${item.code}-${item.nodeId}-${item.line}-${idx}`"
             type="button"
             class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-caption text-foreground transition-colors hover:bg-muted/70"
-            @click="(item.nodeId || item.line >= 0) && emit('jump-node', item.nodeId, item.line)"
+            @click="(item.nodeId || item.line >= 0) && emit('jump-chapter', item.nodeId, item.line)"
           >
             <span class="min-w-0 flex-1 truncate">{{ formatDiagnosticDetail(item) }}</span>
             <span

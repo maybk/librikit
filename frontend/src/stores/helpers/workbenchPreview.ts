@@ -1,18 +1,15 @@
-import { computed, ref, type Ref } from 'vue'
+import { ref } from 'vue'
 import { workbenchApi } from '@/api/workbench'
 import { readUserError } from '@/domain/error'
-import { createDefaultRecipe } from '@/domain/workbench'
-import type { PresetItem } from '@/types/preset'
+import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
 import type { Recipe } from '@/types/recipe'
-import type { Settings } from '@/types/settings'
 import type {
-  OutlineNode,
+  ChapterEntry,
+  ChapterWindow,
   OutputPreviewResult,
   PreviewViewMode,
-  ReadWindowResult,
-  SessionSnapshot,
 } from '@/types/workbench'
-import { deepClone } from '@/utils/clone'
+import { validateRecipeDraft } from '@/validate/recipe'
 
 const PREVIEW_WINDOW_LINES = 400
 const PREVIEW_WINDOW_BYTES = 256 * 1024
@@ -25,51 +22,20 @@ export interface OutputPreviewTarget {
   isToc: boolean
 }
 
-export function buildRecipeFromPreset(settings: Settings, preset: PresetItem | undefined): Recipe {
-  const base = createDefaultRecipe({
-    defaultOutput: settings.defaultOutput,
-    conflict: settings.conflict,
-  })
-  if (!preset || preset.kind !== 'recipe') return base
-  return {
-    version: 1,
-    recognition: preset.recognition ? deepClone(preset.recognition) : base.recognition,
-    clean: preset.clean ? deepClone(preset.clean) : base.clean,
-    filter: preset.filter ? deepClone(preset.filter) : null,
-    split: preset.split ? deepClone(preset.split) : base.split,
-    output: preset.output
-      ? {
-          ...base.output,
-          ...deepClone(preset.output),
-          location: {
-            ...base.output.location,
-            ...preset.output.location,
-          },
-        }
-      : base.output,
-  }
-}
-
-export function createNodePreviewFlow(
-  snapshot: Ref<SessionSnapshot | null>,
+export function createChapterPreviewFlow(
+  state: WorkbenchRuntimeState,
   onError: (err: unknown) => void,
 ) {
   const previewMode = ref<PreviewViewMode>('source')
-  const diffMode = computed({
-    get: () => previewMode.value === 'diff',
-    set: (next: boolean) => {
-      previewMode.value = next ? 'diff' : 'source'
-    },
-  })
 
-  const previewNodeId = ref<string | null>(null)
+  const previewChapterId = ref<string | null>(null)
   const previewLines = ref<string[]>([])
   const previewStartLine = ref(0)
   const previewEndLine = ref(-1)
   const previewTotalLines = ref(0)
   const previewHasPrev = ref(false)
   const previewTruncated = ref(false)
-  const previewNextLine = ref(-1)
+  const previewNextLine = ref(0)
   const previewLoading = ref(false)
   const previewLoadingMore = ref(false)
 
@@ -79,17 +45,15 @@ export function createNodePreviewFlow(
 
   let previewSeq = 0
   let outputSeq = 0
+  let planSeq = 0
+  let cleanSeq = 0
   let pendingPreviewKey: string | null = null
-  const windowCache = new Map<string, ReadWindowResult>()
+  const windowCache = new Map<string, ChapterWindow>()
 
-  const buildWindowCacheKey = (
-    snap: SessionSnapshot,
-    node: OutlineNode,
-    fromLine: number,
-  ): string =>
-    `${snap.id}:${snap.source.encoding.charset}:${node.id}:${node.range.startLine}:${node.range.endLine}:${fromLine}`
+  const buildCacheKey = (bookId: string, ch: ChapterEntry, fromLine: number): string =>
+    `${bookId}:${ch.id}:${ch.contentSha256}:${fromLine}`
 
-  const readCachedWindow = (key: string): ReadWindowResult | null => {
+  const readCache = (key: string): ChapterWindow | null => {
     const hit = windowCache.get(key)
     if (!hit) return null
     windowCache.delete(key)
@@ -97,56 +61,57 @@ export function createNodePreviewFlow(
     return hit
   }
 
-  const writeCachedWindow = (key: string, value: ReadWindowResult) => {
+  const writeCache = (key: string, value: ChapterWindow) => {
     windowCache.delete(key)
     if (windowCache.size >= MAX_PREVIEW_CACHE_ENTRIES) {
-      const oldestKey = windowCache.keys().next().value
-      if (oldestKey !== undefined) windowCache.delete(oldestKey)
+      const oldest = windowCache.keys().next().value
+      if (oldest !== undefined) windowCache.delete(oldest)
     }
     windowCache.set(key, value)
   }
 
-  const splitWindowText = (text: string, startLine: number, endLine: number): string[] => {
-    if (endLine < startLine) return []
-    return text.split('\n')
-  }
-
-  const applyWindowResult = (nodeId: string, res: ReadWindowResult) => {
-    previewNodeId.value = nodeId
+  const applyWindow = (chapterId: string, res: ChapterWindow) => {
+    previewChapterId.value = chapterId
     previewStartLine.value = res.startLine
     previewEndLine.value = res.endLine
     previewTotalLines.value = res.totalLines
-    previewLines.value = splitWindowText(res.text, res.startLine, res.endLine)
+    previewLines.value = [...res.lines]
     previewHasPrev.value = res.hasPrev
     previewTruncated.value = res.truncated
     previewNextLine.value = res.nextLine
   }
 
-  const resetWindowState = () => {
-    previewNodeId.value = null
+  const resetWindow = () => {
+    previewChapterId.value = null
     previewLines.value = []
     previewStartLine.value = 0
     previewEndLine.value = -1
     previewTotalLines.value = 0
     previewHasPrev.value = false
     previewTruncated.value = false
-    previewNextLine.value = -1
+    previewNextLine.value = 0
   }
 
-  const cancelInFlightPreview = () => {
+  const cancelInFlight = () => {
     previewSeq += 1
     pendingPreviewKey = null
     previewLoading.value = false
     previewLoadingMore.value = false
   }
 
+  const invalidateCache = () => {
+    windowCache.clear()
+  }
+
   const clearPreview = () => {
     previewSeq += 1
     outputSeq += 1
+    planSeq += 1
+    cleanSeq += 1
     pendingPreviewKey = null
     windowCache.clear()
     previewMode.value = 'source'
-    resetWindowState()
+    resetWindow()
     previewLoading.value = false
     previewLoadingMore.value = false
     activeOutputTarget.value = null
@@ -154,57 +119,47 @@ export function createNodePreviewFlow(
     outputPreviewLoading.value = false
   }
 
-  const loadNodePreview = async (
-    nodeId: string,
+  const loadChapterPreview = async (
+    chapterId: string,
     options: { targetLine?: number | null; force?: boolean } = {},
   ): Promise<void> => {
-    const snap = snapshot.value
-    if (!snap) return
-    const node = snap.outline.nodes.find((n) => n.id === nodeId)
-    if (!node) {
-      cancelInFlightPreview()
-      resetWindowState()
+    const current = state.bookState.value
+    if (!current) return
+    const ch = current.outline.chapters.find((c) => c.id === chapterId)
+    if (!ch) {
+      cancelInFlight()
+      resetWindow()
       return
     }
 
     const targetLine = options.targetLine ?? null
     const force = Boolean(options.force)
-    const isAlreadyLoaded =
-      !force && previewNodeId.value === nodeId && previewLines.value.length > 0
-    if (isAlreadyLoaded) {
-      const targetInCurrentWindow =
+    const alreadyLoaded =
+      !force && previewChapterId.value === chapterId && previewTotalLines.value === ch.lines
+    if (alreadyLoaded) {
+      const inWindow =
         targetLine !== null &&
         targetLine >= previewStartLine.value &&
         targetLine <= previewEndLine.value
-      const alreadyAtChapterStart = targetLine === null && !previewHasPrev.value
-      if (targetInCurrentWindow || alreadyAtChapterStart) {
-        cancelInFlightPreview()
+      const atStart = targetLine === null && !previewHasPrev.value
+      if (inWindow || atStart) {
+        cancelInFlight()
         return
       }
     }
 
-    let fromLine = node.range.startLine
-    if (
-      targetLine !== null &&
-      targetLine >= node.range.startLine &&
-      targetLine <= node.range.endLine
-    ) {
-      fromLine = Math.max(node.range.startLine, targetLine - 60)
-    }
-
-    const cacheKey = buildWindowCacheKey(snap, node, fromLine)
+    const fromLine = targetLine !== null && targetLine > 0 ? Math.max(0, targetLine - 60) : 0
+    const cacheKey = buildCacheKey(current.book.id, ch, fromLine)
     if (force) {
-      windowCache.clear()
+      windowCache.delete(cacheKey)
     } else {
-      const cached = readCachedWindow(cacheKey)
-      if (cached) {
-        cancelInFlightPreview()
-        applyWindowResult(nodeId, cached)
+      const hit = readCache(cacheKey)
+      if (hit) {
+        cancelInFlight()
+        applyWindow(chapterId, hit)
         return
       }
-      if (previewLoading.value && pendingPreviewKey === cacheKey) {
-        return
-      }
+      if (previewLoading.value && pendingPreviewKey === cacheKey) return
     }
 
     const reqId = ++previewSeq
@@ -212,16 +167,16 @@ export function createNodePreviewFlow(
     previewLoadingMore.value = false
     previewLoading.value = true
     try {
-      const res = await workbenchApi.readWindow(
-        snap.id,
-        node.range,
+      const res = await workbenchApi.readChapterWindow(
+        current.book.id,
+        chapterId,
         fromLine,
         PREVIEW_WINDOW_LINES,
         PREVIEW_WINDOW_BYTES,
       )
-      if (reqId !== previewSeq || snapshot.value?.id !== snap.id) return
-      writeCachedWindow(cacheKey, res)
-      applyWindowResult(nodeId, res)
+      if (reqId !== previewSeq || !state.isCurrent(current.book.id)) return
+      writeCache(cacheKey, res)
+      applyWindow(chapterId, res)
     } catch (err) {
       if (reqId === previewSeq) onError(err)
     } finally {
@@ -233,36 +188,33 @@ export function createNodePreviewFlow(
   }
 
   const loadMorePreview = async (): Promise<void> => {
-    const snap = snapshot.value
-    const nodeId = previewNodeId.value
-    if (!snap || !nodeId || !previewTruncated.value || previewNextLine.value < 0) return
-    const node = snap.outline.nodes.find((n) => n.id === nodeId)
-    if (!node) return
+    const current = state.bookState.value
+    const chapterId = previewChapterId.value
+    if (!current || !chapterId || !previewTruncated.value || previewNextLine.value <= 0) return
 
     const reqId = ++previewSeq
     pendingPreviewKey = null
     previewLoading.value = false
     previewLoadingMore.value = true
     try {
-      const res = await workbenchApi.readWindow(
-        snap.id,
-        node.range,
+      const res = await workbenchApi.readChapterWindow(
+        current.book.id,
+        chapterId,
         previewNextLine.value,
         PREVIEW_WINDOW_LINES,
         PREVIEW_WINDOW_BYTES,
       )
-      if (reqId !== previewSeq || snapshot.value?.id !== snap.id) return
-      const nextChunk = splitWindowText(res.text, res.startLine, res.endLine)
+      if (reqId !== previewSeq || !state.isCurrent(current.book.id)) return
       if (
         res.startLine === previewEndLine.value + 1 &&
-        previewLines.value.length + nextChunk.length <= MAX_ACCUMULATED_LINES
+        previewLines.value.length + res.lines.length <= MAX_ACCUMULATED_LINES
       ) {
-        previewLines.value = [...previewLines.value, ...nextChunk]
+        previewLines.value = [...previewLines.value, ...res.lines]
         previewEndLine.value = res.endLine
       } else {
         previewStartLine.value = res.startLine
         previewEndLine.value = res.endLine
-        previewLines.value = nextChunk
+        previewLines.value = [...res.lines]
         previewHasPrev.value = res.hasPrev
       }
       previewTotalLines.value = res.totalLines
@@ -276,38 +228,35 @@ export function createNodePreviewFlow(
   }
 
   const loadPrevPreview = async (): Promise<void> => {
-    const snap = snapshot.value
-    const nodeId = previewNodeId.value
-    if (!snap || !nodeId || !previewHasPrev.value) return
-    const node = snap.outline.nodes.find((n) => n.id === nodeId)
-    if (!node) return
+    const current = state.bookState.value
+    const chapterId = previewChapterId.value
+    if (!current || !chapterId || !previewHasPrev.value) return
 
-    const prevFrom = Math.max(node.range.startLine, previewStartLine.value - PREVIEW_WINDOW_LINES)
+    const prevFrom = Math.max(0, previewStartLine.value - PREVIEW_WINDOW_LINES)
     const count = Math.max(1, previewStartLine.value - prevFrom)
     const reqId = ++previewSeq
     pendingPreviewKey = null
     previewLoading.value = false
     previewLoadingMore.value = true
     try {
-      const res = await workbenchApi.readWindow(
-        snap.id,
-        node.range,
+      const res = await workbenchApi.readChapterWindow(
+        current.book.id,
+        chapterId,
         prevFrom,
         count,
         PREVIEW_WINDOW_BYTES,
       )
-      if (reqId !== previewSeq || snapshot.value?.id !== snap.id) return
-      const prevChunk = splitWindowText(res.text, res.startLine, res.endLine)
+      if (reqId !== previewSeq || !state.isCurrent(current.book.id)) return
       if (
         res.endLine + 1 === previewStartLine.value &&
-        prevChunk.length + previewLines.value.length <= MAX_ACCUMULATED_LINES
+        res.lines.length + previewLines.value.length <= MAX_ACCUMULATED_LINES
       ) {
         previewStartLine.value = res.startLine
-        previewLines.value = [...prevChunk, ...previewLines.value]
+        previewLines.value = [...res.lines, ...previewLines.value]
       } else {
         previewStartLine.value = res.startLine
         previewEndLine.value = res.endLine
-        previewLines.value = prevChunk
+        previewLines.value = [...res.lines]
         previewTruncated.value = res.truncated
         previewNextLine.value = res.nextLine
       }
@@ -321,10 +270,9 @@ export function createNodePreviewFlow(
   }
 
   const resolveOutputTarget = (
-    snap: SessionSnapshot,
     requested?: OutputPreviewTarget | null,
   ): OutputPreviewTarget | null => {
-    const files = snap.plan?.files ?? []
+    const files = state.plan.value?.files ?? []
     if (files.length === 0) return null
     const candidate = requested ?? activeOutputTarget.value
     if (candidate) {
@@ -341,9 +289,9 @@ export function createNodePreviewFlow(
     recipe: Recipe,
     requested?: OutputPreviewTarget | null,
   ): Promise<void> => {
-    const snap = snapshot.value
-    if (!snap) return
-    const target = resolveOutputTarget(snap, requested)
+    const current = state.bookState.value
+    if (!current) return
+    const target = resolveOutputTarget(requested)
     if (!target) {
       outputSeq += 1
       outputPreviewLoading.value = false
@@ -356,13 +304,13 @@ export function createNodePreviewFlow(
     outputPreviewLoading.value = true
     try {
       const res = await workbenchApi.previewOutput(
-        snap.id,
+        current.book.id,
         recipe,
         target.fileIndex,
         target.isToc,
         OUTPUT_PREVIEW_BYTES,
       )
-      if (reqId !== outputSeq || snapshot.value?.id !== snap.id) return
+      if (reqId !== outputSeq || !state.isCurrent(current.book.id)) return
       outputPreview.value = res
     } catch (err) {
       if (reqId === outputSeq && readUserError(err)?.code !== 'canceled') {
@@ -374,26 +322,63 @@ export function createNodePreviewFlow(
     }
   }
 
+  const recomputePlan = async (): Promise<void> => {
+    const bookId = state.bookState.value?.book.id
+    if (!bookId || validateRecipeDraft(state.recipe.value)) return
+    const req = ++planSeq
+    try {
+      const res = await workbenchApi.previewPlan(bookId, state.recipe.value)
+      if (req !== planSeq || !state.isCurrent(bookId)) return
+      state.plan.value = res.plan
+      state.planError.value = res.planError || null
+      if (previewMode.value === 'output') {
+        void loadOutputPreview(state.recipe.value)
+      }
+    } catch (err) {
+      if (req === planSeq && state.isCurrent(bookId) && readUserError(err)?.code !== 'canceled') {
+        onError(err)
+      }
+    }
+  }
+
+  const previewClean = async (): Promise<void> => {
+    const bookId = state.bookState.value?.book.id
+    if (!bookId) return
+    const req = ++cleanSeq
+    try {
+      const report = await workbenchApi.previewClean(bookId, state.recipe.value.clean)
+      if (req !== cleanSeq || !state.isCurrent(bookId)) return
+      state.cleanReport.value = report
+    } catch (err) {
+      if (req === cleanSeq && state.isCurrent(bookId) && readUserError(err)?.code !== 'canceled') {
+        onError(err)
+      }
+    }
+  }
+
   return {
     previewMode,
-    diffMode,
-    previewNodeId,
+    previewChapterId,
     previewLines,
     previewStartLine,
     previewEndLine,
     previewTotalLines,
     previewHasPrev,
     previewTruncated,
-    previewNextLine,
     previewLoading,
     previewLoadingMore,
     activeOutputTarget,
     outputPreview,
     outputPreviewLoading,
+    invalidateCache,
     clearPreview,
-    loadNodePreview,
+    loadChapterPreview,
     loadMorePreview,
     loadPrevPreview,
     loadOutputPreview,
+    recomputePlan,
+    previewClean,
   }
 }
+
+export type ChapterPreviewFlow = ReturnType<typeof createChapterPreviewFlow>

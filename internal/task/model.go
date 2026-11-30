@@ -47,6 +47,7 @@ type ProgressEvent struct {
 type SubmitRequest struct {
 	Kind         Kind
 	BatchID      string
+	BookID       string
 	Name         string
 	SourcePath   string
 	Encoding     string
@@ -58,11 +59,12 @@ type SubmitRequest struct {
 	Execution    *ExecutionSnapshot
 }
 
-// ExecutionSnapshot 冻结提交时的规则覆盖、源文件版本与章节校对签名。
+// ExecutionSnapshot 冻结提交时的规则覆盖、源文件版本、章节校对签名或受管书籍导出快照目录。
 type ExecutionSnapshot struct {
-	Rules      []builtin.RuleDef      `json:"rules,omitempty"`
-	Sources    []textio.SourceVersion `json:"sources,omitempty"`
-	OutlineKey string                 `json:"outlineKey,omitempty"`
+	Rules           []builtin.RuleDef      `json:"rules,omitempty"`
+	Sources         []textio.SourceVersion `json:"sources,omitempty"`
+	OutlineKey      string                 `json:"outlineKey,omitempty"`
+	BookSnapshotDir string                 `json:"bookSnapshotDir,omitempty"`
 }
 
 // Record 是任务持久化与跨层广播的完整状态快照。
@@ -70,6 +72,7 @@ type Record struct {
 	execution          *ExecutionSnapshot
 	ID                 string                  `json:"id"`
 	BatchID            string                  `json:"batchId,omitempty"`
+	BookID             string                  `json:"bookId,omitempty"`
 	Kind               Kind                    `json:"kind"`
 	Name               string                  `json:"name"`
 	Status             Status                  `json:"status"`

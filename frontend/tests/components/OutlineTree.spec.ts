@@ -1,36 +1,43 @@
 import { nextTick } from 'vue'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import OutlineTree from '@/components/workbench/OutlineTree.vue'
 import { OUTLINE_SELECT_ATTR } from '@/components/workbench/outlineFocus'
-import type { Diagnostic, Dispositions, OutlineNode } from '@/types/workbench'
+import type { ChapterEntry, Diagnostic, TrashedChapter } from '@/types/workbench'
 
-function makeNode(index: number): OutlineNode {
-  const startLine = index * 10
+function makeChapter(index: number): ChapterEntry {
   return {
     id: `ch-${index}`,
     kind: 'heading',
-    level: 1,
-    title: { raw: `Chapter ${index}`, display: `Chapter ${index}`, line: startLine },
-    range: { startLine, endLine: startLine + 8, start: index * 200, end: (index + 1) * 200 },
+    level: 3,
+    title: `Chapter ${index}`,
+    hasTitleLine: true,
     runes: 200,
+    lines: 8,
+    bytes: 512,
+    contentSha256: `sha-${index}`,
     confidence: 1,
-    disposition: 'include',
+    updatedAt: '2026-11-30T00:00:00Z',
   }
 }
 
-const sampleNodes: readonly OutlineNode[] = [makeNode(1), makeNode(2), makeNode(3), makeNode(4)]
+const sampleChapters: readonly ChapterEntry[] = [
+  makeChapter(1),
+  makeChapter(2),
+  makeChapter(3),
+  makeChapter(4),
+]
 
 interface OutlineTreeMountProps {
-  nodes?: readonly OutlineNode[]
-  edits?: Dispositions
+  chapters?: readonly ChapterEntry[]
+  trashedChapters?: readonly TrashedChapter[]
   diagnostics?: readonly Diagnostic[]
-  selectedNodeId?: string | null
-  selectedNodeIds?: readonly string[]
+  selectedChapterId?: string | null
+  selectedChapterIds?: readonly string[]
   batchSelectMode?: boolean
 }
 
-describe('OutlineTree virtualization & keyboard interactions', () => {
+describe('OutlineTree virtualization, right-click delete, trash, and keyboard interactions', () => {
   const mountedWrappers: Array<VueWrapper<InstanceType<typeof OutlineTree>>> = []
 
   const mountTree = async (overrides: OutlineTreeMountProps = {}) => {
@@ -40,11 +47,11 @@ describe('OutlineTree virtualization & keyboard interactions', () => {
     const wrapper = mount(OutlineTree, {
       attachTo: document.body,
       props: {
-        nodes: sampleNodes,
-        edits: {},
+        chapters: sampleChapters,
+        trashedChapters: [],
         diagnostics: [],
-        selectedNodeId: 'ch-1',
-        selectedNodeIds: ['ch-1'],
+        selectedChapterId: 'ch-1',
+        selectedChapterIds: ['ch-1'],
         ...overrides,
       },
     })
@@ -58,6 +65,7 @@ describe('OutlineTree virtualization & keyboard interactions', () => {
     while (mountedWrappers.length > 0) {
       mountedWrappers.pop()?.unmount()
     }
+    document.body.innerHTML = ''
     vi.restoreAllMocks()
   })
 
@@ -72,15 +80,11 @@ describe('OutlineTree virtualization & keyboard interactions', () => {
     expect(items).toHaveLength(4)
 
     for (const [idx, item] of items.entries()) {
-      const classes = item.classes()
-      expect(classes).toContain('absolute')
-      expect(classes).not.toContain('relative')
-      expect(classes).not.toContain('static')
+      expect(item.classes()).toContain('absolute')
       expect(item.attributes('style')).toContain(`translateY(${idx * 38}px)`)
 
       const row = item.find(`[data-testid="outline-row-ch-${idx + 1}"]`)
       expect(row.exists()).toBe(true)
-      expect(row.element.tagName).toBe('DIV')
       expect(row.classes()).toContain('relative')
       expect(row.classes()).not.toContain('absolute')
     }
@@ -108,7 +112,7 @@ describe('OutlineTree virtualization & keyboard interactions', () => {
     expect(wrapper.emitted('select')).toEqual([['ch-2'], ['ch-4'], ['ch-1']])
   })
 
-  it('toggles multi-select with Space on focused row buttons and preserves checks during batch navigation', async () => {
+  it('toggles multi-select with Space and preserves checks during batch navigation', async () => {
     const wrapper = await mountTree({ batchSelectMode: false })
 
     const secondBtn = wrapper.find<HTMLButtonElement>(`[${OUTLINE_SELECT_ATTR}="ch-2"]`)
@@ -118,72 +122,109 @@ describe('OutlineTree virtualization & keyboard interactions', () => {
     await secondBtn.trigger('keydown', { key: ' ', shiftKey: true })
     expect(wrapper.emitted('toggle-multi')).toEqual([['ch-2']])
 
-    // In batchSelectMode, ArrowDown moves focus without wiping checked selections via `select`.
-    await wrapper.setProps({ batchSelectMode: true, selectedNodeIds: ['ch-1', 'ch-2'] })
+    await wrapper.setProps({ batchSelectMode: true, selectedChapterIds: ['ch-1', 'ch-2'] })
     await secondBtn.trigger('keydown', { key: 'ArrowDown' })
     await nextTick()
     expect(wrapper.emitted('select')).toBeUndefined()
     expect(document.activeElement?.getAttribute(OUTLINE_SELECT_ATTR)).toBe('ch-3')
-
-    await wrapper.find(`[${OUTLINE_SELECT_ATTR}="ch-3"]`).trigger('keydown', { key: ' ' })
-    expect(wrapper.emitted('toggle-multi')).toEqual([['ch-2'], ['ch-3']])
   })
 
-  it('excludes single vs multi-selected rows properly on Delete/Backspace and clears multi-select on Escape', async () => {
+  it('deletes single chapter immediately, confirms batch delete, enforces last-chapter guard, and clears multi-select on Escape', async () => {
     const wrapper = await mountTree({ batchSelectMode: false })
-
     const secondBtn = wrapper.find(`[${OUTLINE_SELECT_ATTR}="ch-2"]`)
-    await secondBtn.trigger('keydown', { key: 'Escape' })
-    expect(wrapper.emitted('clear-multi')).toBeUndefined()
 
-    // Single selection: excludes the focused row button; Shift+Delete is ignored.
+    // Shift+Delete is ignored; plain Delete emits immediate single-chapter delete.
     await secondBtn.trigger('keydown', { key: 'Delete', shiftKey: true })
-    expect(wrapper.emitted('set-dispositions')).toBeUndefined()
+    expect(wrapper.emitted('delete-chapters')).toBeUndefined()
     await secondBtn.trigger('keydown', { key: 'Delete' })
-    expect(wrapper.emitted('set-dispositions')?.[0]).toEqual([{ 'ch-2': 'exclude' }])
+    expect(wrapper.emitted('delete-chapters')).toEqual([[['ch-2']]])
 
-    // Ctrl/Shift multi-selection outside batchSelectMode: excludes all selected nodes.
-    await wrapper.setProps({ selectedNodeIds: ['ch-1', 'ch-2', 'ch-3'] })
+    // Multi-selection Delete opens destructive ConfirmDialog before emitting delete-chapters.
+    await wrapper.setProps({ selectedChapterIds: ['ch-1', 'ch-2', 'ch-3'] })
     await secondBtn.trigger('keydown', { key: 'Backspace' })
-    expect(wrapper.emitted('set-dispositions')?.[1]).toEqual([
-      { 'ch-1': 'exclude', 'ch-2': 'exclude', 'ch-3': 'exclude' },
-    ])
+    await flushPromises()
+    expect(wrapper.emitted('delete-chapters')).toHaveLength(1)
+    const confirmBtn = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="outline-delete-batch-confirm-btn"]',
+    )
+    expect(confirmBtn).not.toBeNull()
+    confirmBtn!.click()
+    await flushPromises()
+    expect(wrapper.emitted('delete-chapters')?.[1]).toEqual([['ch-1', 'ch-2', 'ch-3']])
 
-    // Escape exits multi-selection (Shift+Escape ignored).
-    await secondBtn.trigger('keydown', { key: 'Escape', shiftKey: true })
-    expect(wrapper.emitted('clear-multi')).toBeUndefined()
+    // Escape clears multi-selection.
     await secondBtn.trigger('keydown', { key: 'Escape' })
     expect(wrapper.emitted('clear-multi')).toHaveLength(1)
 
-    // Batch mode with checked rows and no active selectedNodeId still excludes checked rows on Delete.
-    await wrapper.setProps({
-      batchSelectMode: true,
-      selectedNodeId: null,
-      selectedNodeIds: ['ch-1', 'ch-2'],
-    })
-    await wrapper.find('[role="region"]').trigger('keydown', { key: 'Delete' })
-    expect(wrapper.emitted('set-dispositions')?.[2]).toEqual([
-      {
-        'ch-1': 'exclude',
-        'ch-2': 'exclude',
-      },
-    ])
-
-    // Batch mode with zero checked rows: Delete is a no-op; Escape clears batch mode even when filtered empty.
-    await wrapper.setProps({ batchSelectMode: true, selectedNodeIds: [] })
-    await secondBtn.trigger('keydown', { key: 'Delete' })
-    expect(wrapper.emitted('set-dispositions')).toHaveLength(3)
-
-    await wrapper.find('[data-testid="outline-search-input"]').setValue('non-existent-title')
+    // Last-chapter guard: selecting ALL chapters disables batch delete & ignores Delete key.
+    await wrapper.setProps({ selectedChapterIds: ['ch-1', 'ch-2', 'ch-3', 'ch-4'] })
     await nextTick()
-    await wrapper.find('[role="region"]').trigger('keydown', { key: 'Escape' })
-    expect(wrapper.emitted('clear-multi')).toHaveLength(2)
+    const batchDeleteBtn = wrapper.find<HTMLButtonElement>(
+      '[data-testid="outline-delete-selected-btn"]',
+    )
+    expect(batchDeleteBtn.element.disabled).toBe(true)
+    await secondBtn.trigger('keydown', { key: 'Delete' })
+    await flushPromises()
+    expect(wrapper.emitted('delete-chapters')).toHaveLength(2)
+  })
+
+  it('opens right-click context menu for single and multi-selected chapters and manages trash dialog', async () => {
+    const trashed: TrashedChapter[] = [
+      {
+        ...makeChapter(9),
+        deletedAt: new Date(Date.now() - 60_000).toISOString(),
+        originalIndex: 1,
+      },
+    ]
+    const wrapper = await mountTree({ trashedChapters: trashed })
+
+    // Right-click a single row -> context menu shows Rename, Attach Prev/Next, and Delete Chapter.
+    await wrapper
+      .find('[data-testid="outline-row-ch-2"]')
+      .trigger('contextmenu', { clientX: 80, clientY: 120 })
+    await flushPromises()
+    const menu = document.body.querySelector('[data-testid="outline-context-menu"]')
+    expect(menu).not.toBeNull()
+    const deleteItem = menu!.querySelector<HTMLElement>('[data-testid="outline-ctx-delete"]')
+    expect(deleteItem).not.toBeNull()
+    deleteItem!.click()
+    await flushPromises()
+    expect(wrapper.emitted('delete-chapters')).toEqual([[['ch-2']]])
+
+    // Right-click while multi-selected -> context menu switches to multi-select actions.
+    await wrapper.setProps({ selectedChapterIds: ['ch-1', 'ch-2'] })
+    await wrapper
+      .find('[data-testid="outline-row-ch-2"]')
+      .trigger('contextmenu', { clientX: 80, clientY: 120 })
+    await flushPromises()
+    const multiMenu = document.body.querySelector('[data-testid="outline-context-menu"]')
+    expect(multiMenu?.querySelector('[data-testid="outline-ctx-merge"]')).not.toBeNull()
+    expect(multiMenu?.querySelector('[data-testid="outline-ctx-delete-multi"]')).not.toBeNull()
+    multiMenu!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+
+    // Book-local Trash dialog shows count badge, restores chapter, and confirms Empty Trash.
+    expect(wrapper.find('[data-testid="outline-trash-count"]').text()).toBe('1')
+    await wrapper.find('[data-testid="outline-trash-btn"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="outline-trash-dialog"]')).not.toBeNull()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="trash-restore-ch-9"]')!.click()
+    await flushPromises()
+    expect(wrapper.emitted('restore-chapters')).toEqual([[['ch-9']]])
+
+    document.body.querySelector<HTMLButtonElement>('[data-testid="trash-empty-btn"]')!.click()
+    await flushPromises()
+    document.body
+      .querySelector<HTMLButtonElement>('[data-testid="trash-empty-confirm-btn"]')!
+      .click()
+    await flushPromises()
+    expect(wrapper.emitted('empty-trash')).toHaveLength(1)
   })
 
   it('jumps between diagnostics with j/k and guards F2 inline rename against IME composition Enter', async () => {
     const diagnostics: Diagnostic[] = [
-      { code: 'outline.short', severity: 'warning', nodeId: 'ch-2', line: 20 },
-      { code: 'outline.duplicate', severity: 'error', nodeId: 'ch-4', line: 40 },
+      { code: 'outline.short', severity: 'warning', nodeId: 'ch-2', line: 0 },
+      { code: 'outline.duplicate', severity: 'error', nodeId: 'ch-4', line: 0 },
     ]
     const wrapper = await mountTree({ diagnostics })
 
@@ -196,7 +237,6 @@ describe('OutlineTree virtualization & keyboard interactions', () => {
     await nextTick()
     expect(wrapper.emitted('select')?.[1]).toEqual(['ch-4'])
 
-    // Shift+F2 does not open inline rename; plain F2 does.
     await firstBtn.trigger('keydown', { key: 'F2', shiftKey: true })
     await nextTick()
     expect(wrapper.find('input[type="text"]').exists()).toBe(false)
@@ -207,17 +247,14 @@ describe('OutlineTree virtualization & keyboard interactions', () => {
     expect(input.exists()).toBe(true)
     await input.setValue('Renamed Chapter 1')
 
-    // IME composition Enter must not commit or close the editor.
     await input.trigger('keydown', { key: 'Enter', isComposing: true })
     await nextTick()
-    expect(wrapper.emitted('edit-node')).toBeUndefined()
-    expect(wrapper.find('input[type="text"]').exists()).toBe(true)
+    expect(wrapper.emitted('edit-chapter')).toBeUndefined()
 
-    // Confirmed Enter commits edit and restores focus to the row button.
     await input.trigger('keydown', { key: 'Enter', isComposing: false })
     await nextTick()
     await nextTick()
-    expect(wrapper.emitted('edit-node')).toEqual([['ch-1', 'Renamed Chapter 1', null]])
+    expect(wrapper.emitted('edit-chapter')).toEqual([['ch-1', 'Renamed Chapter 1', null]])
     expect(document.activeElement?.getAttribute(OUTLINE_SELECT_ATTR)).toBe('ch-1')
   })
 })

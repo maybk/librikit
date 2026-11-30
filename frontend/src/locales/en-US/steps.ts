@@ -67,6 +67,14 @@ export const steps: MessageSchema['steps'] = {
     paramAdKeywords: 'Ad keywords (comma-separated)',
     adKeywordsPlaceholder: 'Leave empty for built-in defaults',
     paramMojibakeThreshold: 'Mojibake score threshold',
+    applyToBookBtn: 'Apply Cleaning to Book',
+    applyingBtn: 'Cleaning…',
+    applyConfirmTitle: 'Apply cleaning rules to this book?',
+    applyConfirmDesc:
+      'Updates {count} affected chapter(s) directly. The original copy stays intact and can be restored via Re-recognize.',
+    applyConfirmBtn: 'Apply Cleaning',
+    appliedSummary: 'Cleaned {count} time(s)',
+    previewSummary: '{count} chapter(s) affected',
   },
   filter: {
     enableLabel: 'Enable Chapter Filter',

@@ -1,19 +1,11 @@
-import type { Disposition, Dispositions, OutlineNode, PlanPreview } from '@/types/workbench'
-import { getEffectiveDisposition } from './disposition'
+import type { ChapterEntry, PlanPreview } from '@/types/workbench'
 
 export const MANUAL_SPLIT_RULE_ID = 'manual:split'
 
 export interface OutlineSummary {
-  totalNodes: number
-  includedChapters: number
+  totalChapters: number
   totalRunes: number
   averageRunes: number
-}
-
-export interface MergedHostMeta {
-  attachedCount: number
-  totalRunes: number
-  sourceNodeIds: string[]
 }
 
 export interface SplitBoundaryMarker {
@@ -29,77 +21,20 @@ export type MergeSelectionReason = 'tooFew' | 'nonAdjacent'
 export interface MergeSelectionCheck {
   canMerge: boolean
   reason: MergeSelectionReason | null
-  orderedNodeIds: string[]
+  orderedChapterIds: string[]
 }
 
-export function computeOutlineSummary(
-  nodes: readonly OutlineNode[],
-  edits: Dispositions,
-): OutlineSummary {
-  let includedChapters = 0
+export function computeOutlineSummary(chapters: readonly ChapterEntry[]): OutlineSummary {
+  const totalChapters = chapters.length
   let totalRunes = 0
-  for (const node of nodes) {
-    const disp = getEffectiveDisposition(node, edits)
-    if (disp === 'exclude') continue
-    totalRunes += node.runes
-    if (disp === 'include') {
-      includedChapters += 1
-    }
+  for (const ch of chapters) {
+    totalRunes += ch.runes
   }
   return {
-    totalNodes: nodes.length,
-    includedChapters,
+    totalChapters,
     totalRunes,
-    averageRunes: includedChapters > 0 ? Math.round(totalRunes / includedChapters) : 0,
+    averageRunes: totalChapters > 0 ? Math.round(totalRunes / totalChapters) : 0,
   }
-}
-
-export function buildMergedHostMap(
-  nodes: readonly OutlineNode[],
-  edits: Dispositions,
-): Map<string, MergedHostMeta> {
-  const result = new Map<string, MergedHostMeta>()
-  let pendingNext: OutlineNode[] = []
-  let lastHostId: string | null = null
-
-  for (const node of nodes) {
-    const disp = getEffectiveDisposition(node, edits)
-    if (disp === 'exclude') {
-      pendingNext = []
-      continue
-    }
-    if (disp === 'attach_next') {
-      pendingNext.push(node)
-      continue
-    }
-    if (disp === 'attach_previous') {
-      if (lastHostId) {
-        const host = result.get(lastHostId)
-        if (host) {
-          host.attachedCount += 1
-          host.totalRunes += node.runes
-          host.sourceNodeIds.push(node.id)
-        }
-      }
-      continue
-    }
-    const sourceNodeIds = [...pendingNext.map((n) => n.id), node.id]
-    const totalRunes = pendingNext.reduce((sum, n) => sum + n.runes, 0) + node.runes
-    result.set(node.id, {
-      attachedCount: pendingNext.length,
-      totalRunes,
-      sourceNodeIds,
-    })
-    lastHostId = node.id
-    pendingNext = []
-  }
-
-  for (const [id, meta] of result) {
-    if (meta.attachedCount === 0) {
-      result.delete(id)
-    }
-  }
-  return result
 }
 
 export function buildSplitBoundaryMap(plan?: PlanPreview | null): Map<string, SplitBoundaryMarker> {
@@ -110,9 +45,9 @@ export function buildSplitBoundaryMap(plan?: PlanPreview | null): Map<string, Sp
 
   for (const file of contentFiles) {
     const ids = file.nodeIds ?? []
-    ids.forEach((nodeId, idx) => {
-      if (map.has(nodeId)) return
-      map.set(nodeId, {
+    ids.forEach((chapterId, idx) => {
+      if (map.has(chapterId)) return
+      map.set(chapterId, {
         fileIndex: file.index,
         fileName: file.fileName,
         isFirstInFile: idx === 0,
@@ -125,43 +60,30 @@ export function buildSplitBoundaryMap(plan?: PlanPreview | null): Map<string, Sp
 }
 
 export function checkMergeSelection(
-  nodes: readonly OutlineNode[],
-  selectedNodeIds: readonly string[],
+  chapters: readonly ChapterEntry[],
+  selectedChapterIds: readonly string[],
 ): MergeSelectionCheck {
-  const uniqueSet = new Set(selectedNodeIds)
+  const uniqueSet = new Set(selectedChapterIds)
   if (uniqueSet.size < 2) {
-    return { canMerge: false, reason: 'tooFew', orderedNodeIds: [] }
+    return { canMerge: false, reason: 'tooFew', orderedChapterIds: [] }
   }
   const indices: number[] = []
-  const orderedNodeIds: string[] = []
-  nodes.forEach((node, idx) => {
-    if (uniqueSet.has(node.id)) {
+  const orderedChapterIds: string[] = []
+  chapters.forEach((ch, idx) => {
+    if (uniqueSet.has(ch.id)) {
       indices.push(idx)
-      orderedNodeIds.push(node.id)
+      orderedChapterIds.push(ch.id)
     }
   })
   if (indices.length < 2) {
-    return { canMerge: false, reason: 'tooFew', orderedNodeIds: [] }
+    return { canMerge: false, reason: 'tooFew', orderedChapterIds: [] }
   }
   for (let i = 1; i < indices.length; i += 1) {
     if (indices[i]! !== indices[i - 1]! + 1) {
-      return { canMerge: false, reason: 'nonAdjacent', orderedNodeIds }
+      return { canMerge: false, reason: 'nonAdjacent', orderedChapterIds }
     }
   }
-  return { canMerge: true, reason: null, orderedNodeIds }
-}
-
-export function buildMergeDispositionUpdates(
-  nodes: readonly OutlineNode[],
-  selectedNodeIds: readonly string[],
-): Record<string, Disposition> | null {
-  const check = checkMergeSelection(nodes, selectedNodeIds)
-  if (!check.canMerge || check.orderedNodeIds.length < 2) return null
-  const updates: Record<string, Disposition> = {}
-  check.orderedNodeIds.forEach((id, idx) => {
-    updates[id] = idx === 0 ? 'include' : 'attach_previous'
-  })
-  return updates
+  return { canMerge: true, reason: null, orderedChapterIds }
 }
 
 export function suggestSplitTitleFromLine(rawLine: string, fallbackLabel: string): string {
@@ -170,4 +92,13 @@ export function suggestSplitTitleFromLine(rawLine: string, fallbackLabel: string
   const chars = Array.from(cleaned)
   if (chars.length <= 60) return cleaned
   return chars.slice(0, 60).join('').trim()
+}
+
+const naturalCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+})
+
+export function naturalCompareNames(a: string, b: string): number {
+  return naturalCollator.compare(a, b)
 }

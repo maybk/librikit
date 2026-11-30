@@ -36,8 +36,11 @@ func TestWriteFileAtomicAndPaths(t *testing.T) {
 		t.Fatalf("unexpected content: %q", string(data))
 	}
 
-	if got := RecentPath(root); filepath.Base(got) != "recent.json" {
-		t.Fatalf("unexpected RecentPath: %q", got)
+	if got := BooksDir(root); filepath.Base(got) != "books" {
+		t.Fatalf("unexpected BooksDir: %q", got)
+	}
+	if got := OutputDirsPath(root); filepath.Base(got) != "output-dirs.json" {
+		t.Fatalf("unexpected OutputDirsPath: %q", got)
 	}
 	if got := TasksPath(root); filepath.Base(got) != "tasks.json" {
 		t.Fatalf("unexpected TasksPath: %q", got)
@@ -349,132 +352,27 @@ func yieldWindowsContention() {
 	}
 }
 
-func TestRecentStoreRecordRemoveAndClearPreserveOutputDirs(t *testing.T) {
+func TestOutputDirsStoreRecordAndDedup(t *testing.T) {
 	root := t.TempDir()
-	store := NewRecentStore(root)
+	store := NewOutputDirsStore(root)
 
-	outDir := filepath.Join(root, "exports")
-	if err := store.RecordOutputDir(outDir); err != nil {
-		t.Fatalf("RecordOutputDir: %v", err)
+	if dirs := store.List(); len(dirs) != 0 {
+		t.Fatalf("expected empty output dirs initially, got %+v", dirs)
 	}
-	if initial := store.ListFiles(); initial == nil || len(initial) != 0 {
-		t.Fatalf("expected non-nil empty ListFiles(), got %#v", initial)
+	dirA := filepath.Join(root, "exports-a")
+	dirB := filepath.Join(root, "exports-b")
+	if err := store.Record(dirA); err != nil {
+		t.Fatalf("Record dirA: %v", err)
 	}
-	p1 := filepath.Join(root, "book-a.txt")
-	p2 := filepath.Join(root, "book-b.md")
-	if err := store.RecordFile(RecentFile{Path: p1, Name: "Book A", Format: "txt", Size: 1024}); err != nil {
-		t.Fatalf("RecordFile p1: %v", err)
+	if err := store.Record(filepath.Join(root, ".", "exports-a")); err != nil {
+		t.Fatalf("Record normalized dirA: %v", err)
 	}
-	// 冗余路径段经 Clean 后应合并去重，不产生重复记录。
-	if err := store.RecordFile(RecentFile{Path: filepath.Join(root, ".", "book-a.txt"), Name: "Book A", Format: "txt", Size: 1024}); err != nil {
-		t.Fatalf("RecordFile p1 normalized: %v", err)
+	if err := store.Record(dirB); err != nil {
+		t.Fatalf("Record dirB: %v", err)
 	}
-	if err := store.RecordFile(RecentFile{Path: p2, Name: "Book B", Format: "md", Size: 2048}); err != nil {
-		t.Fatalf("RecordFile p2: %v", err)
-	}
-	if listed := store.ListFiles(); len(listed) != 2 || listed[0].Path != p2 || listed[1].Path != p1 {
-		t.Fatalf("ListFiles after normalized dedup = %+v", listed)
-	}
-
-	// 单条删除：保留其余记录与 OutputDirs；删除不存在的路径幂等。
-	afterMissing, err := store.RemoveFile(filepath.Join(root, "absent.txt"))
-	if err != nil || len(afterMissing) != 2 {
-		t.Fatalf("RemoveFile(absent) = (%+v, %v), want 2 items", afterMissing, err)
-	}
-	afterOne, err := store.RemoveFile(p2)
-	if err != nil || len(afterOne) != 1 || afterOne[0].Path != p1 {
-		t.Fatalf("RemoveFile(p2) = (%+v, %v), want only p1", afterOne, err)
-	}
-	if state := store.Load(); len(state.OutputDirs) != 1 || state.OutputDirs[0] != outDir {
-		t.Fatalf("RemoveFile unexpectedly mutated OutputDirs: %+v", state.OutputDirs)
-	}
-
-	// 清空最近文件列表：Files 清空，OutputDirs 仍完整保留。
-	if err := store.ClearFiles(); err != nil {
-		t.Fatalf("ClearFiles: %v", err)
-	}
-	finalState := store.Load()
-	if len(finalState.Files) != 0 {
-		t.Fatalf("expected 0 recent files after ClearFiles, got %+v", finalState.Files)
-	}
-	if len(finalState.OutputDirs) != 1 || finalState.OutputDirs[0] != outDir {
-		t.Fatalf("ClearFiles unexpectedly cleared OutputDirs: %+v", finalState.OutputDirs)
-	}
-}
-
-func TestRecentStoreVersionedSummaryUpdateAndTwelveCap(t *testing.T) {
-	root := t.TempDir()
-	store := NewRecentStore(root)
-
-	// 写入超过 12 条带嵌套摘要的记录，应自动裁剪为 12 条并落盘 schema version。
-	for i := range 14 {
-		p := filepath.Join(root, "book-"+string(rune('a'+i))+".txt")
-		if err := store.RecordFile(RecentFile{
-			Path:     p,
-			Name:     "Book " + string(rune('A'+i)),
-			Format:   "txt",
-			Size:     int64(1024 * (i + 1)),
-			OpenedAt: time.Date(2026, 11, 1, 0, i, 0, 0, time.UTC).Format(time.RFC3339),
-			Summary: &RecentSummary{
-				Encoding:         "UTF-8",
-				Chapters:         i + 1,
-				Runes:            (i + 1) * 1000,
-				DiagnosticsCount: i % 3,
-				HasErrors:        i%2 == 0,
-			},
-		}); err != nil {
-			t.Fatalf("RecordFile %d: %v", i, err)
-		}
-	}
-
-	state := store.Load()
-	if state.Version != RecentSchemaVersion {
-		t.Fatalf("state.Version = %d, want %d", state.Version, RecentSchemaVersion)
-	}
-	if len(state.Files) != maxRecentFiles {
-		t.Fatalf("expected %d capped recent files, got %d", maxRecentFiles, len(state.Files))
-	}
-	latest := state.Files[0]
-	if latest.Summary == nil || latest.Summary.Encoding != "UTF-8" || latest.Summary.Chapters != 14 || latest.Summary.Runes != 14000 {
-		t.Fatalf("unexpected latest summary: %+v", latest)
-	}
-
-	// UpdateSummary 仅原地刷新摘要，不篡改 OpenedAt 也不打乱排序位置。
-	second := state.Files[1]
-	if err := store.UpdateSummary(second.Path, RecentSummary{
-		Encoding:         "GB18030",
-		Chapters:         99,
-		Runes:            88000,
-		DiagnosticsCount: 0,
-		HasErrors:        false,
-	}); err != nil {
-		t.Fatalf("UpdateSummary: %v", err)
-	}
-	after := store.ListFiles()
-	if after[0].Path != latest.Path || after[1].Path != second.Path || after[1].OpenedAt != second.OpenedAt {
-		t.Fatalf("UpdateSummary mutated order or OpenedAt: before=%+v after=%+v", second, after[1])
-	}
-	if after[1].Summary == nil || after[1].Summary.Encoding != "GB18030" || after[1].Summary.Chapters != 99 {
-		t.Fatalf("UpdateSummary did not persist new summary: %+v", after[1].Summary)
-	}
-
-	// UpdateMetadata 仅原地更新书名、作者与题材分类，不篡改 OpenedAt、Summary 与排序位置。
-	updatedList, found, err := store.UpdateMetadata(second.Path, BookMetadataPatch{
-		Name:   "精校书名",
-		Author: "观海客",
-		Genre:  "xuanhuan",
-	})
-	if err != nil || !found {
-		t.Fatalf("UpdateMetadata = (%v, %v), want found=true", found, err)
-	}
-	if updatedList[1].Path != second.Path || updatedList[1].OpenedAt != second.OpenedAt {
-		t.Fatalf("UpdateMetadata mutated order or OpenedAt: %+v", updatedList[1])
-	}
-	if updatedList[1].Name != "精校书名" || updatedList[1].Author != "观海客" || updatedList[1].Genre != "xuanhuan" {
-		t.Fatalf("UpdateMetadata did not persist metadata: %+v", updatedList[1])
-	}
-	if updatedList[1].Summary == nil || updatedList[1].Summary.Chapters != 99 {
-		t.Fatalf("UpdateMetadata unexpectedly cleared Summary: %+v", updatedList[1].Summary)
+	dirs := store.List()
+	if len(dirs) != 2 || dirs[0] != dirB || dirs[1] != dirA {
+		t.Fatalf("unexpected output dirs order/dedup: %+v", dirs)
 	}
 }
 

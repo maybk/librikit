@@ -73,6 +73,7 @@ func TestBackendArchitectureBoundaries(t *testing.T) {
 			"librikit/libricore/merge":   true,
 			"librikit/internal/apperr":   true,
 			"librikit/internal/i18n":     true,
+			"librikit/internal/library":  true,
 			"librikit/internal/preset":   true,
 			"librikit/internal/service":  true,
 			"librikit/internal/session":  true,
@@ -94,7 +95,7 @@ func TestBackendArchitectureBoundaries(t *testing.T) {
 	})
 
 	t.Run("lower-level infrastructure and domain packages never import internal/i18n", func(t *testing.T) {
-		infraPackages := []string{"logging", "storage", "redact", "platform", "settings", "update", "apperr", "preset", "session", "task"}
+		infraPackages := []string{"logging", "storage", "redact", "platform", "settings", "update", "apperr", "library", "preset", "session", "task"}
 		for _, subDir := range infraPackages {
 			dir := filepath.Join(repoRoot, "internal", subDir)
 			err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {

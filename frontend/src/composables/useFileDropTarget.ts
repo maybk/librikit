@@ -94,6 +94,15 @@ export function useFileDropTarget(options: UseFileDropTargetOptions) {
   const onDragleave = (event: DragEvent) => {
     if (!isEnabled.value) return
     event.preventDefault()
+    if (event.relatedTarget === null) {
+      const outsideViewport =
+        event.clientX <= 0 ||
+        event.clientY <= 0 ||
+        event.clientX >= window.innerWidth ||
+        event.clientY >= window.innerHeight
+      if (outsideViewport) resetDragState()
+      return
+    }
     dragDepth = Math.max(0, dragDepth - 1)
     if (dragDepth === 0) isDragOver.value = false
   }

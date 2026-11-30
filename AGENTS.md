@@ -6,7 +6,7 @@ LibriKit 是基于 Wails v3、Go 与 Vue 3 + TypeScript + Vite+ 构建的跨平�
 
 依赖方向固定为：
 
-- 桌面进程：`main.go -> internal/app -> Vue 前端 <-> Wails bindings -> internal/api -> internal/service -> internal/session | internal/task | internal/preset | internal/settings | internal/platform | internal/storage | internal/logging | internal/redact | internal/apperr | internal/i18n | internal/update | libricore`
+- 桌面进程：`main.go -> internal/app -> Vue 前端 <-> Wails bindings -> internal/api -> internal/service -> internal/library | internal/session | internal/task | internal/preset | internal/settings | internal/platform | internal/storage | internal/logging | internal/redact | internal/apperr | internal/i18n | internal/update | libricore`
 - 独立处理内核：`libricore/**` **严禁**引用 `librikit/internal/**` 或 Wails；支持独立导入和跨平台编译。
 - Wails 边界：仅 `internal/app` 与 `internal/api` 可导入 `github.com/wailsapp/wails/v3/...`，其他 `internal/*` 包与 `libricore/**` 严禁依赖 Wails。
 
@@ -17,10 +17,11 @@ LibriKit 是基于 Wails v3、Go 与 Vue 3 + TypeScript + Vite+ 构建的跨平�
 - `internal/i18n`：三端系统语言探测与后端多语言词典，在出站边界将错误、系统托盘与原生对话框标题渲染为本地化文本。
 - `internal/logging`：结构化脱敏 `slog.Handler`、动态日志级别控制与跨平台防符号链接轮转写入器（仅依赖标准库与 `internal/redact`）。
 - `internal/redact`：零内部依赖的结构化键值、JSON、HTTP 头、URI 与用户路径敏感信息脱敏。
-- `internal/storage`：统一管理 `~/.librikit` 目录路径、私有原子写入、三端文件权限收紧、防符号链接有界读取与跨轮转日志脱敏读取。
+- `internal/storage`：统一管理 `~/.librikit` 目录路径、私有原子写入、目录原子替换、三端文件权限收紧、防符号链接有界读取与跨轮转日志脱敏读取。
+- `internal/library`：受管书库（`~/.librikit/books/<bookId>/`）导入归档、按章文本持久化、目录改名/拆章/并章/删章回收站、全书清洗落盘、受影响检查重切与导出快照冻结。
 - `internal/platform`：三端目录打开、文件定位（Reveal）与默认程序打开封装，不依赖 Wails。
 - `internal/settings`：应用通用与外观设置（`settings.json`）的校验、原子读写与损坏备份恢复。
-- `internal/session`：工作台与合并预览会话生命周期管理、LRU 淘汰与行锚点校对保留。
+- `internal/session`：活跃书籍会话与输出规划预览缓存管理（LRU 淘汰与并发取消）。
 - `internal/task`：1..4 并发任务队列、五态状态机、持久化历史与节流进度推送。
 - `internal/preset`：四类预设管理、内置只读覆盖、引用完整性检查、规则实时测试与导入导出。
 - `internal/update`：官方版本更新检查、镜像加速下载、SHA-256 校验、三端原地自更新回滚与重启交接。

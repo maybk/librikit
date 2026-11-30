@@ -65,6 +65,14 @@ export const steps = {
     paramAdKeywords: '广告关键词（逗号分隔）',
     adKeywordsPlaceholder: '留空使用内置默认词表',
     paramMojibakeThreshold: '乱码触发阈值',
+    applyToBookBtn: '应用清洗到本书',
+    applyingBtn: '正在清洗…',
+    applyConfirmTitle: '将清洗规则应用到本书？',
+    applyConfirmDesc:
+      '将直接更新 {count} 个受影响章节的正文。原始归档保持不变，可随时通过重新识别还原。',
+    applyConfirmBtn: '确认应用',
+    appliedSummary: '已应用 {count} 次全文清洗',
+    previewSummary: '预计影响 {count} 个章节',
   },
   filter: {
     enableLabel: '启用章节过滤',

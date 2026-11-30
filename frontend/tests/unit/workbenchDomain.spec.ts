@@ -1,59 +1,65 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  buildChapterSeverityMap,
   buildCleanRulesFromDefs,
-  buildMergeDispositionUpdates,
-  buildMergedHostMap,
-  buildNodeSeverityMap,
   buildSplitBoundaryMap,
   checkMergeSelection,
-  collectSuspiciousNodeIds,
+  collectSuspiciousChapterIds,
   computeOutlineSummary,
   createDefaultRecipe,
   createPresetDraft,
   defaultNamingTemplateForSplit,
-  findNextDiagnosticNodeId,
+  findNextDiagnosticChapterId,
   groupDiagnostics,
   renderNamingExample,
   suggestSplitTitleFromLine,
   SUPPORTED_OUTPUT_ENCODINGS,
-  validateDispositions,
 } from '@/domain/workbench'
 import { formatDiagnosticDetail } from '@/presentation/diagnostics'
 import { getRuleDisplayName } from '@/presentation/task'
-import type { Diagnostic, OutlineNode } from '@/types/workbench'
+import type { ChapterEntry, Diagnostic } from '@/types/workbench'
 import { validateImportPayload, validatePresetDraft } from '@/validate/preset'
 import { validateRecipeDraft } from '@/validate/recipe'
 
-const sampleNodes: OutlineNode[] = [
+const sampleChapters: ChapterEntry[] = [
   {
-    id: 'n1',
+    id: 'ch-1',
     kind: 'heading',
-    title: { raw: 'Ch 1', display: 'Ch 1', line: 0 },
+    title: 'Ch 1',
     level: 3,
-    range: { startLine: 0, endLine: 10, start: 0, end: 100 },
+    hasTitleLine: true,
     runes: 50,
+    lines: 5,
+    bytes: 120,
+    contentSha256: 'aaa',
     confidence: 0.99,
-    disposition: 'include',
+    updatedAt: '2026-11-30T00:00:00Z',
   },
   {
-    id: 'n2',
+    id: 'ch-2',
     kind: 'heading',
-    title: { raw: 'Ch 2', display: 'Ch 2', line: 11 },
+    title: 'Ch 2',
     level: 3,
-    range: { startLine: 11, endLine: 20, start: 100, end: 200 },
-    runes: 50,
+    hasTitleLine: true,
+    runes: 70,
+    lines: 6,
+    bytes: 160,
+    contentSha256: 'bbb',
     confidence: 0.99,
-    disposition: 'include',
+    updatedAt: '2026-11-30T00:00:00Z',
   },
   {
-    id: 'n3',
+    id: 'ch-3',
     kind: 'heading',
-    title: { raw: 'Ch 3', display: 'Ch 3', line: 21 },
+    title: 'Ch 3',
     level: 3,
-    range: { startLine: 21, endLine: 30, start: 200, end: 300 },
-    runes: 50,
+    hasTitleLine: true,
+    runes: 90,
+    lines: 7,
+    bytes: 200,
+    contentSha256: 'ccc',
     confidence: 0.99,
-    disposition: 'include',
+    updatedAt: '2026-11-30T00:00:00Z',
   },
 ]
 
@@ -119,41 +125,6 @@ describe('workbench domain & validation', () => {
     ).toMatch(/^002_8_Ending_\d{8}\.txt$/)
   })
 
-  it('detects all dangling attach and conflict disposition states', () => {
-    expect(validateDispositions(sampleNodes, {})).toBeNull()
-    expect(validateDispositions(sampleNodes, { n1: { disposition: 'attach_previous' } })).toBe(
-      'danglingAttachPrevious',
-    )
-    expect(
-      validateDispositions(sampleNodes, {
-        n1: { disposition: 'exclude' },
-        n2: { disposition: 'attach_previous' },
-      }),
-    ).toBe('danglingAttachPrevious')
-    expect(validateDispositions(sampleNodes, { n3: { disposition: 'attach_next' } })).toBe(
-      'danglingAttachNext',
-    )
-    expect(
-      validateDispositions(sampleNodes, {
-        n1: { disposition: 'attach_next' },
-        n2: { disposition: 'exclude' },
-      }),
-    ).toBe('danglingAttachNext')
-    expect(
-      validateDispositions(sampleNodes, {
-        n1: { disposition: 'attach_next' },
-        n2: { disposition: 'attach_previous' },
-      }),
-    ).toBe('danglingAttachConflict')
-    expect(
-      validateDispositions(sampleNodes, {
-        n1: { disposition: 'exclude' },
-        n2: { disposition: 'exclude' },
-        n3: { disposition: 'exclude' },
-      }),
-    ).toBe('noIncludedNodes')
-  })
-
   it('formats Go diagnostic params and source:markdown rule names cleanly', () => {
     const gapText = formatDiagnosticDetail({
       code: 'outline.ordinal_gap',
@@ -179,27 +150,27 @@ describe('workbench domain & validation', () => {
     expect(getRuleDisplayName('source:markdown')).not.toBe('source:markdown')
   })
 
-  it('groups diagnostics by code, navigates J/K, and collects suspicious nodes', () => {
+  it('groups diagnostics by code, navigates J/K, and collects suspicious chapters', () => {
     const diags: Diagnostic[] = [
-      { code: 'outline.ordinal_gap', severity: 'warning', nodeId: 'n2', line: 11 },
-      { code: 'outline.suspicious_title', severity: 'warning', nodeId: 'n3', line: 21 },
-      { code: 'outline.ordinal_gap', severity: 'warning', nodeId: 'n3', line: 21 },
+      { code: 'outline.ordinal_gap', severity: 'warning', nodeId: 'ch-2', line: 0 },
+      { code: 'outline.suspicious_title', severity: 'warning', nodeId: 'ch-3', line: 0 },
+      { code: 'outline.ordinal_gap', severity: 'warning', nodeId: 'ch-3', line: 0 },
     ]
     const groups = groupDiagnostics(diags, new Set())
     expect(groups.map((g) => g.code)).toEqual(['outline.ordinal_gap', 'outline.suspicious_title'])
-    expect(findNextDiagnosticNodeId(sampleNodes, diags, 'n1', 1)).toBe('n2')
-    expect(findNextDiagnosticNodeId(sampleNodes, diags, 'n2', 1)).toBe('n3')
-    expect(findNextDiagnosticNodeId(sampleNodes, diags, 'n2', -1)).toBe('n3')
-    expect(collectSuspiciousNodeIds(diags)).toEqual(['n3'])
+    expect(findNextDiagnosticChapterId(sampleChapters, diags, 'ch-1', 1)).toBe('ch-2')
+    expect(findNextDiagnosticChapterId(sampleChapters, diags, 'ch-2', 1)).toBe('ch-3')
+    expect(findNextDiagnosticChapterId(sampleChapters, diags, 'ch-2', -1)).toBe('ch-3')
+    expect(collectSuspiciousChapterIds(diags)).toEqual(['ch-3'])
 
-    const severityMap = buildNodeSeverityMap([
-      { code: 'outline.info', severity: 'info', nodeId: 'n1', line: 1 },
-      { code: 'outline.warn', severity: 'warning', nodeId: 'n2', line: 11 },
-      { code: 'outline.err', severity: 'error', nodeId: 'n2', line: 12 },
+    const severityMap = buildChapterSeverityMap([
+      { code: 'outline.info', severity: 'info', nodeId: 'ch-1', line: 0 },
+      { code: 'outline.warn', severity: 'warning', nodeId: 'ch-2', line: 0 },
+      { code: 'outline.err', severity: 'error', nodeId: 'ch-2', line: 1 },
       { code: 'outline.global', severity: 'error', line: 0 },
     ])
-    expect(severityMap.get('n1')).toBe('info')
-    expect(severityMap.get('n2')).toBe('error')
+    expect(severityMap.get('ch-1')).toBe('info')
+    expect(severityMap.get('ch-2')).toBe('error')
     expect(severityMap.size).toBe(2)
   })
 
@@ -287,27 +258,12 @@ describe('workbench domain & validation', () => {
     expect(recipeDraft.clean).toEqual({ set: 'builtin:clean-default' })
   })
 
-  it('computes outline summary, merged host metadata, split boundaries, and adjacent merge updates', () => {
-    const summary = computeOutlineSummary(sampleNodes, {
-      n2: { disposition: 'attach_previous' },
-      n3: { disposition: 'exclude' },
+  it('computes outline summary, split boundaries, and adjacent merge selection checks', () => {
+    expect(computeOutlineSummary(sampleChapters)).toEqual({
+      totalChapters: 3,
+      totalRunes: 210,
+      averageRunes: 70,
     })
-    expect(summary).toEqual({
-      totalNodes: 3,
-      includedChapters: 1,
-      totalRunes: 100,
-      averageRunes: 100,
-    })
-
-    const mergedHosts = buildMergedHostMap(sampleNodes, {
-      n2: { disposition: 'attach_previous' },
-    })
-    expect(mergedHosts.get('n1')).toEqual({
-      attachedCount: 1,
-      totalRunes: 100,
-      sourceNodeIds: ['n1', 'n2'],
-    })
-    expect(mergedHosts.has('n3')).toBe(false)
 
     const boundaries = buildSplitBoundaryMap({
       outputRoot: '/out',
@@ -319,23 +275,29 @@ describe('workbench domain & validation', () => {
           fileName: '001_Ch1.txt',
           estimatedLen: 1024,
           chapters: 2,
-          nodeIds: ['n1', 'n2'],
+          nodeIds: ['ch-1', 'ch-2'],
         },
-        { index: 2, fileName: '002_Ch3.txt', estimatedLen: 1024, chapters: 1, nodeIds: ['n3'] },
+        {
+          index: 2,
+          fileName: '002_Ch3.txt',
+          estimatedLen: 1024,
+          chapters: 1,
+          nodeIds: ['ch-3'],
+        },
       ],
     })
-    expect(boundaries.get('n1')?.isFirstInFile).toBe(true)
-    expect(boundaries.get('n2')?.isFirstInFile).toBe(false)
-    expect(boundaries.get('n3')?.fileIndex).toBe(2)
+    expect(boundaries.get('ch-1')?.isFirstInFile).toBe(true)
+    expect(boundaries.get('ch-2')?.isFirstInFile).toBe(false)
+    expect(boundaries.get('ch-3')?.fileIndex).toBe(2)
 
-    expect(checkMergeSelection(sampleNodes, ['n1', 'n3'])).toMatchObject({
+    expect(checkMergeSelection(sampleChapters, ['ch-1', 'ch-3'])).toMatchObject({
       canMerge: false,
       reason: 'nonAdjacent',
     })
-    expect(buildMergeDispositionUpdates(sampleNodes, ['n1', 'n3'])).toBeNull()
-    expect(buildMergeDispositionUpdates(sampleNodes, ['n2', 'n1'])).toEqual({
-      n1: 'include',
-      n2: 'attach_previous',
+    expect(checkMergeSelection(sampleChapters, ['ch-2', 'ch-1'])).toEqual({
+      canMerge: true,
+      reason: null,
+      orderedChapterIds: ['ch-1', 'ch-2'],
     })
     expect(suggestSplitTitleFromLine('   Chapter   9   Final  ', 'Fallback')).toBe(
       'Chapter 9 Final',

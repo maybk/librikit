@@ -24,6 +24,26 @@
       "title": "已取消授权",
       "hint": "未授予管理员权限，本次操作已取消。"
     },
+    "book.busy": {
+      "title": "书籍有进行中的任务",
+      "hint": "请等待当前导出任务完成或取消后再操作。"
+    },
+    "book.revision_conflict": {
+      "title": "书籍内容已更新",
+      "hint": "书籍状态已发生变化，请刷新后再试。"
+    },
+    "book.chapter_too_large": {
+      "title": "章节内容过大，暂不支持直接编辑",
+      "hint": "单章超过 512 KB 或 10,000 行，可先在文本模式拆章或调整识别规则。"
+    },
+    "book.last_chapter": {
+      "title": "至少需要保留一个章节",
+      "hint": "无法删除最后一章，如需删除整本书请返回书库操作。"
+    },
+    "book.reset_confirmation_required": {
+      "title": "需要确认重置修改",
+      "hint": "重新识别将从原件重建目录，并清空已编辑正文、回收站与全文清洗记录。"
+    },
     "task.interrupted": {
       "title": "任务已中断",
       "hint": "上次应用关闭时任务尚未完成，可一键重试。"

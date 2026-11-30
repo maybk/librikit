@@ -5,33 +5,33 @@ import AppButton from '@/components/base/button/AppButton.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
 import BookMetadataFields from '@/components/workbench/BookMetadataFields.vue'
 import { t } from '@/lib/i18n'
-import type { BookMetadataPatch, RecentFile } from '@/types/workbench'
+import type { BookMetadataPatch, BookSummary } from '@/types/workbench'
 
 const open = defineModel<boolean>('open', { required: true })
 
 const props = withDefaults(
   defineProps<{
-    file: RecentFile | null
+    book: BookSummary | null
     busy?: boolean
   }>(),
   { busy: false },
 )
 
 const emit = defineEmits<{
-  save: [payload: { path: string; meta: BookMetadataPatch }]
+  save: [payload: { bookId: string; meta: BookMetadataPatch }]
 }>()
 
 const metadata = ref<BookMetadataPatch>({ name: '', author: '', genre: '' })
 const nameError = ref('')
 
 watch(
-  () => [open.value, props.file] as const,
-  ([isOpen, file]) => {
-    if (!isOpen || !file) return
+  () => [open.value, props.book] as const,
+  ([isOpen, book]) => {
+    if (!isOpen || !book) return
     metadata.value = {
-      name: file.name,
-      author: file.author ?? '',
-      genre: file.genre ?? '',
+      name: book.name,
+      author: book.author ?? '',
+      genre: book.genre ?? '',
     }
     nameError.value = ''
   },
@@ -39,12 +39,12 @@ watch(
 )
 
 const hasChanged = computed(() => {
-  const file = props.file
-  if (!file) return false
+  const book = props.book
+  if (!book) return false
   return (
-    metadata.value.name.trim() !== file.name ||
-    metadata.value.author.trim() !== (file.author ?? '') ||
-    metadata.value.genre.trim() !== (file.genre ?? '')
+    metadata.value.name.trim() !== book.name ||
+    metadata.value.author.trim() !== (book.author ?? '') ||
+    metadata.value.genre.trim() !== (book.genre ?? '')
   )
 })
 
@@ -54,8 +54,8 @@ const handleMetadataUpdate = (next: BookMetadataPatch) => {
 }
 
 const handleSave = () => {
-  const file = props.file
-  if (!file || props.busy) return
+  const book = props.book
+  if (!book || props.busy) return
   const name = metadata.value.name.trim()
   if (!name) {
     nameError.value = t('workbench.bookDialog.titleRequired')
@@ -63,7 +63,7 @@ const handleSave = () => {
   }
   if (!hasChanged.value) return
   emit('save', {
-    path: file.path,
+    bookId: book.id,
     meta: {
       name,
       author: metadata.value.author.trim(),
@@ -77,7 +77,7 @@ const handleSave = () => {
   <AppDialog
     v-model:open="open"
     :title="t('workbench.bookDialog.editTitle')"
-    :description="file ? t('workbench.bookDialog.editDesc', { name: file.name }) : ''"
+    :description="book ? t('workbench.bookDialog.editDesc', { name: book.name }) : ''"
     :busy="busy"
     size="md"
     data-testid="edit-book-dialog"

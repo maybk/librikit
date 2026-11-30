@@ -23,9 +23,19 @@ func SettingsPath(rootDir string) string {
 	return filepath.Join(rootDir, "settings.json")
 }
 
-// RecentPath 返回最近打开的文件与最近使用输出目录索引文件路径。
-func RecentPath(rootDir string) string {
-	return filepath.Join(rootDir, "recent.json")
+// BooksDir 返回受管书库根目录路径。
+func BooksDir(rootDir string) string {
+	return filepath.Join(rootDir, "books")
+}
+
+// StateDir 返回内部运行状态目录路径。
+func StateDir(rootDir string) string {
+	return filepath.Join(rootDir, "state")
+}
+
+// OutputDirsPath 返回近期导出根目录索引文件路径（供启动清理临时残留）。
+func OutputDirsPath(rootDir string) string {
+	return filepath.Join(StateDir(rootDir), "output-dirs.json")
 }
 
 // TasksPath 返回任务历史与排队状态文件路径。

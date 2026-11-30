@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Plus } from '@lucide/vue'
+import { Loader2, Plus, Sparkles } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
-import InlineAlert from '@/components/common/InlineAlert.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import OptionGroup from '@/components/common/OptionGroup.vue'
 import PanelSection from '@/components/common/PanelSection.vue'
 import SelectField, { type SelectOption } from '@/components/common/SelectField.vue'
@@ -11,23 +11,30 @@ import CleanUserRuleRow from '@/components/steps/CleanUserRuleRow.vue'
 import { useDebouncedRecompute } from '@/composables/useDebouncedRecompute'
 import { buildCleanRulesFromDefs } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
+import { formatCount } from '@/presentation/format'
 import { getPresetDisplayName } from '@/presentation/task'
 import type { PresetItem } from '@/types/preset'
 import type { CleanRuleSpec, CleanSpec } from '@/types/recipe'
-import type { BuiltinCleanDef, CleanReport } from '@/types/workbench'
+import type { BookCleanReport, BookCleanRuleHit, BuiltinCleanDef } from '@/types/workbench'
 
 const props = withDefaults(
   defineProps<{
     modelValue: CleanSpec
     builtinDefs: readonly BuiltinCleanDef[]
     cleansets?: readonly PresetItem[]
-    report?: CleanReport | null
+    report?: BookCleanReport | null
+    cleanAppliedCount?: number
+    showApplyAction?: boolean
+    applying?: boolean
     showPresetPicker?: boolean
     disabled?: boolean
   }>(),
   {
     cleansets: () => [],
     report: null,
+    cleanAppliedCount: 0,
+    showApplyAction: false,
+    applying: false,
     showPresetPicker: true,
     disabled: false,
   },
@@ -36,11 +43,12 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:modelValue': [value: CleanSpec]
   change: [value: CleanSpec]
-  'jump-line': [line: number]
-  'full-scan': []
+  'jump-hit': [payload: { chapterId: string; line: number }]
+  'apply-clean': []
 }>()
 
 const hitCursors = ref<Record<string, number>>({})
+const applyConfirmOpen = ref(false)
 
 const effectiveRules = computed<CleanRuleSpec[]>(() => {
   if (props.modelValue.rules && props.modelValue.rules.length > 0) return props.modelValue.rules
@@ -62,9 +70,9 @@ const builtinRuleMap = computed(() => {
 const userRules = computed(() => effectiveRules.value.filter((r) => !r.ref))
 
 const reportByRule = computed(() => {
-  const map = new Map<string, { hits: number; firstLines?: number[] }>()
+  const map = new Map<string, { hits: number; firstHits?: BookCleanRuleHit[] }>()
   for (const r of props.report?.rules ?? []) {
-    map.set(r.ruleId, { hits: r.hits, firstLines: r.firstLines })
+    map.set(r.ruleId, { hits: r.hits, firstHits: r.firstHits })
   }
   return map
 })
@@ -165,12 +173,17 @@ const removeUserRule = (id: string) => {
 }
 
 const handleJumpHit = (ruleId: string) => {
-  const lines = reportByRule.value.get(ruleId)?.firstLines
-  if (!lines || lines.length === 0) return
+  const hits = reportByRule.value.get(ruleId)?.firstHits
+  if (!hits || hits.length === 0) return
   const cursor = hitCursors.value[ruleId] ?? 0
-  const line = lines[cursor % lines.length]!
-  hitCursors.value = { ...hitCursors.value, [ruleId]: (cursor + 1) % lines.length }
-  emit('jump-line', line)
+  const hit = hits[cursor % hits.length]!
+  hitCursors.value = { ...hitCursors.value, [ruleId]: (cursor + 1) % hits.length }
+  emit('jump-hit', { chapterId: hit.chapterId, line: hit.line })
+}
+
+const handleConfirmApply = () => {
+  applyConfirmOpen.value = false
+  emit('apply-clean')
 }
 </script>
 
@@ -191,12 +204,34 @@ const handleJumpHit = (ruleId: string) => {
       />
     </PanelSection>
 
-    <InlineAlert v-if="report?.sampled" tone="info" class="flex items-center justify-between gap-2">
-      <span>{{ t('workbench.preview.sampledNotice') }}</span>
-      <AppButton size="xs" variant="outline" @click="emit('full-scan')">
-        {{ t('workbench.preview.fullScanBtn') }}
+    <div v-if="showApplyAction" class="space-y-2 rounded-lg border border-border bg-card p-3">
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 text-micro text-muted-foreground tabular-nums"
+      >
+        <span v-if="report?.changed">
+          {{ t('steps.clean.previewSummary', { count: formatCount(report.changedChapters) }) }}
+        </span>
+        <span v-else>{{ t('workbench.notices.cleanNoChanges') }}</span>
+        <span v-if="cleanAppliedCount > 0" class="text-tone-info-fg">
+          {{ t('steps.clean.appliedSummary', { count: String(cleanAppliedCount) }) }}
+        </span>
+      </div>
+      <AppButton
+        type="button"
+        size="sm"
+        variant="secondary"
+        class="w-full"
+        data-testid="clean-apply-btn"
+        :disabled="disabled || applying || !report?.changed"
+        @click="applyConfirmOpen = true"
+      >
+        <Loader2 v-if="applying" class="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
+        <Sparkles v-else class="size-3.5" aria-hidden="true" />
+        <span>
+          {{ applying ? t('steps.clean.applyingBtn') : t('steps.clean.applyToBookBtn') }}
+        </span>
       </AppButton>
-    </InlineAlert>
+    </div>
 
     <PanelSection :title="t('steps.clean.builtinRulesLabel')">
       <OptionGroup>
@@ -239,5 +274,18 @@ const handleJumpHit = (ruleId: string) => {
         <span>{{ t('steps.clean.addUserRuleBtn') }}</span>
       </AppButton>
     </PanelSection>
+
+    <ConfirmDialog
+      v-if="showApplyAction"
+      v-model:open="applyConfirmOpen"
+      :title="t('steps.clean.applyConfirmTitle')"
+      :description="
+        t('steps.clean.applyConfirmDesc', { count: formatCount(report?.changedChapters ?? 0) })
+      "
+      :confirm-text="t('steps.clean.applyConfirmBtn')"
+      variant="default"
+      confirm-test-id="clean-apply-confirm-btn"
+      @confirm="handleConfirmApply"
+    />
   </div>
 </template>

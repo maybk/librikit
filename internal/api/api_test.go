@@ -3,12 +3,15 @@ package api
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"librikit/internal/service"
 	"librikit/internal/settings"
+	"librikit/internal/storage"
 	"librikit/internal/update"
 	"librikit/libricore"
+	"librikit/libricore/merge"
 )
 
 func TestSettingsSystemAndUpdateAPI(t *testing.T) {
@@ -83,23 +86,25 @@ func TestSettingsSystemAndUpdateAPI(t *testing.T) {
 	}
 }
 
-func TestWorkbenchAPIPreviewPlanReturnsDomainBlockingInSnapshot(t *testing.T) {
+func TestWorkbenchAPIPreviewPlanReturnsDomainBlockingInResult(t *testing.T) {
 	root := t.TempDir()
+	extDir := t.TempDir()
 	svc := service.New(root, "0.1.0", settings.NewStore(root))
 	t.Cleanup(func() { _ = svc.Shutdown(t.Context()) })
 
-	srcPath := filepath.Join(root, "sample.txt")
+	srcPath := filepath.Join(extDir, "sample.txt")
 	if err := os.WriteFile(srcPath, []byte("第一章 开始\n这是一段普通正文。\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	wbAPI := NewWorkbenchAPI(svc, nil)
-	snap, err := wbAPI.Open(srcPath, "")
+	imported, err := wbAPI.ImportBook(srcPath, storage.BookMetadataPatch{}, "")
 	if err != nil {
-		t.Fatalf("Open failed: %v", err)
+		t.Fatalf("ImportBook failed: %v", err)
 	}
 
 	recipe := libricore.DefaultRecipe()
+	recipe.Output.Location = libricore.OutputLocation{Mode: libricore.OutputLocationCustom, Path: filepath.Join(t.TempDir(), "out")}
 	recipe.Filter = &libricore.FilterSpec{
 		Operator: libricore.FilterOperatorAND,
 		Conditions: []libricore.FilterCondition{
@@ -107,66 +112,80 @@ func TestWorkbenchAPIPreviewPlanReturnsDomainBlockingInSnapshot(t *testing.T) {
 		},
 	}
 
-	// PreviewPlan 遇到领域阻断（过滤 0 命中）应返回 (snap, nil) 并填充本地化 PlanError，不丢失快照。
-	blocked, err := wbAPI.PreviewPlan(snap.ID, recipe)
+	// PreviewPlan 遇到领域阻断（过滤 0 命中）应返回 (res, nil) 并填充本地化 PlanError。
+	blocked, err := wbAPI.PreviewPlan(imported.Book.ID, recipe)
 	if err != nil {
 		t.Fatalf("PreviewPlan should return nil RPC error on domain block, got: %v", err)
 	}
-	if blocked.Plan != nil || blocked.PlanError == "" || blocked.Revision <= snap.Revision {
-		t.Fatalf("expected blocked snapshot with localized planError, got %+v", blocked)
+	if blocked.Plan != nil || blocked.PlanError == "" {
+		t.Fatalf("expected blocked plan with localized planError, got %+v", blocked)
 	}
 
-	// Execute 仍必须严格拒绝阻断状态提交。
-	if _, execErr := wbAPI.Execute(snap.ID, recipe); execErr == nil {
-		t.Fatal("Execute must reject blocked plan")
+	// ExecuteExport 仍必须严格拒绝阻断状态提交。
+	if _, execErr := wbAPI.ExecuteExport(imported.Book.ID, recipe); execErr == nil {
+		t.Fatal("ExecuteExport must reject blocked plan")
 	}
 }
 
-func TestWorkbenchAndMergeNewPreviewAPIs(t *testing.T) {
+func TestWorkbenchChapterWorkflowAndMergeAPI(t *testing.T) {
 	root := t.TempDir()
+	extDir := t.TempDir()
 	svc := service.New(root, "0.1.0", settings.NewStore(root))
 	t.Cleanup(func() { _ = svc.Shutdown(t.Context()) })
 
-	srcPath := filepath.Join(root, "classic.txt")
+	srcPath := filepath.Join(extDir, "classic.txt")
 	content := "第一章 开篇\n正文一。\n手工分界 第二段\n正文二。\n"
 	if err := os.WriteFile(srcPath, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	wbAPI := NewWorkbenchAPI(svc, nil)
-	snap, err := wbAPI.Open(srcPath, "")
+	imported, err := wbAPI.ImportBook(srcPath, storage.BookMetadataPatch{}, "")
 	if err != nil {
-		t.Fatalf("Open: %v", err)
+		t.Fatalf("ImportBook: %v", err)
 	}
+	ch0 := imported.Outline.Chapters[0]
 
-	win, err := wbAPI.ReadWindow(snap.ID, snap.Outline.Nodes[0].Range, 0, 2, 1024)
+	win, err := wbAPI.ReadChapterWindow(imported.Book.ID, ch0.ID, 0, 2, 1024)
 	if err != nil || !win.Truncated || win.NextLine != 2 {
-		t.Fatalf("ReadWindow: %+v err=%v", win, err)
+		t.Fatalf("ReadChapterWindow: %+v err=%v", win, err)
 	}
 
-	withSplit, err := wbAPI.AddManualSplit(snap.ID, 2, "第二段", libricore.LevelChapter)
-	if err != nil || len(withSplit.Outline.Nodes) != 2 {
-		t.Fatalf("AddManualSplit: nodes=%d err=%v", len(withSplit.Outline.Nodes), err)
+	splitRes, err := wbAPI.SplitChapter(imported.Book.ID, ch0.ID, 1, "第二段", libricore.LevelChapter)
+	if err != nil || len(splitRes.State.Outline.Chapters) != 2 {
+		t.Fatalf("SplitChapter: chapters=%d err=%v", len(splitRes.State.Outline.Chapters), err)
 	}
 
 	recipe := libricore.DefaultRecipe()
 	recipe.Split = libricore.SplitSpec{Mode: libricore.SplitModePerChapter, Level: libricore.LevelChapter}
-	recipe.Output.Location = libricore.OutputLocation{Mode: libricore.OutputLocationCustom, Path: filepath.Join(root, "out")}
+	recipe.Output.Location = libricore.OutputLocation{Mode: libricore.OutputLocationCustom, Path: filepath.Join(t.TempDir(), "out")}
 
-	outPrev, err := wbAPI.PreviewOutput(snap.ID, recipe, 2, false, 64*1024)
-	if err != nil || outPrev.FirstTitle != "第二段" {
+	outPrev, err := wbAPI.PreviewOutput(imported.Book.ID, recipe, 2, false, 64*1024)
+	if err != nil || outPrev.FirstTitle != "第二段" || !strings.Contains(outPrev.Text, "正文二。") {
 		t.Fatalf("PreviewOutput: %+v err=%v", outPrev, err)
 	}
 
-	afterUndo, err := wbAPI.RemoveManualSplit(snap.ID, 2)
-	if err != nil || len(afterUndo.Outline.Nodes) != 1 {
-		t.Fatalf("RemoveManualSplit: nodes=%d err=%v", len(afterUndo.Outline.Nodes), err)
+	afterDel, err := wbAPI.DeleteChapters(imported.Book.ID, []string{splitRes.NewChapterID})
+	if err != nil || len(afterDel.Outline.Chapters) != 1 || len(afterDel.Outline.Trash) != 1 {
+		t.Fatalf("DeleteChapters: %+v err=%v", afterDel.Outline, err)
+	}
+	afterRestore, err := wbAPI.RestoreChapters(imported.Book.ID, []string{splitRes.NewChapterID})
+	if err != nil || len(afterRestore.Outline.Chapters) != 2 {
+		t.Fatalf("RestoreChapters: %+v err=%v", afterRestore.Outline, err)
 	}
 
 	mergeAPI := NewMergeAPI(svc)
 	filePrev, err := mergeAPI.PreviewFile(srcPath, "")
 	if err != nil || filePrev.TotalLines != 4 || filePrev.Name != "classic.txt" {
 		t.Fatalf("MergeAPI.PreviewFile: %+v err=%v", filePrev, err)
+	}
+	merged, err := mergeAPI.ImportMerged(service.MergeOpenRequest{
+		Name:    "合并样书",
+		Files:   []merge.InputFile{{Path: srcPath}},
+		Options: merge.Options{Name: "合并样书"},
+	})
+	if err != nil || !merged.Book.Source.IsMerged {
+		t.Fatalf("MergeAPI.ImportMerged: %+v err=%v", merged, err)
 	}
 
 	presetAPI := NewPresetAPI(svc)

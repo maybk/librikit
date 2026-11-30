@@ -80,16 +80,6 @@ export enum Disposition {
 export type Dispositions = { [_ in string]?: NodeEdit } | null;
 
 /**
- * DocumentStats 汇总文档的字数、行数与节点统计。
- */
-export interface DocumentStats {
-    "runes": number;
-    "lines": number;
-    "bytes": number;
-    "chapters": number;
-}
-
-/**
  * Encoding 表示文本编码检测或手动覆盖结果。
  */
 export interface Encoding {
@@ -245,21 +235,6 @@ export interface NamingSpec {
 }
 
 /**
- * Node 表示章节树中的一个连续文本节点。
- */
-export interface Node {
-    "id": string;
-    "kind": NodeKind;
-    "title": Title;
-    "level": Level;
-    "range": Range;
-    "runes": number;
-    "ruleId"?: string;
-    "confidence": number;
-    "disposition": Disposition;
-}
-
-/**
  * NodeEdit 表示用户在工作台对单个节点的校对覆写（仅归属当前会话，不入配方）。
  */
 export interface NodeEdit {
@@ -282,17 +257,6 @@ export enum NodeKind {
     NodeSpecial = "special",
     NodeFullText = "full_text",
 };
-
-/**
- * Outline 表示一次章节识别产出的完整目录与诊断信息。
- */
-export interface Outline {
-    "content": Range;
-    "nodes": Node[] | null;
-    "style": Style;
-    "rule": RuleSummary;
-    "diagnostics"?: Diagnostic[] | null;
-}
 
 /**
  * OutputLocation 定义输出目录位置策略。
@@ -330,16 +294,6 @@ export interface OutputSpec {
      * rename | overwrite
      */
     "conflict": string;
-}
-
-/**
- * Range 表示规范化 UTF-8 文本上的区间：行号闭区间（0 起始），字节偏移左闭右开。
- */
-export interface Range {
-    "startLine": number;
-    "endLine": number;
-    "start": number;
-    "end": number;
 }
 
 /**
@@ -407,17 +361,6 @@ export enum Severity {
 };
 
 /**
- * Source 描述一个输入来源：真实磁盘文件或合并生成的虚拟文档。
- */
-export interface Source {
-    "path"?: string;
-    "name": string;
-    "format": Format;
-    "size"?: number;
-    "encoding": Encoding;
-}
-
-/**
  * SplitSpec 定义切分模式及参数。
  */
 export interface SplitSpec {
@@ -470,23 +413,4 @@ export interface TXTOutputSpec {
      * 0..3
      */
     "chapterBlankLines"?: number;
-}
-
-/**
- * Title 保存章节标题的原始文本、清理展示文本、解析序号（含合章区间终点）与标题所在行号。
- */
-export interface Title {
-    "raw": string;
-    "display": string;
-    "ordinal"?: number | null;
-
-    /**
-     * 合章区间终点，如 "第10-11章" 为 11
-     */
-    "ordinalEnd"?: number | null;
-
-    /**
-     * 无独立标题行时为 -1
-     */
-    "line": number;
 }

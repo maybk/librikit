@@ -4,5 +4,5 @@
 
 ## 目录结构
 
-- `settings.ts`、`system.ts`、`update.ts`、`window.ts`、`workbench.ts`、`workbenchRecent.ts`、`workbenchRead.ts`、`workbenchPlan.ts`、`merge.ts`、`tasks.ts`、`presets.ts`：各领域端口、书单元数据、有界读取与切分预览的纯内存模拟实现与测试重置入口。
-- `fixtures/`：预览与测试使用的中文样例书籍文本、目录树、诊断与内置预设夹具。
+- `settings.ts`、`system.ts`、`update.ts`、`window.ts`、`workbench.ts`、`workbenchChapter.ts`、`workbenchStructure.ts`、`workbenchClean.ts`、`workbenchPlan.ts`、`merge.ts`、`tasks.ts`、`presets.ts`：各领域端口、受管书库、按章编辑、拆并删章回收站、全书清洗与切分预览的纯内存模拟实现与测试重置入口。
+- `fixtures/`：预览与测试使用的受管样例书籍、章节正文、诊断与内置预设夹具。

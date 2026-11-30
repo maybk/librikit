@@ -6,7 +6,7 @@ import AppDialog from '@/components/common/AppDialog.vue'
 import FieldGroup from '@/components/common/FieldGroup.vue'
 import BookMetadataFields from '@/components/workbench/BookMetadataFields.vue'
 import { t } from '@/lib/i18n'
-import type { BookMetadataPatch, RecentFile } from '@/types/workbench'
+import type { BookMetadataPatch, BookSummary } from '@/types/workbench'
 
 const open = defineModel<boolean>('open', { required: true })
 
@@ -15,7 +15,7 @@ const props = withDefaults(
     busy?: boolean
     pickFile: () => Promise<string | null>
     parseFilename: (path: string) => Promise<BookMetadataPatch>
-    findExisting?: (path: string) => RecentFile | undefined
+    findExisting?: (path: string) => BookSummary | undefined
   }>(),
   {
     busy: false,

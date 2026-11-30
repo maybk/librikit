@@ -1,0 +1,136 @@
+import type * as cleanModels from '@bindings/librikit/libricore/clean/models'
+import type * as pipelineModels from '@bindings/librikit/libricore/pipeline/models'
+import type * as libraryModels from '@bindings/librikit/internal/library/models'
+import type * as serviceModels from '@bindings/librikit/internal/service/models'
+import type * as sessionModels from '@bindings/librikit/internal/session/models'
+import type { DocumentFormat } from '@/types/recipe'
+import type {
+  ApplyCleanResult,
+  BookCleanReport,
+  BookPlanResult,
+  BookSessionSnapshot,
+  BuiltinCleanDef,
+  OutputPreviewResult,
+  PlanPreview,
+} from '@/types/workbench'
+import { normalizeRecipe } from './recipeMapper'
+import { responseValue } from './response'
+import {
+  normalizeBookManifest,
+  normalizeBookOutline,
+  normalizeBookState,
+  normalizeDiagnostic,
+} from './workbenchMapper'
+
+const FORMATS: readonly DocumentFormat[] = ['txt', 'md']
+
+export function normalizePlanPreview(src?: pipelineModels.PlanPreview | null): PlanPreview | null {
+  if (!src) return null
+  return {
+    outputRoot: src.outputRoot,
+    subdir: src.subdir || undefined,
+    outputDir: src.outputDir,
+    files: Array.isArray(src.files)
+      ? src.files.map((f) => ({
+          index: f.index,
+          fileName: f.fileName,
+          estimatedLen: f.estimatedLen,
+          chapters: f.chapters,
+          firstTitle: f.firstTitle || undefined,
+          lastTitle: f.lastTitle || undefined,
+          nodeIds: Array.isArray(f.nodeIds) ? [...f.nodeIds] : undefined,
+          subPartIndex: f.subPartIndex || undefined,
+          subPartTotal: f.subPartTotal || undefined,
+          isToc: Boolean(f.isToc),
+        }))
+      : [],
+    totalBytes: src.totalBytes,
+    matchedNodeIds: Array.isArray(src.matchedNodeIds) ? [...src.matchedNodeIds] : undefined,
+  }
+}
+
+export function normalizeBookCleanReport(src: libraryModels.BookCleanReport): BookCleanReport {
+  return {
+    rules: Array.isArray(src.rules)
+      ? src.rules.map((r) => ({
+          ruleId: r.ruleId,
+          hits: r.hits,
+          linesDel: r.linesDel,
+          firstHits: Array.isArray(r.firstHits)
+            ? r.firstHits.map((h) => ({ chapterId: h.chapterId, line: h.line }))
+            : undefined,
+          err: r.err || undefined,
+        }))
+      : [],
+    changed: Boolean(src.changed),
+    changedChapters: src.changedChapters ?? 0,
+    samples: Array.isArray(src.samples)
+      ? src.samples.map((s) => ({
+          chapterId: s.chapterId,
+          chapterTitle: s.chapterTitle,
+          ruleId: s.ruleId,
+          line: s.line,
+          before: s.before,
+          after: s.after,
+        }))
+      : [],
+    diagnostics: Array.isArray(src.diagnostics) ? src.diagnostics.map(normalizeDiagnostic) : [],
+  }
+}
+
+export function normalizeBookPlanResult(src: sessionModels.PlanResult): BookPlanResult {
+  return {
+    bookId: src.bookId ?? '',
+    bookRevision: src.bookRevision ?? 0,
+    plan: normalizePlanPreview(src.plan),
+    planError: src.planError || undefined,
+  }
+}
+
+export function normalizeOutputPreview(
+  src: serviceModels.OutputPreviewResult,
+): OutputPreviewResult {
+  return {
+    fileIndex: src.fileIndex ?? 0,
+    fileName: src.fileName ?? '',
+    isToc: Boolean(src.isToc),
+    format: responseValue(FORMATS, src.format, 'txt'),
+    encoding: src.encoding || 'UTF-8',
+    lineEnding: src.lineEnding || 'LF',
+    text: src.text ?? '',
+    truncated: Boolean(src.truncated),
+    estimatedLen: src.estimatedLen ?? 0,
+    chapters: src.chapters ?? 0,
+    firstTitle: src.firstTitle || undefined,
+    lastTitle: src.lastTitle || undefined,
+  }
+}
+
+export function normalizeBuiltinCleanDef(src: cleanModels.BuiltinDef): BuiltinCleanDef {
+  return {
+    id: src.id,
+    nameKey: src.nameKey,
+    defaultEnabled: Boolean(src.defaultEnabled),
+    detectOnly: Boolean(src.detectOnly),
+    defaultParams: src.defaultParams ? { ...src.defaultParams } : undefined,
+  }
+}
+
+export function normalizeBookSessionSnapshot(
+  src: serviceModels.BookSessionSnapshot,
+): BookSessionSnapshot {
+  return {
+    book: normalizeBookManifest(src.book),
+    outline: normalizeBookOutline(src.outline),
+    recipe: normalizeRecipe(src.recipe),
+    plan: normalizePlanPreview(src.plan),
+    planError: src.planError || undefined,
+  }
+}
+
+export function normalizeApplyCleanResult(src: serviceModels.ApplyCleanResult): ApplyCleanResult {
+  return {
+    state: normalizeBookState(src.state),
+    report: normalizeBookCleanReport(src.report),
+  }
+}

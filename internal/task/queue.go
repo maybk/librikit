@@ -28,12 +28,13 @@ const (
 // RecipeResolver 由调用方注入，负责把任务配方中的预设引用展开为内核可执行 Recipe 与用户规则列表。
 type RecipeResolver func(libricore.Recipe) (libricore.Recipe, []builtin.RuleDef, error)
 
-// Hooks 聚合任务状态、进度与输出目录登记回调。
+// Hooks 聚合任务状态、进度、输出目录登记与受管书籍重试快照刷新回调。
 type Hooks struct {
-	OnChanged     func(Record)
-	OnProgress    func(ProgressEvent)
-	OnOutputDir   func(string)
-	ResolveRecipe RecipeResolver
+	OnChanged           func(Record)
+	OnProgress          func(ProgressEvent)
+	OnOutputDir         func(string)
+	ResolveRecipe       RecipeResolver
+	RefreshBookSnapshot func(ctx context.Context, bookID string, recipe libricore.Recipe) (string, error)
 }
 
 // Manager 管理有界任务队列、动态 1..4 并发调度、持久化恢复与有序关闭。
@@ -124,6 +125,32 @@ func (m *Manager) HasRunning() bool {
 	return len(m.running) > 0 || len(m.queue) > 0
 }
 
+// ActiveTaskCountForBook 返回指定受管书籍当前排队中或运行中的任务数量。
+func (m *Manager) ActiveTaskCountForBook(bookID string) int {
+	if strings.TrimSpace(bookID) == "" {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := 0
+	for _, id := range m.queue {
+		if rec, ok := m.records[id]; ok && rec.BookID == bookID && !rec.Status.IsTerminal() {
+			count++
+		}
+	}
+	for id := range m.running {
+		if rec, ok := m.records[id]; ok && rec.BookID == bookID {
+			count++
+		}
+	}
+	return count
+}
+
+// HasActiveTasksForBook 报告指定受管书籍是否存在未结束的后台导出任务。
+func (m *Manager) HasActiveTasksForBook(bookID string) bool {
+	return m.ActiveTaskCountForBook(bookID) > 0
+}
+
 // Submit 提交单个任务到队列（先持久化 tasks.json 再通知事件）。
 func (m *Manager) Submit(req SubmitRequest) (Record, error) {
 	recs, err := m.SubmitMany([]SubmitRequest{req})
@@ -191,6 +218,7 @@ func (m *Manager) SubmitMany(reqs []SubmitRequest) ([]Record, error) {
 			ID:           uuid.NewV7().String(),
 			execution:    cloneExecution(req.Execution),
 			BatchID:      req.BatchID,
+			BookID:       req.BookID,
 			Kind:         req.Kind,
 			Name:         name,
 			Status:       StatusQueued,
@@ -267,6 +295,13 @@ func (m *Manager) Cancel(id string) (Record, error) {
 	if rec.Status == StatusQueued {
 		before := m.copyStateLocked()
 		rec = m.editRecordLocked(id)
+		var snapshotToClean string
+		if rec.execution != nil && rec.execution.BookSnapshotDir != "" {
+			snapshotToClean = rec.execution.BookSnapshotDir
+			execCopy := cloneExecution(rec.execution)
+			execCopy.BookSnapshotDir = ""
+			rec.execution = execCopy
+		}
 		m.removeFromQueueLocked(id)
 		now := time.Now().UTC().Format(time.RFC3339)
 		rec.Status = StatusCancelled
@@ -280,6 +315,7 @@ func (m *Manager) Cancel(id string) (Record, error) {
 		}
 		snap := cloneRecord(*rec)
 		m.mu.Unlock()
+		cleanupBookSnapshotDir(snapshotToClean)
 		m.emitChanged(snap)
 		return snap, nil
 	}

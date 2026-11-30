@@ -13,11 +13,11 @@ import {
   formatDateTime,
 } from '@/presentation/format'
 import { formatDurationSince } from '@/presentation/time'
-import type { RecentFile } from '@/types/workbench'
+import type { BookSummary } from '@/types/workbench'
 
 const props = withDefaults(
   defineProps<{
-    file: RecentFile
+    book: BookSummary
     active?: boolean
     disabled?: boolean
   }>(),
@@ -25,40 +25,36 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  open: [path: string]
-  edit: [file: RecentFile]
-  remove: [path: string]
+  open: [bookId: string]
+  edit: [book: BookSummary]
+  delete: [book: BookSummary]
 }>()
 
 const now = useRelativeNow()
-const summary = computed(() => props.file.summary)
 
 const subtitle = computed(() => {
   const parts: string[] = []
-  const author = (props.file.author ?? '').trim()
-  const genreLabel = formatBookGenre(props.file.genre)
+  const author = (props.book.author ?? '').trim()
+  const genreLabel = formatBookGenre(props.book.genre)
   if (author) parts.push(author)
   if (genreLabel) parts.push(genreLabel)
   return parts.join(' · ')
 })
 
 const hasMetrics = computed(
-  () =>
-    Boolean(summary.value && (summary.value.chapters > 0 || summary.value.runes > 0)) ||
-    (props.file.size ?? 0) > 0,
+  () => props.book.chapters > 0 || props.book.runes > 0 || props.book.bytes > 0,
 )
 
-const healthLabel = computed(() => {
-  if (!summary.value) return ''
-  return summary.value.diagnosticsCount === 0
+const healthLabel = computed(() =>
+  props.book.diagnosticsCount === 0
     ? t('workbench.stats.noDiagnostics')
     : t('workbench.stats.diagnosticsCount', {
-        count: formatCount(summary.value.diagnosticsCount),
-      })
-})
+        count: formatCount(props.book.diagnosticsCount),
+      }),
+)
 
-const openedRelativeLabel = computed(() => formatDurationSince(props.file.openedAt, now.value))
-const openedExactLabel = computed(() => formatDateTime(props.file.openedAt))
+const openedRelativeLabel = computed(() => formatDurationSince(props.book.lastOpenedAt, now.value))
+const openedExactLabel = computed(() => formatDateTime(props.book.lastOpenedAt))
 </script>
 
 <template>
@@ -80,9 +76,9 @@ const openedExactLabel = computed(() => formatDateTime(props.file.openedAt))
         :disabled="disabled"
         :aria-label="t('workbench.hub.editBookAria')"
         :title="t('workbench.hub.editBookAria')"
-        :data-testid="`recent-edit-${file.name}`"
+        :data-testid="`book-edit-${book.name}`"
         class="text-muted-foreground hover:bg-muted hover:text-foreground"
-        @click="emit('edit', file)"
+        @click="emit('edit', book)"
       >
         <Pencil class="size-3.5" aria-hidden="true" />
       </AppButton>
@@ -91,11 +87,11 @@ const openedExactLabel = computed(() => formatDateTime(props.file.openedAt))
         variant="ghost"
         size="icon-xs"
         :disabled="disabled"
-        :aria-label="t('workbench.recentRemoveAria')"
-        :title="t('workbench.recentRemoveAria')"
-        :data-testid="`recent-remove-${file.name}`"
+        :aria-label="t('workbench.deleteBookAria')"
+        :title="t('workbench.deleteBookAria')"
+        :data-testid="`book-delete-${book.name}`"
         class="text-muted-foreground hover:bg-tone-danger-soft hover:text-tone-danger-fg"
-        @click="emit('remove', file.path)"
+        @click="emit('delete', book)"
       >
         <Trash2 class="size-3.5" aria-hidden="true" />
       </AppButton>
@@ -104,15 +100,15 @@ const openedExactLabel = computed(() => formatDateTime(props.file.openedAt))
     <button
       type="button"
       :disabled="disabled"
-      :title="file.path"
-      :data-testid="`recent-file-${file.name}`"
+      :title="book.originPath || book.name"
+      :data-testid="`book-card-${book.name}`"
       class="flex flex-1 cursor-pointer flex-col justify-between text-left transition-transform duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-inset active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50"
-      @click="emit('open', file.path)"
+      @click="emit('open', book.id)"
     >
       <div class="px-4 pt-4 pb-3.5">
         <div class="flex min-w-0 items-center gap-2 pr-14">
-          <h3 class="min-w-0 truncate text-body font-semibold text-foreground" :title="file.name">
-            {{ file.name }}
+          <h3 class="min-w-0 truncate text-body font-semibold text-foreground" :title="book.name">
+            {{ book.name }}
           </h3>
           <StatusBadge
             v-if="active"
@@ -120,7 +116,7 @@ const openedExactLabel = computed(() => formatDateTime(props.file.openedAt))
             variant="soft"
             size="xs"
             dot
-            data-testid="recent-active-badge"
+            data-testid="book-active-badge"
           >
             {{ t('workbench.hub.activeBadge') }}
           </StatusBadge>
@@ -132,22 +128,28 @@ const openedExactLabel = computed(() => formatDateTime(props.file.openedAt))
 
         <div
           v-if="hasMetrics"
-          class="mt-3 flex items-center gap-4 text-caption text-muted-foreground tabular-nums"
+          class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-caption text-muted-foreground tabular-nums"
         >
-          <span v-if="summary && summary.chapters > 0" class="inline-flex items-center gap-1.5">
+          <span v-if="book.chapters > 0" class="inline-flex items-center gap-1.5">
             <BookOpen class="size-3.5 shrink-0" aria-hidden="true" />
             <span>{{
-              t('workbench.stats.chaptersCount', { count: formatCount(summary.chapters) })
+              t('workbench.stats.chaptersCount', { count: formatCount(book.chapters) })
             }}</span>
           </span>
-          <span v-if="summary && summary.runes > 0" class="inline-flex items-center gap-1.5">
+          <span v-if="book.runes > 0" class="inline-flex items-center gap-1.5">
             <FileText class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ formatCompactRunes(summary.runes) }}</span>
+            <span>{{ formatCompactRunes(book.runes) }}</span>
           </span>
-          <span v-else-if="(file.size ?? 0) > 0" class="inline-flex items-center gap-1.5">
+          <span v-else-if="book.bytes > 0" class="inline-flex items-center gap-1.5">
             <FileText class="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{{ formatBytes(file.size ?? 0) }}</span>
+            <span>{{ formatBytes(book.bytes) }}</span>
           </span>
+          <StatusBadge v-if="book.editedChapters > 0" tone="info" variant="soft" size="xs">
+            {{ t('workbench.hub.editedBadge', { count: formatCount(book.editedChapters) }) }}
+          </StatusBadge>
+          <StatusBadge v-if="book.trashedChapters > 0" tone="neutral" variant="soft" size="xs">
+            {{ t('workbench.hub.trashedBadge', { count: formatCount(book.trashedChapters) }) }}
+          </StatusBadge>
         </div>
       </div>
 
@@ -155,17 +157,14 @@ const openedExactLabel = computed(() => formatDateTime(props.file.openedAt))
         class="flex items-center justify-between gap-3 border-t border-border-subtle px-4 py-2.5 text-micro"
       >
         <div class="min-w-0 truncate">
-          <span
-            v-if="summary && summary.diagnosticsCount === 0"
-            class="font-medium text-tone-success-fg"
-          >
+          <span v-if="book.diagnosticsCount === 0" class="font-medium text-tone-success-fg">
             {{ healthLabel }}
           </span>
           <span
-            v-else-if="summary"
+            v-else
             :class="[
               'inline-flex items-center gap-1 font-medium tabular-nums',
-              summary.hasErrors ? 'text-tone-danger-fg' : 'text-tone-warning-fg',
+              book.hasErrors ? 'text-tone-danger-fg' : 'text-tone-warning-fg',
             ]"
           >
             <AlertTriangle class="size-3 shrink-0" aria-hidden="true" />

@@ -1,325 +1,373 @@
 import type { WorkbenchPort } from '@/api/ports'
 import type { CleanSpec, HeadingLevel, Recipe, RecognitionSpec } from '@/types/recipe'
 import type {
+  ApplyCleanResult,
+  AttachDirection,
+  BookCleanReport,
+  BookManifest,
   BookMetadataPatch,
+  BookPlanResult,
+  BookSessionSnapshot,
+  BookState,
+  BookSummary,
+  BookUpdatedEvent,
   BuiltinCleanDef,
-  Disposition,
-  ManualSplit,
-  OutlineNode,
+  ChapterEditContent,
+  ChapterWindow,
+  ImportPathsResult,
+  MergeChaptersResult,
   OutputPreviewResult,
-  Range,
-  ReadRangeResult,
-  ReadWindowResult,
-  RecentFile,
-  SessionSnapshot,
-  SessionUpdatedEvent,
+  ReRecognizeImpact,
+  SplitChapterResult,
 } from '@/types/workbench'
 import { deepClone } from '@/utils/clone'
 import { validateRecognitionSpec } from '@/validate/recipe'
 import {
-  createPreviewCleanReport,
-  createPreviewSnapshot,
+  byteLength,
+  countLines,
+  countRunes,
+  createPreviewBookRecord,
+  createSeedPreviewLibrary,
   PREVIEW_BUILTIN_CLEAN_DEFS,
   PREVIEW_SUPPORTED_CHARSETS,
+  recomputeStats,
+  simpleHash,
+  toBookSummary,
+  type PreviewBookRecord,
 } from './fixtures/bookFixture'
 import { parsePreviewBookFilename } from './fixtures/bookMeta'
 import { addPreviewTask } from './tasks'
 import {
-  applyPreviewManualSplits,
-  manualSplitPreviewNodeId,
-  rebuildPreviewPlan,
-  renderPreviewOutput,
-} from './workbenchPlan'
-import { readPreviewRange, readPreviewWindow } from './workbenchRead'
+  editPreviewChapterMeta,
+  readPreviewChapterForEdit,
+  readPreviewChapterWindow,
+  savePreviewChapterContent,
+} from './workbenchChapter'
+import { runPreviewClean } from './workbenchClean'
+import { buildPreviewPlan, renderPreviewOutput } from './workbenchPlan'
 import {
-  clearPreviewRecentFiles,
-  listPreviewRecentFiles,
-  recordPreviewRecent,
-  removePreviewRecentFile,
-  resetPreviewRecentFiles,
-  updatePreviewRecentMetadata,
-  updatePreviewRecentSummary,
-} from './workbenchRecent'
+  attachPreviewChapter,
+  deletePreviewChapters,
+  emptyPreviewTrash,
+  mergePreviewChapters,
+  restorePreviewChapters,
+  splitPreviewChapter,
+} from './workbenchStructure'
 
-interface PreviewSessionEntry {
-  snapshot: SessionSnapshot
-  baseNodes: OutlineNode[]
-  manualSplits: ManualSplit[]
+const libraryBooks = new Map<string, PreviewBookRecord>()
+const bookListeners = new Set<(event: BookUpdatedEvent) => void>()
+
+function seedIfEmpty() {
+  if (libraryBooks.size > 0) return
+  for (const rec of createSeedPreviewLibrary()) libraryBooks.set(rec.book.id, rec)
 }
-
-const sessions = new Map<string, PreviewSessionEntry>()
-const sessionListeners = new Set<(event: SessionUpdatedEvent) => void>()
 
 export function resetPreviewWorkbench() {
-  sessions.clear()
-  resetPreviewRecentFiles()
+  libraryBooks.clear()
+  for (const rec of createSeedPreviewLibrary()) libraryBooks.set(rec.book.id, rec)
 }
 
-export function registerPreviewSession(snapshot: SessionSnapshot) {
-  const cloned = deepClone(snapshot)
-  sessions.set(cloned.id, {
-    snapshot: cloned,
-    baseNodes: deepClone(cloned.outline.nodes),
-    manualSplits: deepClone(cloned.manualSplits ?? []),
-  })
+export function registerPreviewBook(record: PreviewBookRecord): BookState {
+  seedIfEmpty()
+  libraryBooks.set(record.book.id, record)
+  return deepClone({ book: record.book, outline: record.outline })
 }
 
-function requireEntry(sessionId: string): PreviewSessionEntry {
-  const entry = sessions.get(sessionId)
-  if (!entry) throw new Error(JSON.stringify({ code: 'session.not_found' }))
-  return entry
+function requireBook(bookId: string): PreviewBookRecord {
+  seedIfEmpty()
+  const rec = libraryBooks.get(bookId)
+  if (!rec) throw new Error(JSON.stringify({ code: 'not_found' }))
+  return rec
 }
 
-function emitUpdated(session: SessionSnapshot, part: string) {
-  for (const listener of sessionListeners) {
-    listener({ sessionId: session.id, revision: session.revision, part })
+function emitUpdated(rec: PreviewBookRecord, part: string) {
+  for (const listener of bookListeners) {
+    listener({ bookId: rec.book.id, revision: rec.book.revision, part })
   }
 }
 
+function bumpBook(rec: PreviewBookRecord, cleanCount = rec.book.stats.cleanAppliedCount) {
+  const now = new Date().toISOString()
+  rec.book.stats = recomputeStats(rec.outline, cleanCount)
+  rec.book.revision += 1
+  rec.book.updatedAt = now
+  return now
+}
+
 export const workbenchApi: WorkbenchPort = {
-  async open(path: string, encoding = ''): Promise<SessionSnapshot> {
-    const snap = createPreviewSnapshot(path, { encoding: encoding || undefined })
-    registerPreviewSession(snap)
-    recordPreviewRecent(snap)
-    emitUpdated(snap, 'open')
-    return deepClone(snap)
-  },
-
-  async close(sessionId: string): Promise<void> {
-    sessions.delete(sessionId)
-  },
-
-  async setEncoding(
-    sessionId: string,
-    charset: string,
-    _spec: RecognitionSpec,
-  ): Promise<SessionSnapshot> {
-    const entry = requireEntry(sessionId)
-    const s = entry.snapshot
-    if (s.isMerge) {
-      throw new Error(JSON.stringify({ code: 'recipe.invalid' }))
-    }
-    s.source.encoding = { charset, confidence: 1, method: 'manual' }
-    s.revision += 1
-    updatePreviewRecentSummary(s)
-    emitUpdated(s, 'encoding')
-    return deepClone(s)
-  },
-
-  async recognize(sessionId: string, spec: RecognitionSpec): Promise<SessionSnapshot> {
-    if (validateRecognitionSpec(spec)) {
-      throw new Error(JSON.stringify({ code: 'recipe.invalid' }))
-    }
-    const entry = requireEntry(sessionId)
-    const s = entry.snapshot
-    s.outline.nodes = applyPreviewManualSplits(entry.baseNodes, entry.manualSplits)
-    s.manualSplits = deepClone(entry.manualSplits)
-    s.revision += 1
-    updatePreviewRecentSummary(s)
-    emitUpdated(s, 'outline')
-    return deepClone(s)
-  },
-
-  async setDispositions(
-    sessionId: string,
-    updates: Record<string, Disposition>,
-  ): Promise<SessionSnapshot> {
-    const s = requireEntry(sessionId).snapshot
-    for (const [nodeId, disp] of Object.entries(updates)) {
-      s.edits[nodeId] = { ...s.edits[nodeId], disposition: disp }
-      const node = s.outline.nodes.find((n) => n.id === nodeId)
-      if (node) node.disposition = disp
-    }
-    s.revision += 1
-    rebuildPreviewPlan(s)
-    emitUpdated(s, 'edits')
-    return deepClone(s)
-  },
-
-  async editNode(
-    sessionId: string,
-    nodeId: string,
-    title: string | null,
-    level: HeadingLevel | null,
-  ): Promise<SessionSnapshot> {
-    const s = requireEntry(sessionId).snapshot
-    const prev = s.edits[nodeId] ?? {}
-    s.edits[nodeId] = {
-      ...prev,
-      titleOverride: title !== null ? title : prev.titleOverride,
-      levelOverride: level !== null ? level : prev.levelOverride,
-    }
-    const node = s.outline.nodes.find((n) => n.id === nodeId)
-    if (node) {
-      if (title !== null) node.title.display = title
-      if (level !== null) node.level = level
-    }
-    s.revision += 1
-    emitUpdated(s, 'edits')
-    return deepClone(s)
-  },
-
-  async addManualSplit(
-    sessionId: string,
-    line: number,
-    title: string,
-    level: HeadingLevel,
-  ): Promise<SessionSnapshot> {
-    const entry = requireEntry(sessionId)
-    const s = entry.snapshot
-    const host = s.outline.nodes.find((n) => line > n.range.startLine && line <= n.range.endLine)
-    if (!host) {
-      throw new Error(JSON.stringify({ code: 'recipe.invalid' }))
-    }
-    const filtered = entry.manualSplits.filter((sp) => sp.line !== line)
-    filtered.push({ line, title: title.trim() || undefined, level })
-    filtered.sort((a, b) => a.line - b.line)
-    entry.manualSplits = filtered
-    s.outline.nodes = applyPreviewManualSplits(entry.baseNodes, entry.manualSplits)
-    s.manualSplits = deepClone(entry.manualSplits)
-    s.stats.chapters = s.outline.nodes.filter((n) => n.kind !== 'front_matter').length
-    s.revision += 1
-    rebuildPreviewPlan(s)
-    emitUpdated(s, 'outline')
-    return deepClone(s)
-  },
-
-  async removeManualSplit(sessionId: string, line: number): Promise<SessionSnapshot> {
-    const entry = requireEntry(sessionId)
-    const s = entry.snapshot
-    const next = entry.manualSplits.filter((sp) => sp.line !== line)
-    if (next.length === entry.manualSplits.length) {
-      throw new Error(JSON.stringify({ code: 'not_found' }))
-    }
-    entry.manualSplits = next
-    delete s.edits[manualSplitPreviewNodeId(line)]
-    s.outline.nodes = applyPreviewManualSplits(entry.baseNodes, entry.manualSplits)
-    s.manualSplits = deepClone(entry.manualSplits)
-    s.stats.chapters = s.outline.nodes.filter((n) => n.kind !== 'front_matter').length
-    s.revision += 1
-    rebuildPreviewPlan(s)
-    emitUpdated(s, 'outline')
-    return deepClone(s)
-  },
-
-  async previewClean(
-    sessionId: string,
-    spec: CleanSpec,
-    _fullScan: boolean,
-  ): Promise<SessionSnapshot> {
-    const s = requireEntry(sessionId).snapshot
-    const enabledIds = new Set(
-      (spec.rules ?? []).filter((r) => r.enabled).map((r) => r.ref || r.id || ''),
-    )
-    const base = createPreviewCleanReport()
-    s.clean = {
-      ...base,
-      rules: base.rules.filter((r) => enabledIds.size === 0 || enabledIds.has(r.ruleId)),
-      samples: (base.samples ?? []).filter(
-        (item) => enabledIds.size === 0 || enabledIds.has(item.ruleId),
-      ),
-    }
-    s.revision += 1
-    emitUpdated(s, 'clean')
-    return deepClone(s)
-  },
-
-  async previewPlan(sessionId: string, recipe: Recipe): Promise<SessionSnapshot> {
-    const s = requireEntry(sessionId).snapshot
-    s.revision += 1
-    rebuildPreviewPlan(s, recipe)
-    emitUpdated(s, 'plan')
-    return deepClone(s)
-  },
-
-  async previewOutput(
-    sessionId: string,
-    recipe: Recipe,
-    fileIndex: number,
-    isToc: boolean,
-    maxBytes = 128 * 1024,
-  ): Promise<OutputPreviewResult> {
-    const s = requireEntry(sessionId).snapshot
-    return renderPreviewOutput(s, recipe, fileIndex, isToc, maxBytes)
-  },
-
-  async readRange(
-    sessionId: string,
-    range: Range,
-    maxBytes = 256 * 1024,
-  ): Promise<ReadRangeResult> {
-    requireEntry(sessionId)
-    return readPreviewRange(range, maxBytes)
-  },
-
-  async readWindow(
-    sessionId: string,
-    range: Range,
-    fromLine: number,
-    maxLines = 400,
-    maxBytes = 256 * 1024,
-  ): Promise<ReadWindowResult> {
-    requireEntry(sessionId)
-    return readPreviewWindow(range, fromLine, maxLines, maxBytes)
-  },
-
-  async execute(sessionId: string, recipe: Recipe) {
-    const s = requireEntry(sessionId).snapshot
-    rebuildPreviewPlan(s, recipe)
-    const now = new Date().toISOString()
-    const files = (s.plan?.files ?? []).map((f) => ({
-      path: `${s.plan?.outputDir ?? '/Users/demo/Books'}/${f.fileName}`,
-      fileName: f.fileName,
-      size: f.estimatedLen,
-      segmentIndex: f.index,
-    }))
-    return addPreviewTask({
-      id: `task-${Date.now()}`,
-      kind: s.isMerge ? 'merge' : 'single',
-      name: s.source.name,
-      status: 'completed',
-      stage: 'done',
-      progress: 100,
-      revision: 2,
-      attempt: 1,
-      sourcePath: s.source.path,
-      encoding: s.source.encoding.charset,
-      recipe: deepClone(recipe),
-      edits: deepClone(s.edits),
-      manualSplits: deepClone(s.manualSplits ?? []),
-      outputDir: s.plan?.outputDir,
-      files,
-      totalSize: files.reduce((sum, f) => sum + f.size, 0),
-      createdAt: now,
-      updatedAt: now,
-      finishedAt: now,
-    })
-  },
-
-  async listRecent(): Promise<RecentFile[]> {
-    return listPreviewRecentFiles()
+  async listBooks(): Promise<BookSummary[]> {
+    seedIfEmpty()
+    return Array.from(libraryBooks.values())
+      .map((rec) => toBookSummary(rec.book))
+      .sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt))
   },
 
   async parseBookFilename(path: string): Promise<BookMetadataPatch> {
     return parsePreviewBookFilename(path)
   },
 
-  async addRecentBook(path: string, meta: BookMetadataPatch): Promise<RecentFile[]> {
-    const snap = createPreviewSnapshot(path)
-    recordPreviewRecent(snap, meta)
-    return listPreviewRecentFiles()
+  async importBook(path: string, meta: BookMetadataPatch, encoding = ''): Promise<BookState> {
+    seedIfEmpty()
+    const rec = createPreviewBookRecord({
+      originPath: path,
+      name: meta.name,
+      author: meta.author,
+      genre: meta.genre,
+      encoding: encoding || undefined,
+    })
+    libraryBooks.set(rec.book.id, rec)
+    return deepClone({ book: rec.book, outline: rec.outline })
   },
 
-  async updateRecentMetadata(path: string, patch: BookMetadataPatch): Promise<RecentFile[]> {
-    return updatePreviewRecentMetadata(path, patch)
+  async importBookPaths(paths: string[]): Promise<ImportPathsResult> {
+    seedIfEmpty()
+    const imported: BookSummary[] = []
+    for (const p of paths) {
+      const trimmed = p.trim()
+      if (!trimmed) continue
+      const rec = createPreviewBookRecord({ originPath: trimmed })
+      libraryBooks.set(rec.book.id, rec)
+      imported.push(toBookSummary(rec.book))
+    }
+    return { imported, failed: [] }
   },
 
-  async removeRecent(path: string): Promise<RecentFile[]> {
-    return removePreviewRecentFile(path)
+  async updateBookMeta(bookId: string, patch: BookMetadataPatch): Promise<BookManifest> {
+    const rec = requireBook(bookId)
+    const name = patch.name.trim()
+    if (!name) throw new Error(JSON.stringify({ code: 'invalid_config' }))
+    rec.book.name = name
+    rec.book.author = patch.author.trim() || undefined
+    rec.book.genre = patch.genre.trim() || undefined
+    bumpBook(rec)
+    emitUpdated(rec, 'meta')
+    return deepClone(rec.book)
   },
 
-  async clearRecent(): Promise<void> {
-    clearPreviewRecentFiles()
+  async deleteBook(bookId: string): Promise<void> {
+    requireBook(bookId)
+    libraryBooks.delete(bookId)
+  },
+
+  async openBook(bookId: string): Promise<BookSessionSnapshot> {
+    const rec = requireBook(bookId)
+    rec.book.lastOpenedAt = new Date().toISOString()
+    return deepClone({ book: rec.book, outline: rec.outline, recipe: rec.recipe })
+  },
+
+  async closeBook(_bookId: string): Promise<void> {},
+
+  async readChapterWindow(
+    bookId: string,
+    chapterId: string,
+    fromLine: number,
+    maxLines = 400,
+    maxBytes = 256 * 1024,
+  ): Promise<ChapterWindow> {
+    return readPreviewChapterWindow(requireBook(bookId), chapterId, fromLine, maxLines, maxBytes)
+  },
+
+  async readChapterForEdit(bookId: string, chapterId: string): Promise<ChapterEditContent> {
+    return readPreviewChapterForEdit(requireBook(bookId), chapterId)
+  },
+
+  async saveChapterContent(
+    bookId: string,
+    chapterId: string,
+    title: string | null,
+    body: string,
+  ): Promise<BookState> {
+    const rec = requireBook(bookId)
+    const res = savePreviewChapterContent(rec, chapterId, title, body)
+    if (res.changed) emitUpdated(rec, 'chapter')
+    return res.state
+  },
+
+  async editChapterMeta(
+    bookId: string,
+    chapterId: string,
+    title: string | null,
+    level: HeadingLevel | null,
+  ): Promise<BookState> {
+    const rec = requireBook(bookId)
+    const state = editPreviewChapterMeta(rec, chapterId, title, level)
+    emitUpdated(rec, 'outline')
+    return state
+  },
+
+  async splitChapter(
+    bookId: string,
+    chapterId: string,
+    splitLine: number,
+    newTitle: string,
+    level: HeadingLevel,
+  ): Promise<SplitChapterResult> {
+    const rec = requireBook(bookId)
+    const res = splitPreviewChapter(rec, chapterId, splitLine, newTitle, level)
+    emitUpdated(rec, 'outline')
+    return res
+  },
+
+  async mergeChapters(
+    bookId: string,
+    chapterIds: string[],
+    title = '',
+  ): Promise<MergeChaptersResult> {
+    const rec = requireBook(bookId)
+    const res = mergePreviewChapters(rec, chapterIds, title, 0)
+    emitUpdated(rec, 'outline')
+    return res
+  },
+
+  async attachChapter(
+    bookId: string,
+    chapterId: string,
+    direction: AttachDirection,
+  ): Promise<MergeChaptersResult> {
+    const rec = requireBook(bookId)
+    const res = attachPreviewChapter(rec, chapterId, direction)
+    emitUpdated(rec, 'outline')
+    return res
+  },
+
+  async deleteChapters(bookId: string, chapterIds: string[]): Promise<BookState> {
+    const rec = requireBook(bookId)
+    const state = deletePreviewChapters(rec, chapterIds)
+    emitUpdated(rec, 'outline')
+    return state
+  },
+
+  async restoreChapters(bookId: string, chapterIds: string[]): Promise<BookState> {
+    const rec = requireBook(bookId)
+    const state = restorePreviewChapters(rec, chapterIds)
+    emitUpdated(rec, 'outline')
+    return state
+  },
+
+  async emptyTrash(bookId: string): Promise<BookState> {
+    const rec = requireBook(bookId)
+    const state = emptyPreviewTrash(rec)
+    emitUpdated(rec, 'trash')
+    return state
+  },
+
+  async inspectReRecognizeImpact(bookId: string): Promise<ReRecognizeImpact> {
+    const rec = requireBook(bookId)
+    return {
+      editedChapters: rec.book.stats.editedChapters,
+      trashedChapters: rec.book.stats.trashedChapters,
+      cleanAppliedCount: rec.book.stats.cleanAppliedCount,
+      runningTasks: 0,
+    }
+  },
+
+  async reRecognize(
+    bookId: string,
+    encoding: string,
+    spec: RecognitionSpec,
+    acknowledgeReset: boolean,
+  ): Promise<BookState> {
+    if (validateRecognitionSpec(spec)) {
+      throw new Error(JSON.stringify({ code: 'recipe.invalid' }))
+    }
+    const rec = requireBook(bookId)
+    const hasImpact =
+      rec.book.stats.editedChapters > 0 ||
+      rec.book.stats.trashedChapters > 0 ||
+      rec.book.stats.cleanAppliedCount > 0
+    if (hasImpact && !acknowledgeReset) {
+      throw new Error(JSON.stringify({ code: 'book.reset_confirmation_required' }))
+    }
+    if (encoding.trim() && !rec.book.source.isMerged) {
+      rec.book.source.encoding = { charset: encoding.trim(), confidence: 1, method: 'manual' }
+    }
+    rec.book.recognition = deepClone(spec)
+    rec.outline.chapters = deepClone(rec.originalChapters)
+    rec.outline.trash = []
+    rec.bodies = new Map(rec.originalBodies)
+    rec.book.sourceRevision += 1
+    bumpBook(rec, 0)
+    emitUpdated(rec, 'recognize')
+    return deepClone({ book: rec.book, outline: rec.outline })
+  },
+
+  async previewClean(bookId: string, spec: CleanSpec): Promise<BookCleanReport> {
+    return runPreviewClean(requireBook(bookId), spec).report
+  },
+
+  async applyClean(bookId: string, spec: CleanSpec): Promise<ApplyCleanResult> {
+    const rec = requireBook(bookId)
+    const { report, cleanedBodies } = runPreviewClean(rec, spec)
+    if (report.changed) {
+      const now = new Date().toISOString()
+      for (const ch of rec.outline.chapters) {
+        const nextBody = cleanedBodies.get(ch.id)
+        if (nextBody === undefined) continue
+        rec.bodies.set(ch.id, nextBody)
+        ch.lines = countLines(nextBody)
+        ch.bytes = byteLength(nextBody)
+        ch.runes = countRunes(nextBody) + (ch.hasTitleLine ? countRunes(ch.title) : 0)
+        ch.contentSha256 = simpleHash(nextBody)
+        ch.cleaned = true
+        ch.updatedAt = now
+      }
+      bumpBook(rec, rec.book.stats.cleanAppliedCount + 1)
+      emitUpdated(rec, 'clean')
+    }
+    return { state: deepClone({ book: rec.book, outline: rec.outline }), report }
+  },
+
+  async saveRecipe(bookId: string, recipe: Recipe): Promise<void> {
+    requireBook(bookId).recipe = deepClone(recipe)
+  },
+
+  async previewPlan(bookId: string, recipe: Recipe): Promise<BookPlanResult> {
+    return buildPreviewPlan(requireBook(bookId), recipe)
+  },
+
+  async previewOutput(
+    bookId: string,
+    recipe: Recipe,
+    fileIndex: number,
+    isToc: boolean,
+    maxBytes = 128 * 1024,
+  ): Promise<OutputPreviewResult> {
+    return renderPreviewOutput(requireBook(bookId), recipe, fileIndex, isToc, maxBytes)
+  },
+
+  async executeExport(bookId: string, recipe: Recipe) {
+    const rec = requireBook(bookId)
+    const planRes = buildPreviewPlan(rec, recipe)
+    if (!planRes.plan || planRes.planError) {
+      throw new Error(JSON.stringify({ code: planRes.planError || 'recipe.invalid' }))
+    }
+    const now = new Date().toISOString()
+    const files = planRes.plan.files.map((f) => ({
+      path: `${planRes.plan!.outputDir}/${f.fileName}`,
+      fileName: f.fileName,
+      size: f.estimatedLen,
+      segmentIndex: f.index,
+    }))
+    return addPreviewTask({
+      id: `task-${Date.now()}`,
+      bookId: rec.book.id,
+      kind: 'single',
+      name: rec.book.name,
+      status: 'completed',
+      stage: 'write',
+      progress: 100,
+      revision: 2,
+      attempt: 1,
+      sourcePath: rec.book.source.originPath,
+      encoding: rec.book.source.encoding.charset,
+      recipe: deepClone(recipe),
+      outputDir: planRes.plan.outputDir,
+      files,
+      totalSize: files.reduce((sum, f) => sum + f.size, 0),
+      createdAt: now,
+      updatedAt: now,
+      finishedAt: now,
+    })
   },
 
   async supportedCharsets(): Promise<string[]> {
@@ -330,10 +378,10 @@ export const workbenchApi: WorkbenchPort = {
     return PREVIEW_BUILTIN_CLEAN_DEFS.map((d) => deepClone(d))
   },
 
-  subscribeSessionUpdated(listener: (event: SessionUpdatedEvent) => void): () => void {
-    sessionListeners.add(listener)
+  subscribeBookUpdated(listener: (event: BookUpdatedEvent) => void): () => void {
+    bookListeners.add(listener)
     return () => {
-      sessionListeners.delete(listener)
+      bookListeners.delete(listener)
     }
   },
 }

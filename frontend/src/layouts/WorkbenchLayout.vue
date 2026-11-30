@@ -32,16 +32,26 @@ const hasMacosInset = computed(() => desktopWin.platform === 'macos' && !desktop
 const title = computed(() => (route.meta.titleKey ? t(route.meta.titleKey) : 'LibriKit'))
 const parentTitle = computed(() => (isSettings.value ? t('nav.settings') : undefined))
 
-const handleCloseWorkbenchSession = async () => {
-  await workbenchStore.closeSession()
-  if (route.name === 'workbench-session') {
+const handleCloseWorkbenchBook = async () => {
+  await workbenchStore.closeBook()
+  if (route.name === 'workbench-book') {
     await router.push({ name: 'workbench' })
   }
+}
+
+const handleSelectActiveBook = () => {
+  const bookId = workbenchStore.activeBookId
+  if (!bookId) return
+  void router.push({ name: 'workbench-book', params: { bookId } })
 }
 </script>
 
 <template>
-  <div class="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
+  <div
+    :data-file-drop-target="isWorkbench ? '' : undefined"
+    :data-librikit-drop-target="isWorkbench ? 'workbench' : undefined"
+    class="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground"
+  >
     <DesktopChrome
       :platform="desktopWin.platform"
       :title="title"
@@ -58,12 +68,12 @@ const handleCloseWorkbenchSession = async () => {
       @toggle-sidebar="desktopWin.toggleSidebar()"
     >
       <WorkbenchChromeTabs
-        v-if="isWorkbench && workbenchStore.snapshot"
+        v-if="isWorkbench && workbenchStore.activeBook"
         :book-name="workbenchStore.activeBookName"
         :active-view="isWorkbenchHub ? 'hub' : 'session'"
         @select-hub="void router.push({ name: 'workbench' })"
-        @select-session="void router.push({ name: 'workbench-session' })"
-        @close-session="void handleCloseWorkbenchSession()"
+        @select-session="handleSelectActiveBook()"
+        @close-session="void handleCloseWorkbenchBook()"
       />
       <PageTitle v-else :title="title" :parent="parentTitle" />
     </DesktopChrome>
@@ -75,7 +85,7 @@ const handleCloseWorkbenchSession = async () => {
         :hide-brand="!hasMacosInset && !desktopWin.sidebarCollapsed"
         :platform="desktopWin.platform"
         :running-task-count="systemStore.runningTaskCount"
-        :has-active-workbench="Boolean(workbenchStore.snapshot)"
+        :active-book-id="workbenchStore.activeBookId"
         :has-update="updateStore.hasUpdateBadge"
       />
       <main class="min-w-0 flex-1 overflow-hidden bg-background">

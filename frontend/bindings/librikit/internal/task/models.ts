@@ -42,6 +42,7 @@ export interface ProgressEvent {
 export interface Record {
     "id": string;
     "batchId"?: string;
+    "bookId"?: string;
     "kind": Kind;
     "name": string;
     "status": Status;

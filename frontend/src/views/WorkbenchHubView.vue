@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookPlus, Search, Trash2 } from '@lucide/vue'
+import { BookPlus, Search } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import SearchField from '@/components/common/SearchField.vue'
 import TopBarActions from '@/components/common/TopBarActions.vue'
 import AddBookDialog from '@/components/workbench/AddBookDialog.vue'
+import BookCard from '@/components/workbench/BookCard.vue'
 import BookEditDialog from '@/components/workbench/BookEditDialog.vue'
-import RecentBookCard from '@/components/workbench/RecentBookCard.vue'
 import WorkbenchHubEmpty from '@/components/workbench/WorkbenchHubEmpty.vue'
 import { useFileDropTarget } from '@/composables/useFileDropTarget'
 import { t } from '@/lib/i18n'
@@ -15,7 +16,7 @@ import { formatBookGenre } from '@/presentation/format'
 import { usePresetsStore } from '@/stores/usePresetsStore'
 import { useSystemStore } from '@/stores/useSystemStore'
 import { useWorkbenchStore } from '@/stores/useWorkbenchStore'
-import type { BookMetadataPatch, RecentFile } from '@/types/workbench'
+import type { BookMetadataPatch, BookSummary } from '@/types/workbench'
 
 const router = useRouter()
 const systemStore = useSystemStore()
@@ -25,8 +26,10 @@ const workbenchStore = useWorkbenchStore()
 const searchQuery = ref('')
 const addBookDialogOpen = ref(false)
 const editDialogOpen = ref(false)
-const editingBook = ref<RecentFile | null>(null)
+const editingBook = ref<BookSummary | null>(null)
 const savingEdit = ref(false)
+const deleteDialogOpen = ref(false)
+const deletingBook = ref<BookSummary | null>(null)
 
 onMounted(async () => {
   if (!workbenchStore.metadataLoaded) {
@@ -38,46 +41,39 @@ onMounted(async () => {
 })
 
 watch(
-  () => workbenchStore.recentFiles.length,
+  () => workbenchStore.books.length,
   (len) => {
     if (len === 0) searchQuery.value = ''
   },
 )
 
-const filteredFiles = computed(() => {
+const filteredBooks = computed(() => {
   const kw = searchQuery.value.trim().toLowerCase()
-  if (!kw) return workbenchStore.recentFiles
-  return workbenchStore.recentFiles.filter((item) => {
+  if (!kw) return workbenchStore.books
+  return workbenchStore.books.filter((item) => {
     const genreLabel = formatBookGenre(item.genre).toLowerCase()
     return (
       item.name.toLowerCase().includes(kw) ||
       (item.author ?? '').toLowerCase().includes(kw) ||
       genreLabel.includes(kw) ||
-      item.path.toLowerCase().includes(kw)
+      (item.originPath ?? '').toLowerCase().includes(kw)
     )
   })
 })
 
-const activeSessionPath = computed(() =>
-  workbenchStore.snapshot && !workbenchStore.snapshot.isMerge
-    ? (workbenchStore.snapshot.source.path ?? '')
-    : '',
-)
-
-const openAndEnterSession = async (path: string) => {
-  if (activeSessionPath.value && activeSessionPath.value === path) {
-    await router.push({ name: 'workbench-session' })
+const openAndEnterBook = async (bookId: string) => {
+  if (workbenchStore.activeBookId === bookId) {
+    await router.push({ name: 'workbench-book', params: { bookId } })
     return
   }
-  if (await workbenchStore.openFile(path)) {
-    await router.push({ name: 'workbench-session' })
+  if (await workbenchStore.openBook(bookId)) {
+    await router.push({ name: 'workbench-book', params: { bookId } })
   }
 }
 
-const handleOpenPaths = async (paths: string[]) => {
-  const first = paths[0]
-  if (!first || workbenchStore.isOpening) return
-  await openAndEnterSession(first)
+const handleDropPaths = async (paths: string[]) => {
+  if (paths.length === 0 || workbenchStore.isImporting) return
+  await workbenchStore.importBookPaths(paths)
 }
 
 const handlePickSingleFile = async (): Promise<string | null> => {
@@ -86,23 +82,23 @@ const handlePickSingleFile = async (): Promise<string | null> => {
 }
 
 const findExistingBook = (path: string) =>
-  workbenchStore.recentFiles.find((item) => item.path === path)
+  workbenchStore.books.find((item) => item.originPath === path)
 
 const handleConfirmAddBook = async (payload: { path: string; meta: BookMetadataPatch }) => {
-  if (await workbenchStore.addRecentBook(payload.path, payload.meta)) {
+  if (await workbenchStore.importBook(payload.path, payload.meta)) {
     addBookDialogOpen.value = false
   }
 }
 
-const handleOpenEditBook = (file: RecentFile) => {
-  editingBook.value = file
+const handleOpenEditBook = (book: BookSummary) => {
+  editingBook.value = book
   editDialogOpen.value = true
 }
 
-const handleSaveEditBook = async (payload: { path: string; meta: BookMetadataPatch }) => {
+const handleSaveEditBook = async (payload: { bookId: string; meta: BookMetadataPatch }) => {
   savingEdit.value = true
   try {
-    if (await workbenchStore.updateRecentMetadata(payload.path, payload.meta)) {
+    if (await workbenchStore.updateBookMeta(payload.bookId, payload.meta)) {
       editDialogOpen.value = false
     }
   } finally {
@@ -110,10 +106,25 @@ const handleSaveEditBook = async (payload: { path: string; meta: BookMetadataPat
   }
 }
 
+const handleRequestDeleteBook = (book: BookSummary) => {
+  deletingBook.value = book
+  deleteDialogOpen.value = true
+}
+
+const handleConfirmDeleteBook = async () => {
+  const target = deletingBook.value
+  if (!target) return
+  const ok = await workbenchStore.deleteBook(target.id)
+  if (ok) {
+    deleteDialogOpen.value = false
+    deletingBook.value = null
+  }
+}
+
 const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
   targetName: 'workbench',
-  multiple: false,
-  onDropPaths: handleOpenPaths,
+  multiple: true,
+  onDropPaths: handleDropPaths,
 })
 </script>
 
@@ -126,17 +137,17 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
       dropTargetClass,
     ]"
   >
-    <TopBarActions v-if="workbenchStore.recentFiles.length > 0">
+    <TopBarActions v-if="workbenchStore.books.length > 0">
       <SearchField
         v-model="searchQuery"
         class="w-36 sm:w-44 lg:w-52"
         :placeholder="t('workbench.hub.searchPlaceholder')"
-        test-id="workbench-recent-search"
+        test-id="workbench-book-search"
       />
       <AppButton
         size="sm"
         data-testid="workbench-add-book-btn"
-        :disabled="workbenchStore.isOpening || workbenchStore.isAddingBook"
+        :disabled="workbenchStore.isOpening || workbenchStore.isImporting"
         @click="addBookDialogOpen = true"
       >
         <BookPlus class="size-3.5" aria-hidden="true" />
@@ -145,27 +156,14 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
     </TopBarActions>
 
     <div class="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4">
-      <template v-if="workbenchStore.recentFiles.length > 0">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <p class="min-w-0 text-caption text-muted-foreground">
-            {{ t('workbench.hub.subtitle') }}
-          </p>
-          <AppButton
-            type="button"
-            variant="ghost"
-            size="xs"
-            data-testid="recent-clear-btn"
-            :disabled="workbenchStore.isOpening"
-            @click="workbenchStore.clearRecentFiles()"
-          >
-            <Trash2 class="size-3.5" aria-hidden="true" />
-            <span>{{ t('workbench.hub.clearRecentBtn') }}</span>
-          </AppButton>
-        </div>
+      <template v-if="workbenchStore.books.length > 0">
+        <p class="min-w-0 text-caption text-muted-foreground">
+          {{ t('workbench.hub.subtitle') }}
+        </p>
 
         <div
-          v-if="filteredFiles.length === 0"
-          data-testid="workbench-recent-empty-filter"
+          v-if="filteredBooks.length === 0"
+          data-testid="workbench-books-empty-filter"
           class="flex flex-col items-center justify-center rounded-xl border border-border-subtle bg-card/70 px-6 py-14 text-center"
         >
           <Search class="mb-2.5 size-7 text-muted-foreground/45" aria-hidden="true" />
@@ -185,32 +183,32 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
 
         <div
           v-else
-          data-testid="workbench-recent-grid"
+          data-testid="workbench-books-grid"
           class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,var(--layout-card-min-width)),1fr))] gap-4"
         >
-          <RecentBookCard
-            v-for="file in filteredFiles"
-            :key="file.path"
-            :file="file"
-            :active="Boolean(activeSessionPath && activeSessionPath === file.path)"
-            :disabled="workbenchStore.isOpening"
-            @open="openAndEnterSession($event)"
+          <BookCard
+            v-for="book in filteredBooks"
+            :key="book.id"
+            :book="book"
+            :active="workbenchStore.activeBookId === book.id"
+            :disabled="workbenchStore.isOpening || workbenchStore.isDeletingBook"
+            @open="openAndEnterBook($event)"
             @edit="handleOpenEditBook($event)"
-            @remove="workbenchStore.removeRecentFile($event)"
+            @delete="handleRequestDeleteBook($event)"
           />
         </div>
       </template>
 
       <WorkbenchHubEmpty
         v-else
-        :busy="workbenchStore.isOpening || workbenchStore.isAddingBook"
+        :busy="workbenchStore.isOpening || workbenchStore.isImporting"
         @add-book="addBookDialogOpen = true"
       />
     </div>
 
     <AddBookDialog
       v-model:open="addBookDialogOpen"
-      :busy="workbenchStore.isAddingBook"
+      :busy="workbenchStore.isImporting"
       :pick-file="handlePickSingleFile"
       :parse-filename="workbenchStore.parseBookFilename"
       :find-existing="findExistingBook"
@@ -219,9 +217,23 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
 
     <BookEditDialog
       v-model:open="editDialogOpen"
-      :file="editingBook"
+      :book="editingBook"
       :busy="savingEdit"
       @save="handleSaveEditBook"
+    />
+
+    <ConfirmDialog
+      v-model:open="deleteDialogOpen"
+      :title="
+        deletingBook ? t('workbench.hub.deleteConfirmTitle', { name: deletingBook.name }) : ''
+      "
+      :description="t('workbench.hub.deleteConfirmDesc')"
+      :confirm-text="t('workbench.hub.deleteConfirmBtn')"
+      variant="destructive"
+      :busy="workbenchStore.isDeletingBook"
+      :close-on-confirm="false"
+      confirm-test-id="book-delete-confirm-btn"
+      @confirm="handleConfirmDeleteBook"
     />
   </div>
 </template>

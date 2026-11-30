@@ -23,7 +23,6 @@ import {
   toNativeRecognitionSpec,
   toNativeSplitSpec,
 } from './recipeMapper'
-import { normalizeDispositions, normalizeManualSplits } from './workbenchMapper'
 
 const TASK_KINDS: readonly TaskKind[] = ['single', 'merge', 'batch']
 const TASK_STATUSES: readonly TaskStatus[] = [
@@ -50,6 +49,7 @@ export function normalizeTaskRecord(src: taskModels.Record): TaskRecord {
   return {
     id: src.id,
     batchId: src.batchId || undefined,
+    bookId: src.bookId || undefined,
     kind: responseValue(TASK_KINDS, src.kind, 'single'),
     name: src.name,
     status: responseValue(TASK_STATUSES, src.status, 'queued'),
@@ -76,8 +76,6 @@ export function normalizeTaskRecord(src: taskModels.Record): TaskRecord {
         }
       : undefined,
     recipe: normalizeRecipe(src.recipe),
-    edits: src.edits ? normalizeDispositions(src.edits) : undefined,
-    manualSplits: src.manualSplits ? normalizeManualSplits(src.manualSplits) : undefined,
     outputDir: src.outputDir || undefined,
     files: Array.isArray(src.files)
       ? src.files.map((f) => ({

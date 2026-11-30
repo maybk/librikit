@@ -119,6 +119,8 @@ func (s *Session) prepareExecution(
 	manualSplits := slices.Clone(s.manualSplits)
 	inputPaths := slices.Clone(s.inputPaths)
 	inputVersions := slices.Clone(s.inputVersions)
+	outputBaseDir := s.outputBaseDir
+	predefinedOutline := s.predefinedOutline
 	hints := s.hints
 	s.mu.Unlock()
 
@@ -135,20 +137,27 @@ func (s *Session) prepareExecution(
 		emit(StageClean, 20)
 	}
 
-	// 预览与后台执行均使用配方请求的识别规则。缓存的目录只在规则未变时可用。
-	if !recognition.matches(recipe.Recognition, extraRules) || len(curOutline.Nodes) == 0 {
-		recognized, err := recognizePlanOutline(ctx, rawDoc, recipe.Recognition, extraRules, hints, manualSplits)
+	var (
+		workDoc     = rawDoc
+		workOutline = curOutline
+		err         error
+	)
+	if !predefinedOutline {
+		// 预览与后台执行均使用配方请求的识别规则。缓存的目录只在规则未变时可用。
+		if !recognition.matches(recipe.Recognition, extraRules) || len(curOutline.Nodes) == 0 {
+			recognized, recErr := recognizePlanOutline(ctx, rawDoc, recipe.Recognition, extraRules, hints, manualSplits)
+			if recErr != nil {
+				return fail(recErr)
+			}
+			if len(edits) > 0 && EditedOutlineKey(curOutline, edits) != EditedOutlineKey(recognized, edits) {
+				return fail(libricore.NewError(libricore.CodePlanEditsUnmapped, "updated recognition rules changed reviewed chapter anchors"))
+			}
+			curOutline = recognized
+		}
+		workDoc, workOutline, err = s.planSource(ctx, rawDoc, curOutline, manualSplits, recipe, edits, extraRules, emit)
 		if err != nil {
 			return fail(err)
 		}
-		if len(edits) > 0 && EditedOutlineKey(curOutline, edits) != EditedOutlineKey(recognized, edits) {
-			return fail(libricore.NewError(libricore.CodePlanEditsUnmapped, "updated recognition rules changed reviewed chapter anchors"))
-		}
-		curOutline = recognized
-	}
-	workDoc, workOutline, err := s.planSource(ctx, rawDoc, curOutline, manualSplits, recipe, edits, extraRules, emit)
-	if err != nil {
-		return fail(err)
 	}
 
 	if emit != nil {
@@ -193,7 +202,7 @@ func (s *Session) prepareExecution(
 		relPaths[i] = rp.RelPath
 	}
 
-	outputRoot, subdir, err := resolveOutputLocation(recipe, bookName, inputPaths, len(sp.Segments), usesVolumeSubdirs)
+	outputRoot, subdir, err := resolveOutputLocation(recipe, bookName, inputPaths, outputBaseDir, len(sp.Segments), usesVolumeSubdirs)
 	if err != nil {
 		return fail(err)
 	}

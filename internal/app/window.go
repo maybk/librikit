@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log/slog"
 	"runtime"
 	"sync/atomic"
 	"unsafe"
@@ -144,6 +145,7 @@ func createMainWindow(
 			target = details.Attributes[dropTargetAttrName]
 		}
 		paths := ctx.DroppedFiles()
+		slog.Debug("window files dropped", "component", "window", "target", target, "count", len(paths))
 		if len(paths) > 0 {
 			window.EmitEvent(EventWindowFilesDrop, DroppedFilesPayload{
 				Target: target,

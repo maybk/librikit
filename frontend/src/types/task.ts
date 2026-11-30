@@ -1,7 +1,6 @@
 import type { MergeInputFile, MergeOptions } from './merge'
 import type { OutputLocation, Recipe } from './recipe'
 import type { ConflictPolicy } from './settings'
-import type { Dispositions, ManualSplit } from './workbench'
 
 export type TaskKind = 'single' | 'merge' | 'batch'
 export type TaskStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
@@ -16,6 +15,7 @@ export interface PublishedFile {
 export interface TaskRecord {
   id: string
   batchId?: string
+  bookId?: string
   kind: TaskKind
   name: string
   status: TaskStatus
@@ -30,8 +30,6 @@ export interface TaskRecord {
   mergeInputs?: MergeInputFile[]
   mergeOpts?: MergeOptions
   recipe: Recipe
-  edits?: Dispositions
-  manualSplits?: ManualSplit[]
   outputDir?: string
   files?: PublishedFile[]
   totalSize?: number

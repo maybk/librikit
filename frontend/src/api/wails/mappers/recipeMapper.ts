@@ -21,7 +21,6 @@ import type {
   TxtHeadingStyle,
 } from '@/types/recipe'
 import type { ConflictPolicy, DefaultOutputMode } from '@/types/settings'
-import type { Disposition, Range } from '@/types/workbench'
 import { responseValue } from './response'
 
 const FORMATS: readonly DocumentFormat[] = ['txt', 'md']
@@ -223,32 +222,6 @@ export function toNativeRecipe(recipe: Recipe): libricoreModels.Recipe {
     split: toNativeSplitSpec(recipe.split),
     output: toNativeOutputSpec(recipe.output),
   }
-}
-
-export function toNativeRange(range: Range): libricoreModels.Range {
-  return {
-    startLine: range.startLine,
-    endLine: range.endLine,
-    start: range.start,
-    end: range.end,
-  }
-}
-
-const NATIVE_DISPOSITION: Record<Disposition, libricoreModels.Disposition> = {
-  include: libricoreModels.Disposition.DispositionInclude,
-  exclude: libricoreModels.Disposition.DispositionExclude,
-  attach_previous: libricoreModels.Disposition.DispositionAttachPrevious,
-  attach_next: libricoreModels.Disposition.DispositionAttachNext,
-}
-
-export function toNativeDispositions(
-  updates: Record<string, Disposition>,
-): Record<string, libricoreModels.Disposition> {
-  const out: Record<string, libricoreModels.Disposition> = {}
-  for (const [id, disp] of Object.entries(updates)) {
-    out[id] = NATIVE_DISPOSITION[disp]
-  }
-  return out
 }
 
 const NATIVE_LEVEL: Record<HeadingLevel, libricoreModels.Level> = {

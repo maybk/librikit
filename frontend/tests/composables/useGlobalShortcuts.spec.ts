@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
+import { resetPreviewWorkbench } from '@/api/preview/workbench'
 import { useGlobalShortcuts } from '@/composables/useGlobalShortcuts'
 import { router, settingsRouteName } from '@/router'
 import { useWorkbenchStore } from '@/stores/useWorkbenchStore'
+
+const SEED_BOOK_ID = '01944000-0000-7000-8000-000000000001'
 
 const ShortcutHost = defineComponent({
   setup() {
@@ -57,13 +60,14 @@ describe('useGlobalShortcuts', () => {
     wrapper.unmount()
   })
 
-  it('toggles the workbench step panel on Mod+\\ only on workbench-session and keeps Mod+1 session resume consistent', async () => {
+  it('toggles the workbench step panel on Mod+\\ only on workbench-book and keeps Mod+1 resume consistent', async () => {
+    resetPreviewWorkbench()
     await router.push({ name: 'workbench' })
     const workbenchStore = useWorkbenchStore()
-    await workbenchStore.openFile('/books/sample.txt')
+    await workbenchStore.openBook(SEED_BOOK_ID)
     const wrapper = mount(ShortcutHost)
 
-    // On the Hub route, Mod+\ must be a no-op even when a background session exists.
+    // On the Hub route, Mod+\ must be a no-op even when a background book is active.
     expect(workbenchStore.stepPanelCollapsed).toBe(false)
     window.dispatchEvent(
       new KeyboardEvent('keydown', {
@@ -75,7 +79,7 @@ describe('useGlobalShortcuts', () => {
     )
     expect(workbenchStore.stepPanelCollapsed).toBe(false)
 
-    await router.push({ name: 'workbench-session' })
+    await router.push({ name: 'workbench-book', params: { bookId: SEED_BOOK_ID } })
     window.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: '\\',
@@ -97,21 +101,21 @@ describe('useGlobalShortcuts', () => {
     )
     expect(workbenchStore.stepPanelCollapsed).toBe(false)
 
-    // Pressing Mod+1 while already on workbench-session stays on workbench-session.
+    // Pressing Mod+1 while already on workbench-book stays on workbench-book.
     window.dispatchEvent(
       new KeyboardEvent('keydown', { key: '1', ctrlKey: true, cancelable: true }),
     )
     await flushPromises()
-    expect(router.currentRoute.value.name).toBe('workbench-session')
+    expect(router.currentRoute.value.name).toBe('workbench-book')
 
-    // Navigating away and pressing Mod+1 resumes workbench-session.
+    // Navigating away and pressing Mod+1 resumes workbench-book.
     await router.push({ name: 'merge' })
     window.dispatchEvent(
       new KeyboardEvent('keydown', { key: '1', ctrlKey: true, cancelable: true }),
     )
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('workbench-session'))
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('workbench-book'))
 
-    await workbenchStore.closeSession()
+    await workbenchStore.closeBook()
     wrapper.unmount()
   })
 })

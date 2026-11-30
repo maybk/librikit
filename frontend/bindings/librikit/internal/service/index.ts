@@ -3,10 +3,12 @@
 
 export type {
     AppInfo,
+    ApplyCleanResult,
     BatchSubmitRequest,
+    BookSessionSnapshot,
     FilePreviewResult,
+    MergeChaptersResult,
     MergeOpenRequest,
     OutputPreviewResult,
-    ReadRangeResult,
-    ReadWindowResult
+    SplitChapterResult
 } from "./models.js";

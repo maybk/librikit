@@ -12,6 +12,13 @@ const (
 	maxBookGenreRunes  = 64
 )
 
+// BookMetadataPatch 描述书籍基础元数据（书名、作者、题材分类）的更新载荷。
+type BookMetadataPatch struct {
+	Name   string `json:"name"`
+	Author string `json:"author"`
+	Genre  string `json:"genre"`
+}
+
 const noiseWordPattern = `精校全本|精校版|精校|校对版|校对|全本|完结版|完结|全集|未删节|无删减|完整版|修订版|珍藏版|典藏版|出版版|带番外|含番外|番外全|txt下载|TXT下载|TXT|txt`
 
 var (

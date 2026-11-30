@@ -13,9 +13,10 @@ Vue 前端 -> Wails bindings -> internal/api -> internal/service -> libricore
 | [`frontend/src`](../../frontend/src/README.md) | 桌面工作台界面、Pinia 状态管理、Vue Router 路由、双语词典与设置页面 | 不直接读写本地文件，不直接调用 Wails 绑定 |
 | [`internal/app`](../../internal/app/README.md) | 应用启动装配、静态资源 CSP 响应头中间件、主窗口与独立更新窗口、系统菜单栏、系统托盘、文件拖放与事件桥接 | 不承载文本处理或配置校验逻辑 |
 | [`internal/api`](../../internal/api/README.md) | 暴露给前端的 Wails 服务薄适配层 | 负责参数转发、系统对话框调起与外部链接白名单校验 |
-| [`internal/service`](../../internal/service/README.md) | 桌面应用状态编排、启动初始化、缓存清理、设置、会话、任务与预设协同 | 不导入 Wails |
-| [`internal/session`](../../internal/session/README.md) | 工作台与合并预览会话生命周期管理、LRU 淘汰与行锚点校对保留 | 不导入 Wails |
-| [`internal/task`](../../internal/task/README.md) | 1..4 并发任务队列、五态状态机、持久化历史与节流进度推送 | 不导入 Wails |
+| [`internal/service`](../../internal/service/README.md) | 桌面应用状态编排、启动初始化、缓存清理、受管书库、设置、会话、任务与预设协同 | 不导入 Wails |
+| [`internal/library`](../../internal/library/README.md) | 受管书库目录存储、按章文本持久化、目录编辑/拆并/删章回收站、全书清洗与导出快照冻结 | 不导入 Wails |
+| [`internal/session`](../../internal/session/README.md) | 活跃书籍会话与输出计划缓存管理、LRU 淘汰与防抖取消 | 不导入 Wails |
+| [`internal/task`](../../internal/task/README.md) | 1..4 并发任务队列、五态状态机、受管书库冻结导出快照、持久化历史与节流进度推送 | 不导入 Wails |
 | [`internal/preset`](../../internal/preset/README.md) | 四类预设管理、内置只读覆盖、引用完整性检查、规则实时测试与导入导出 | 不导入 Wails |
 | [`internal/settings`](../../internal/settings/README.md) | 应用偏好设置（`settings.json`）模型、校验、原子持久化与损坏备份恢复 | 仅依赖 `storage` 与 `apperr` |
 | [`internal/platform`](../../internal/platform/README.md) | 三端打开目录、在文件管理器中显示与默认程序打开 | 不依赖 Wails |
@@ -38,6 +39,7 @@ librikit/
 │   ├── app/                   # 窗口配置、系统托盘与生命周期装配
 │   ├── apperr/                # 桌面端统一结构化错误契约
 │   ├── i18n/                  # 三端系统语言探测与后端多语言词典
+│   ├── library/               # 受管书库归档、按章编辑、回收站与全书清洗持久化
 │   ├── logging/               # 结构化脱敏日志与跨平台轮转写入器
 │   ├── platform/              # 三端目录打开与文件定位封装
 │   ├── preset/                # 四类预设库、规则测试与导入导出

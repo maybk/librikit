@@ -7,12 +7,9 @@ import type {
   MergeOpenRequest,
   ScannedFile,
 } from '@/types/merge'
-import type { SessionSnapshot } from '@/types/workbench'
-import {
-  normalizeFilePreview,
-  normalizeScannedFile,
-  normalizeSnapshot,
-} from './mappers/workbenchMapper'
+import type { BookState } from '@/types/workbench'
+import { normalizeFilePreview, normalizeScannedFile } from './mappers/mergeMapper'
+import { normalizeBookState } from './mappers/workbenchMapper'
 
 const NATIVE_HEADING_MODE: Record<MergeHeadingMode, mergeModels.HeadingMode> = {
   none: mergeModels.HeadingMode.HeadingNone,
@@ -30,9 +27,9 @@ export const mergeApi: MergePort = {
     return normalizeFilePreview(await MergeAPI.PreviewFile(path, encoding))
   },
 
-  async open(req: MergeOpenRequest): Promise<SessionSnapshot> {
-    return normalizeSnapshot(
-      await MergeAPI.Open({
+  async importMerged(req: MergeOpenRequest): Promise<BookState> {
+    return normalizeBookState(
+      await MergeAPI.ImportMerged({
         name: req.name,
         files: req.files.map((f) => ({
           path: f.path,

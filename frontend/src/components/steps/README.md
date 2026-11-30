@@ -6,7 +6,7 @@
 
 - `RecognitionStep.vue`：自动与手动章节识别配置（模式切换、规则选择与自定义表达式编辑）。
 - `RecognitionScoreCard.vue`：自动识别胜出规则五维得分条与次优候选展示卡片。
-- `CleanStep.vue`：清洗规则组选择、抽样提示及内置/自定义清洗规则编排。
+- `CleanStep.vue`：清洗规则组选择、受影响章数摘要、应用清洗到本书确认及内置/自定义清洗规则编排。
 - `CleanBuiltinRuleRow.vue`：单条内置清洗规则的开关、参数面板与命中行跳转。
 - `CleanUserRuleRow.vue`：单条自定义清洗规则编辑行（支持 `replace` / `delete-line` / `delete-block` 及正则/大小写选项）。
 - `FilterStep.vue`：章节过滤主开关与 AND/OR 条件构建器。

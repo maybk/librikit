@@ -163,7 +163,7 @@ describe('DesktopChrome', () => {
     const wrapper = mount(AppSidebar, {
       props: {
         platform: 'macos',
-        hasActiveWorkbench: true,
+        activeBookId: 'book-1',
       },
     })
 

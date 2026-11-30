@@ -47,6 +47,8 @@ type Session struct {
 	cleanMu           sync.Mutex // 串行化预览/执行期的清洗缓存构建与读取，避免与 SetEncoding/Close 竞态释放
 	inputPaths        []string
 	inputVersions     []textio.SourceVersion
+	outputBaseDir     string
+	predefinedOutline bool
 	cacheDir          string
 	rawDoc            *textio.Document
 	cleanDoc          *textio.Document

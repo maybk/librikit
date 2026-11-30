@@ -1,22 +1,22 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
-import { AlertTriangle, Check, CornerLeftDown, CornerLeftUp, EyeOff, FileText } from '@lucide/vue'
-import DispositionMenu from '@/components/workbench/DispositionMenu.vue'
+import { AlertTriangle, Check, FileText } from '@lucide/vue'
+import ChapterActionMenu from '@/components/workbench/ChapterActionMenu.vue'
 import { OUTLINE_SELECT_ATTR } from '@/components/workbench/outlineFocus'
 import { MANUAL_SPLIT_RULE_ID, type SplitBoundaryMarker } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import { formatCount } from '@/presentation/format'
 import type { HeadingLevel } from '@/types/recipe'
-import type { DiagnosticSeverity, Disposition, OutlineNode } from '@/types/workbench'
+import type { ChapterEntry, DiagnosticSeverity } from '@/types/workbench'
 
 const props = withDefaults(
   defineProps<{
-    node: OutlineNode
-    title: string
-    disposition: Disposition
-    level: HeadingLevel
+    chapter: ChapterEntry
+    chapterIndex: number
+    totalChapters: number
     selected: boolean
     multiSelected: boolean
+    contextActive?: boolean
     batchSelectMode?: boolean
     filteredOut?: boolean
     diagnosticSeverity?: DiagnosticSeverity | null
@@ -24,6 +24,7 @@ const props = withDefaults(
     editing: boolean
   }>(),
   {
+    contextActive: false,
     batchSelectMode: false,
     filteredOut: false,
     diagnosticSeverity: null,
@@ -35,16 +36,18 @@ const emit = defineEmits<{
   select: []
   'toggle-multi': []
   'range-select': []
-  'set-disposition': [value: Disposition]
+  'attach-previous': []
+  'attach-next': []
   'set-level': [value: HeadingLevel]
-  'remove-manual-split': []
+  delete: []
   'start-edit': []
   'commit-edit': [title: string]
   'cancel-edit': []
   'restore-focus': []
+  contextmenu: []
 }>()
 
-const draftTitle = ref(props.title)
+const draftTitle = ref(props.chapter.title)
 let editFinished = false
 const inputEl = useTemplateRef<HTMLInputElement>('inputEl')
 
@@ -53,7 +56,7 @@ watch(
   async (editing) => {
     if (editing) {
       editFinished = false
-      draftTitle.value = props.title
+      draftTitle.value = props.chapter.title
       await nextTick()
       inputEl.value?.focus()
       inputEl.value?.select()
@@ -61,11 +64,11 @@ watch(
   },
 )
 
-const isManualSplit = computed(() => props.node.ruleId === MANUAL_SPLIT_RULE_ID)
+const isManualSplit = computed(() => props.chapter.ruleId === MANUAL_SPLIT_RULE_ID)
 
 const indentPadding = computed(() => {
-  if (props.node.kind === 'front_matter' || props.node.kind === 'full_text') return 'pl-2'
-  switch (props.level) {
+  if (props.chapter.kind === 'front_matter' || props.chapter.kind === 'full_text') return 'pl-2'
+  switch (props.chapter.level) {
     case 1:
       return 'pl-2'
     case 2:
@@ -78,10 +81,10 @@ const indentPadding = computed(() => {
 })
 
 const displayLabel = computed(() => {
-  if (props.title) return props.title
-  if (props.node.kind === 'front_matter') return t('workbench.outline.frontMatter')
-  if (props.node.kind === 'full_text') return t('workbench.outline.fullText')
-  return props.node.id
+  if (props.chapter.title) return props.chapter.title
+  if (props.chapter.kind === 'front_matter') return t('workbench.outline.frontMatter')
+  if (props.chapter.kind === 'full_text') return t('workbench.outline.fullText')
+  return props.chapter.id
 })
 
 const handleRowClick = (ev: MouseEvent) => {
@@ -100,7 +103,7 @@ const finishEditing = (commit: boolean, restoreFocus = false) => {
   if (editFinished) return
   editFinished = true
   const trimmed = draftTitle.value.trim()
-  if (commit && trimmed && trimmed !== props.title) {
+  if (commit && trimmed && trimmed !== props.chapter.title) {
     emit('commit-edit', trimmed)
   } else {
     emit('cancel-edit')
@@ -118,7 +121,7 @@ const handleEditEnter = (ev: KeyboardEvent) => {
 
 <template>
   <div
-    :data-testid="`outline-row-${node.id}`"
+    :data-testid="`outline-row-${chapter.id}`"
     :data-split-start="splitBoundary?.isFirstInFile ? String(splitBoundary.fileIndex) : undefined"
     :class="[
       'group relative flex h-9 cursor-pointer items-center gap-1.5 rounded-lg pr-1.5 text-caption transition-colors select-none',
@@ -128,19 +131,20 @@ const handleEditEnter = (ev: KeyboardEvent) => {
         'before:pointer-events-none before:absolute before:inset-x-2 before:top-0 before:h-px before:bg-tone-brand-border/70',
       selected
         ? 'bg-tone-brand-soft/80 text-foreground ring-1 ring-tone-brand-border/60'
-        : multiSelected
+        : multiSelected || contextActive
           ? 'bg-muted/80 text-foreground'
           : 'hover:bg-muted/60',
     ]"
     @click="handleRowClick"
     @dblclick.stop="!batchSelectMode && emit('start-edit')"
+    @contextmenu="emit('contextmenu')"
   >
     <button
       v-if="batchSelectMode"
       type="button"
       :aria-pressed="multiSelected"
       :aria-label="displayLabel"
-      :data-testid="`outline-checkbox-${node.id}`"
+      :data-testid="`outline-checkbox-${chapter.id}`"
       :class="[
         'inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm border transition-colors',
         multiSelected
@@ -153,24 +157,11 @@ const handleEditEnter = (ev: KeyboardEvent) => {
     </button>
 
     <span v-else class="inline-flex size-4 shrink-0 items-center justify-center">
-      <EyeOff
-        v-if="disposition === 'exclude'"
-        class="size-3.5 text-muted-foreground"
-        aria-hidden="true"
-      />
-      <CornerLeftUp
-        v-else-if="disposition === 'attach_previous'"
-        class="size-3.5 text-tone-warning-fg"
-        aria-hidden="true"
-      />
-      <CornerLeftDown
-        v-else-if="disposition === 'attach_next'"
-        class="size-3.5 text-tone-info-fg"
-        aria-hidden="true"
-      />
       <FileText
-        v-else
-        :class="['size-3.5', level <= 2 ? 'text-tone-brand-fg' : 'text-muted-foreground/75']"
+        :class="[
+          'size-3.5',
+          chapter.level <= 2 ? 'text-tone-brand-fg' : 'text-muted-foreground/75',
+        ]"
         aria-hidden="true"
       />
     </span>
@@ -181,8 +172,8 @@ const handleEditEnter = (ev: KeyboardEvent) => {
       v-model="draftTitle"
       type="text"
       class="h-6 min-w-0 flex-1 rounded-sm border border-ring bg-background px-1.5 text-caption text-foreground outline-none"
-      @click.stop
       :aria-label="t('workbench.outline.renameField')"
+      @click.stop
       @keydown.enter="handleEditEnter"
       @keydown.esc.prevent.stop="finishEditing(false, true)"
       @blur="finishEditing(true)"
@@ -190,25 +181,27 @@ const handleEditEnter = (ev: KeyboardEvent) => {
     <button
       v-else
       type="button"
-      :[OUTLINE_SELECT_ATTR]="node.id"
+      :[OUTLINE_SELECT_ATTR]="chapter.id"
       :aria-current="selected ? 'true' : undefined"
       :title="
-        filteredOut && disposition !== 'exclude'
-          ? `${displayLabel} (${t('workbench.outline.filteredOutTag')})`
-          : displayLabel
+        filteredOut ? `${displayLabel} (${t('workbench.outline.filteredOutTag')})` : displayLabel
       "
-      :data-filtered-out="filteredOut && disposition !== 'exclude' ? 'true' : undefined"
+      :data-filtered-out="filteredOut ? 'true' : undefined"
       :class="[
         'h-full min-w-0 flex-1 cursor-pointer truncate rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset',
-        disposition === 'exclude' && 'text-muted-foreground line-through opacity-65',
-        filteredOut && disposition !== 'exclude' && 'text-muted-foreground opacity-45',
-        disposition === 'attach_previous' && !filteredOut && 'text-tone-warning-fg',
-        disposition === 'attach_next' && !filteredOut && 'text-tone-info-fg',
-        disposition === 'include' && !filteredOut && level <= 2 && 'font-semibold text-foreground',
+        filteredOut && 'text-muted-foreground opacity-45',
+        !filteredOut && chapter.level <= 2 && 'font-semibold text-foreground',
       ]"
     >
       {{ displayLabel }}
     </button>
+
+    <span
+      v-if="chapter.edited"
+      :title="t('workbench.outline.editedDotTitle')"
+      data-testid="outline-edited-dot"
+      class="size-1.5 shrink-0 rounded-full bg-tone-info-fg"
+    />
 
     <span
       v-if="splitBoundary?.isFirstInFile"
@@ -226,31 +219,6 @@ const handleEditEnter = (ev: KeyboardEvent) => {
       {{ t('workbench.outline.manualSplitTag') }}
     </span>
 
-    <span
-      v-if="disposition !== 'include'"
-      :title="
-        disposition === 'attach_next'
-          ? t('workbench.disposition.attachNext')
-          : disposition === 'attach_previous'
-            ? t('workbench.disposition.attachPrevious')
-            : t('workbench.disposition.exclude')
-      "
-      :class="[
-        'shrink-0 rounded-sm px-1 py-0.5 text-[10px] leading-none font-medium',
-        disposition === 'attach_next' && 'bg-tone-info-soft text-tone-info-fg',
-        disposition === 'attach_previous' && 'bg-tone-warning-soft text-tone-warning-fg',
-        disposition === 'exclude' && 'bg-muted text-muted-foreground',
-      ]"
-    >
-      {{
-        disposition === 'attach_next'
-          ? t('workbench.disposition.attachNextShort')
-          : disposition === 'attach_previous'
-            ? t('workbench.disposition.attachPreviousShort')
-            : t('workbench.disposition.excludeShort')
-      }}
-    </span>
-
     <AlertTriangle
       v-if="diagnosticSeverity"
       :class="[
@@ -265,17 +233,20 @@ const handleEditEnter = (ev: KeyboardEvent) => {
     />
 
     <span class="shrink-0 text-right font-mono text-micro text-muted-foreground tabular-nums">
-      {{ formatCount(node.runes) }}
+      {{ formatCount(chapter.runes) }}
     </span>
 
-    <DispositionMenu
-      :disposition="disposition"
-      :level="level"
-      :allow-level-edit="node.kind === 'heading' || node.kind === 'special'"
-      :is-manual-split="isManualSplit"
-      @set-disposition="emit('set-disposition', $event)"
+    <ChapterActionMenu
+      :level="chapter.level"
+      :allow-level-edit="chapter.kind === 'heading' || chapter.kind === 'special'"
+      :can-attach-previous="chapterIndex > 0"
+      :can-attach-next="chapterIndex >= 0 && chapterIndex < totalChapters - 1"
+      :can-delete="totalChapters > 1"
+      @rename="emit('start-edit')"
+      @attach-previous="emit('attach-previous')"
+      @attach-next="emit('attach-next')"
       @set-level="emit('set-level', $event)"
-      @remove-manual-split="emit('remove-manual-split')"
+      @delete="emit('delete')"
     />
   </div>
 </template>

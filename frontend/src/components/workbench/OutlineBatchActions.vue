@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { Merge } from '@lucide/vue'
+import { Merge, Trash2 } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import type { MergeSelectionCheck } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 
-defineProps<{ selectedCount: number; mergeCheck: MergeSelectionCheck }>()
-const emit = defineEmits<{ clear: []; merge: []; include: []; exclude: [] }>()
+defineProps<{
+  selectedCount: number
+  totalChapters: number
+  mergeCheck: MergeSelectionCheck
+}>()
+
+const emit = defineEmits<{
+  clear: []
+  merge: []
+  'delete-selected': []
+}>()
 </script>
 
 <template>
@@ -34,11 +43,21 @@ const emit = defineEmits<{ clear: []; merge: []; include: []; exclude: [] }>()
         <Merge class="size-3" aria-hidden="true" />
         <span>{{ t('workbench.outline.mergeSelectedBtn') }}</span>
       </AppButton>
-      <AppButton size="xs" variant="outline" @click="emit('include')">
-        {{ t('workbench.disposition.include') }}
-      </AppButton>
-      <AppButton size="xs" variant="outline" @click="emit('exclude')">
-        {{ t('workbench.disposition.exclude') }}
+      <AppButton
+        size="xs"
+        variant="outline"
+        :disabled="selectedCount === 0 || selectedCount >= totalChapters"
+        :title="
+          selectedCount >= totalChapters
+            ? t('workbench.outline.deleteLastProtectedHint')
+            : undefined
+        "
+        data-testid="outline-delete-selected-btn"
+        class="text-tone-danger-fg hover:bg-tone-danger-soft hover:text-tone-danger-fg"
+        @click="emit('delete-selected')"
+      >
+        <Trash2 class="size-3" aria-hidden="true" />
+        <span>{{ t('workbench.outline.deleteSelectedBtn') }}</span>
       </AppButton>
     </div>
     <p

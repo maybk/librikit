@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import ChapterBreakDialog from '@/components/workbench/ChapterBreakDialog.vue'
+import ChapterEditor from '@/components/workbench/ChapterEditor.vue'
 import CleanDiffView from '@/components/workbench/CleanDiffView.vue'
 import OutputFilePreview from '@/components/workbench/OutputFilePreview.vue'
 import SourcePreviewToolbar from '@/components/workbench/SourcePreviewToolbar.vue'
 import SourceTextViewer from '@/components/workbench/SourceTextViewer.vue'
-import type { MergedHostMeta } from '@/domain/workbench'
 import type { OutputPreviewTarget } from '@/stores/helpers/workbenchPreview'
 import type { HeadingLevel } from '@/types/recipe'
+import type { DesktopPlatform } from '@/types/desktop'
 import type {
-  CleanReport,
-  OutlineNode,
+  BookCleanReport,
+  ChapterEditorViewState,
+  ChapterEntry,
+  ContentViewMode,
   OutputPreviewResult,
   PlannedFile,
   PreviewViewMode,
@@ -18,21 +21,23 @@ import type {
 
 const props = withDefaults(
   defineProps<{
-    node: OutlineNode | null
-    contentNode?: OutlineNode | null
-    nodeTitle?: string
+    chapter: ChapterEntry | null
+    contentChapter?: ChapterEntry | null
     lines: readonly string[]
     startLine: number
+    totalLines?: number
     hasPrev?: boolean
     truncated: boolean
     loading: boolean
     loadingMore?: boolean
     previewMode: PreviewViewMode
+    contentMode: ContentViewMode
+    editor?: ChapterEditorViewState
+    platform?: DesktopPlatform
     highlightLine: number | null
     canPrevChapter?: boolean
     canNextChapter?: boolean
-    mergedMeta?: MergedHostMeta | null
-    cleanReport?: CleanReport | null
+    cleanReport?: BookCleanReport | null
     plannedFiles?: readonly PlannedFile[]
     activeOutputTarget?: OutputPreviewTarget | null
     outputPreview?: OutputPreviewResult | null
@@ -41,13 +46,22 @@ const props = withDefaults(
     busy?: boolean
   }>(),
   {
-    contentNode: undefined,
-    nodeTitle: '',
+    contentChapter: undefined,
+    totalLines: 0,
     hasPrev: false,
     loadingMore: false,
+    editor: () => ({
+      hasTitleLine: true,
+      draftTitle: '',
+      draftBody: '',
+      status: 'idle',
+      loading: false,
+      oversize: false,
+      error: '',
+    }),
+    platform: 'macos',
     canPrevChapter: false,
     canNextChapter: false,
-    mergedMeta: null,
     cleanReport: null,
     plannedFiles: () => [],
     activeOutputTarget: null,
@@ -60,20 +74,23 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:previewMode': [mode: PreviewViewMode]
+  'update:contentMode': [mode: ContentViewMode]
+  'update:draftTitle': [title: string]
+  'update:draftBody': [body: string]
+  'save-edit': []
   'load-more': []
   'load-prev': []
-  'jump-line': [line: number]
+  'jump-hit': [payload: { chapterId: string; line: number }]
   'prev-chapter': []
   'next-chapter': []
   'split-at-line': [payload: { line: number; title: string; level: HeadingLevel }]
   'select-output-target': [target: OutputPreviewTarget]
 }>()
 
-const viewerNode = computed(() =>
-  props.contentNode === undefined ? props.node : props.contentNode,
+const viewerChapter = computed(() =>
+  props.contentChapter === undefined ? props.chapter : props.contentChapter,
 )
 
-const monoFont = ref(false)
 const splitDialogOpen = ref(false)
 const splitCandidateLine = ref(0)
 const splitCandidateText = ref('')
@@ -91,15 +108,14 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
     class="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
   >
     <SourcePreviewToolbar
-      :node="node"
-      :node-title="nodeTitle"
+      :chapter="chapter"
       :preview-mode="previewMode"
-      :mono-font="monoFont"
+      :content-mode="contentMode"
+      :editor-status="editor.status"
       :can-prev-chapter="canPrevChapter"
       :can-next-chapter="canNextChapter"
-      :merged-meta="mergedMeta"
       @update:preview-mode="emit('update:previewMode', $event)"
-      @toggle-font="monoFont = !monoFont"
+      @update:content-mode="emit('update:contentMode', $event)"
       @prev-chapter="emit('prev-chapter')"
       @next-chapter="emit('next-chapter')"
     />
@@ -107,12 +123,7 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
     <CleanDiffView
       v-if="previewMode === 'diff'"
       :samples="cleanReport?.samples ?? []"
-      @jump-line="
-        (line) => {
-          emit('update:previewMode', 'source')
-          emit('jump-line', line)
-        }
-      "
+      @jump-hit="emit('jump-hit', $event)"
     />
 
     <OutputFilePreview
@@ -125,17 +136,35 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
       @select-target="emit('select-output-target', $event)"
     />
 
+    <ChapterEditor
+      v-else-if="contentMode === 'edit'"
+      :chapter="chapter"
+      :has-title-line="editor.hasTitleLine"
+      :title="editor.draftTitle"
+      :body="editor.draftBody"
+      :status="editor.status"
+      :loading="editor.loading"
+      :oversize="editor.oversize"
+      :error="editor.error"
+      :platform="platform"
+      @update:title="emit('update:draftTitle', $event)"
+      @update:body="emit('update:draftBody', $event)"
+      @save-now="emit('save-edit')"
+      @switch-to-raw="emit('update:contentMode', 'raw')"
+    />
+
     <SourceTextViewer
       v-else
-      :node="viewerNode"
+      :chapter="viewerChapter"
       :lines="lines"
       :start-line="startLine"
+      :total-lines="totalLines"
       :has-prev="hasPrev"
       :truncated="truncated"
       :loading="loading"
       :loading-more="loadingMore"
       :highlight-line="highlightLine"
-      :mono-font="monoFont"
+      :mono-font="contentMode === 'raw'"
       :busy="busy"
       @load-more="emit('load-more')"
       @load-prev="emit('load-prev')"

@@ -17,7 +17,10 @@ export function useGlobalShortcuts() {
   const navigateToNavKey = (key: string) => {
     if (key === 'workbench') {
       if (router.currentRoute.value.meta.navKey === 'workbench') return
-      void router.push({ name: workbenchStore.snapshot ? 'workbench-session' : 'workbench' })
+      const bookId = workbenchStore.activeBookId
+      void router.push(
+        bookId ? { name: 'workbench-book', params: { bookId } } : { name: 'workbench' },
+      )
       return
     }
     void router.push({ name: key })
@@ -49,8 +52,8 @@ export function useGlobalShortcuts() {
 
     if (
       (e.code === 'Backslash' || e.key === '\\') &&
-      router.currentRoute.value.name === 'workbench-session' &&
-      workbenchStore.snapshot
+      router.currentRoute.value.name === 'workbench-book' &&
+      workbenchStore.activeBook
     ) {
       e.preventDefault()
       workbenchStore.toggleStepPanel()

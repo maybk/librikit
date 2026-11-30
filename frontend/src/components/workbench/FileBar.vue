@@ -9,10 +9,10 @@ import { t } from '@/lib/i18n'
 import { formatCount, formatRunesCount } from '@/presentation/format'
 import { getPresetDisplayName } from '@/presentation/task'
 import type { PresetItem } from '@/types/preset'
-import type { SessionSnapshot } from '@/types/workbench'
+import type { BookManifest } from '@/types/workbench'
 
 const props = defineProps<{
-  snapshot: SessionSnapshot
+  book: BookManifest
   supportedCharsets: readonly string[]
   recipes: readonly PresetItem[]
   selectedRecipeId: string
@@ -34,7 +34,7 @@ const recipeOptions = computed<SelectOption[]>(() => [
   })),
 ])
 
-const hasErrors = computed(() => props.snapshot.diagnostics.some((d) => d.severity === 'error'))
+const hasErrors = computed(() => props.book.diagnostics.some((d) => d.severity === 'error'))
 </script>
 
 <template>
@@ -43,18 +43,18 @@ const hasErrors = computed(() => props.snapshot.diagnostics.some((d) => d.severi
     class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card/85 px-4 py-2"
   >
     <div class="flex min-w-0 items-center gap-2.5">
-      <StatusBadge v-if="snapshot.isMerge" tone="brand">
+      <StatusBadge v-if="book.source.isMerged" tone="brand">
         {{ t('workbench.mergeSessionBadge') }}
       </StatusBadge>
 
       <div
-        :title="snapshot.isMerge ? t('workbench.mergeEncodingLocked') : undefined"
+        :title="book.source.isMerged ? t('workbench.mergeEncodingLocked') : undefined"
         class="inline-flex"
       >
         <EncodingPicker
-          :encoding="snapshot.source.encoding"
+          :encoding="book.source.encoding"
           :supported-charsets="supportedCharsets"
-          :disabled="Boolean(snapshot.isMerge)"
+          :disabled="Boolean(book.source.isMerged)"
           @select="emit('change-encoding', $event)"
         />
       </div>
@@ -62,10 +62,10 @@ const hasErrors = computed(() => props.snapshot.diagnostics.some((d) => d.severi
       <div
         class="hidden items-center gap-2 text-caption text-muted-foreground tabular-nums sm:flex"
       >
-        <span>{{ formatRunesCount(snapshot.stats.runes) }}</span>
+        <span>{{ formatRunesCount(book.stats.runes) }}</span>
         <span aria-hidden="true">·</span>
         <span>{{
-          t('workbench.stats.chaptersCount', { count: formatCount(snapshot.stats.chapters) })
+          t('workbench.stats.chaptersCount', { count: formatCount(book.stats.chapters) })
         }}</span>
       </div>
     </div>

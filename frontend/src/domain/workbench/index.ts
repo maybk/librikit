@@ -11,29 +11,19 @@ export {
   type PresetDraftSources,
 } from './defaults'
 export {
-  buildNodeSeverityMap,
-  collectSuspiciousNodeIds,
-  findNextDiagnosticNodeId,
+  buildChapterSeverityMap,
+  collectSuspiciousChapterIds,
+  findNextDiagnosticChapterId,
   groupDiagnostics,
   type DiagnosticGroup,
 } from './diagnostics'
 export {
-  getEffectiveDisposition,
-  getEffectiveLevel,
-  getEffectiveTitle,
-  naturalCompareNames,
-  validateDispositions,
-  type DispositionBlockReason,
-} from './disposition'
-export {
-  buildMergeDispositionUpdates,
-  buildMergedHostMap,
   buildSplitBoundaryMap,
   checkMergeSelection,
   computeOutlineSummary,
   MANUAL_SPLIT_RULE_ID,
+  naturalCompareNames,
   suggestSplitTitleFromLine,
-  type MergedHostMeta,
   type MergeSelectionCheck,
   type MergeSelectionReason,
   type OutlineSummary,

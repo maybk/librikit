@@ -2,18 +2,20 @@ package service
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"uuid"
 
 	"librikit/internal/apperr"
+	"librikit/internal/library"
 	"librikit/internal/preset"
 	"librikit/internal/session"
+	"librikit/internal/storage"
 	"librikit/internal/task"
 	"librikit/libricore"
 	"librikit/libricore/clean"
 	"librikit/libricore/merge"
-	"librikit/libricore/pipeline"
 	"librikit/libricore/textio"
 )
 
@@ -25,28 +27,11 @@ type BatchSubmitRequest struct {
 	ConflictOverride string                    `json:"conflictOverride,omitempty"`
 }
 
-// MergeOpenRequest 描述合并页创建合并预览会话的参数。
+// MergeOpenRequest 描述合并页创建合并书籍的参数。
 type MergeOpenRequest struct {
 	Name    string            `json:"name"`
 	Files   []merge.InputFile `json:"files"`
 	Options merge.Options     `json:"options"`
-}
-
-// ReadRangeResult 返回按需读取的原文片段及截断标志。
-type ReadRangeResult struct {
-	Text      string `json:"text"`
-	Truncated bool   `json:"truncated"`
-}
-
-// ReadWindowResult 返回按整行边界分页读取的有界原文窗口（行号均为 0-based 闭区间）。
-type ReadWindowResult struct {
-	StartLine  int    `json:"startLine"`
-	EndLine    int    `json:"endLine"`
-	TotalLines int    `json:"totalLines"`
-	Text       string `json:"text"`
-	HasPrev    bool   `json:"hasPrev"`
-	Truncated  bool   `json:"truncated"`
-	NextLine   int    `json:"nextLine"`
 }
 
 // OutputPreviewResult 返回单个待输出文件经完整渲染管线生成的前段预览与元信息。
@@ -65,7 +50,7 @@ type OutputPreviewResult struct {
 	LastTitle    string `json:"lastTitle,omitempty"`
 }
 
-// FilePreviewResult 返回合并页单文件快速首段预览（不占用工作台会话槽位）。
+// FilePreviewResult 返回合并页单文件快速首段预览（不占用工作台计算缓存槽位）。
 type FilePreviewResult struct {
 	Path       string             `json:"path"`
 	Name       string             `json:"name"`
@@ -75,7 +60,7 @@ type FilePreviewResult struct {
 	Truncated  bool               `json:"truncated"`
 }
 
-// --- 工作台与预览会话 ---
+// --- 工作台预览、规划与导出 ---
 
 func (s *Service) SupportedCharsets() []string {
 	return textio.SupportedInputCharsets()
@@ -85,59 +70,20 @@ func (s *Service) BuiltinCleanRules() []clean.BuiltinDef {
 	return clean.BuiltinDefs()
 }
 
-func (s *Service) SetSessionEncoding(ctx context.Context, sessionID, charset string, spec libricore.RecognitionSpec) (session.Snapshot, error) {
-	snap, err := s.sessionMgr.SetEncoding(ctx, sessionID, charset, spec, s.presetStore.ExtraRuleDefs())
-	if err != nil {
-		return session.Snapshot{}, err
-	}
-	s.updateRecentSummaryFromSnapshot(snap)
-	return snap, nil
-}
-
-func (s *Service) RecognizeSession(ctx context.Context, sessionID string, spec libricore.RecognitionSpec) (session.Snapshot, error) {
-	snap, err := s.sessionMgr.Recognize(ctx, sessionID, spec, s.presetStore.ExtraRuleDefs())
-	if err != nil {
-		return session.Snapshot{}, err
-	}
-	s.updateRecentSummaryFromSnapshot(snap)
-	return snap, nil
-}
-
-func (s *Service) SetSessionDispositions(sessionID string, updates map[string]libricore.Disposition) (session.Snapshot, error) {
-	return s.sessionMgr.SetDispositions(sessionID, updates)
-}
-
-func (s *Service) EditSessionNode(sessionID, nodeID string, title *string, level *libricore.Level) (session.Snapshot, error) {
-	return s.sessionMgr.EditNode(sessionID, nodeID, title, level)
-}
-
-func (s *Service) AddSessionManualSplit(sessionID string, line int, title string, level libricore.Level) (session.Snapshot, error) {
-	return s.sessionMgr.AddManualSplit(sessionID, line, title, level)
-}
-
-func (s *Service) RemoveSessionManualSplit(sessionID string, line int) (session.Snapshot, error) {
-	return s.sessionMgr.RemoveManualSplit(sessionID, line)
-}
-
-func (s *Service) PreviewSessionClean(ctx context.Context, sessionID string, spec libricore.CleanSpec, fullScan bool) (session.Snapshot, error) {
-	resolved, _, err := s.presetStore.ResolveRecipe(libricore.Recipe{Version: libricore.RecipeVersion, Clean: spec, Output: libricore.DefaultRecipe().Output})
-	if err != nil {
-		return session.Snapshot{}, err
-	}
-	return s.sessionMgr.PreviewClean(ctx, sessionID, resolved.Clean, fullScan)
-}
-
-func (s *Service) PreviewSessionPlan(ctx context.Context, sessionID string, recipe libricore.Recipe) (session.Snapshot, error) {
+func (s *Service) PreviewBookPlan(ctx context.Context, bookID string, recipe libricore.Recipe) (session.PlanResult, error) {
 	resolved, extra, err := s.presetStore.ResolveRecipe(recipe)
 	if err != nil {
-		return session.Snapshot{}, err
+		return session.PlanResult{}, err
 	}
-	return s.sessionMgr.PreviewPlan(ctx, sessionID, resolved, extra)
+	if err := s.guardOutputOutsideLibrary(resolved); err != nil {
+		return session.PlanResult{BookID: bookID}, err
+	}
+	return s.sessionMgr.PreviewPlan(ctx, bookID, resolved, extra, s.fallbackOutputDir(recipe))
 }
 
-func (s *Service) PreviewSessionOutput(
+func (s *Service) PreviewBookOutput(
 	ctx context.Context,
-	sessionID string,
+	bookID string,
 	recipe libricore.Recipe,
 	fileIndex int,
 	isTOC bool,
@@ -147,7 +93,10 @@ func (s *Service) PreviewSessionOutput(
 	if err != nil {
 		return OutputPreviewResult{}, err
 	}
-	res, err := s.sessionMgr.PreviewOutput(ctx, sessionID, resolved, extra, fileIndex, isTOC, maxBytes)
+	if err := s.guardOutputOutsideLibrary(resolved); err != nil {
+		return OutputPreviewResult{}, err
+	}
+	res, err := s.sessionMgr.PreviewOutput(ctx, bookID, resolved, extra, s.fallbackOutputDir(recipe), fileIndex, isTOC, maxBytes)
 	if err != nil {
 		return OutputPreviewResult{}, err
 	}
@@ -167,70 +116,80 @@ func (s *Service) PreviewSessionOutput(
 	}, nil
 }
 
-func (s *Service) ReadSessionRange(sessionID string, rng libricore.Range, maxBytes int) (ReadRangeResult, error) {
-	text, trunc, err := s.sessionMgr.ReadRange(sessionID, rng, maxBytes)
-	if err != nil {
-		return ReadRangeResult{}, err
-	}
-	return ReadRangeResult{Text: text, Truncated: trunc}, nil
-}
-
-func (s *Service) ReadSessionWindow(
-	sessionID string,
-	rng libricore.Range,
-	fromLine, maxLines, maxBytes int,
-) (ReadWindowResult, error) {
-	win, err := s.sessionMgr.ReadWindow(sessionID, rng, fromLine, maxLines, maxBytes)
-	if err != nil {
-		return ReadWindowResult{}, err
-	}
-	return ReadWindowResult{
-		StartLine:  win.StartLine,
-		EndLine:    win.EndLine,
-		TotalLines: win.TotalLines,
-		Text:       win.Text,
-		HasPrev:    win.HasPrev,
-		Truncated:  win.Truncated,
-		NextLine:   win.NextLine,
-	}, nil
-}
-
-func (s *Service) ExecuteSession(ctx context.Context, sessionID string, recipe libricore.Recipe) (task.Record, error) {
-	// 确保任务调度循环已启动（单测或早期调用兜底）。
+// ExecuteBookExport 先预检规划并冻结受管书籍当前活跃章节到独立快照目录，再提交至后台任务队列。
+func (s *Service) ExecuteBookExport(ctx context.Context, bookID string, recipe libricore.Recipe) (task.Record, error) {
 	s.taskMgr.Start()
 
 	resolved, extra, err := s.presetStore.ResolveRecipe(recipe)
 	if err != nil {
 		return task.Record{}, err
 	}
-	// 先做一次规划预检，拦截阻断性错误（如悬空并入、同源覆盖、空过滤）。
-	payload, err := s.sessionMgr.PreflightExecute(ctx, sessionID, resolved, extra)
+	if err := s.guardOutputOutsideLibrary(resolved); err != nil {
+		return task.Record{}, err
+	}
+	fallbackDir := s.fallbackOutputDir(resolved)
+	if err := s.sessionMgr.PreflightExport(ctx, bookID, resolved, extra, fallbackDir); err != nil {
+		return task.Record{}, err
+	}
+	_ = s.libraryMgr.SaveBookRecipe(bookID, recipe)
+
+	snapshotDir, state, err := s.freezeBookExportSnapshot(ctx, bookID, resolved)
 	if err != nil {
 		return task.Record{}, err
 	}
-	kind := task.KindSingle
-	if payload.IsMerge {
-		kind = task.KindMerge
-	}
-	return s.taskMgr.Submit(task.SubmitRequest{
-		Kind:         kind,
-		Name:         payload.Name,
-		SourcePath:   payload.SourcePath,
-		Encoding:     payload.Encoding,
-		MergeInputs:  payload.MergeInputs,
-		MergeOpts:    payload.MergeOpts,
-		Recipe:       payload.Recipe,
-		Edits:        payload.Edits,
-		ManualSplits: payload.ManualSplits,
-		Execution:    &task.ExecutionSnapshot{Rules: extra, Sources: payload.Sources, OutlineKey: payload.OutlineKey},
+	rec, err := s.taskMgr.Submit(task.SubmitRequest{
+		Kind:       task.KindSingle,
+		BookID:     bookID,
+		Name:       state.Book.Name,
+		SourcePath: state.Book.Source.OriginPath,
+		Encoding:   state.Book.Source.Encoding.Charset,
+		Recipe:     resolved,
+		Execution: &task.ExecutionSnapshot{
+			Rules:           extra,
+			BookSnapshotDir: snapshotDir,
+		},
 	})
+	if err != nil {
+		_ = removeDirQuietly(snapshotDir)
+		return task.Record{}, err
+	}
+	return rec, nil
 }
 
-func (s *Service) CloseSession(sessionID string) error {
-	return s.sessionMgr.Close(sessionID)
+func (s *Service) freezeBookExportSnapshot(ctx context.Context, bookID string, recipe libricore.Recipe) (string, library.BookState, error) {
+	snapshotDir := filepath.Join(storage.CacheDir(s.rootDir), "task-snapshots", uuid.NewV7().String())
+	input, state, err := s.libraryMgr.FreezeChaptersInput(ctx, bookID, s.fallbackOutputDir(recipe), snapshotDir)
+	if err != nil {
+		return "", library.BookState{}, err
+	}
+	if err := task.WriteBookSnapshot(snapshotDir, input); err != nil {
+		_ = removeDirQuietly(snapshotDir)
+		return "", library.BookState{}, err
+	}
+	return snapshotDir, state, nil
 }
 
-// --- 合并 ---
+func (s *Service) guardOutputOutsideLibrary(recipe libricore.Recipe) error {
+	if recipe.Output.Location.Mode != libricore.OutputLocationCustom {
+		return nil
+	}
+	if s.libraryMgr.ContainsPath(recipe.Output.Location.Path) {
+		return apperr.New(apperr.CodeOutputSameAsInput, "output directory cannot be inside managed books directory")
+	}
+	return nil
+}
+
+func (s *Service) fallbackOutputDir(recipe libricore.Recipe) string {
+	if recipe.Output.Location.Mode == libricore.OutputLocationCustom {
+		return strings.TrimSpace(recipe.Output.Location.Path)
+	}
+	if dirs := s.outputDirs.List(); len(dirs) > 0 {
+		return dirs[0]
+	}
+	return ""
+}
+
+// --- 合并扫描与单文件快速预览 ---
 
 const (
 	mergeFilePreviewMaxLines = 80
@@ -254,15 +213,6 @@ func (s *Service) PreviewMergeFile(ctx context.Context, path, encoding string) (
 		Text:       head.Text,
 		Truncated:  head.Truncated,
 	}, nil
-}
-
-func (s *Service) OpenMergeSession(ctx context.Context, req MergeOpenRequest) (session.Snapshot, error) {
-	spec := s.defaultRecognitionSpec()
-	return s.sessionMgr.OpenMerge(ctx, pipeline.MergeInput{
-		Name:    req.Name,
-		Files:   req.Files,
-		Options: req.Options,
-	}, spec, s.presetStore.ExtraRuleDefs())
 }
 
 // --- 任务队列与批量 ---
@@ -299,6 +249,9 @@ func (s *Service) SubmitBatchTasks(ctx context.Context, req BatchSubmitRequest) 
 		recipe.Output.Conflict = req.ConflictOverride
 	}
 	if err := recipe.Validate(); err != nil {
+		return nil, err
+	}
+	if err := s.guardOutputOutsideLibrary(recipe); err != nil {
 		return nil, err
 	}
 	recipe, rules, err := s.presetStore.ResolveRecipe(recipe)
@@ -401,12 +354,9 @@ func (s *Service) RestoreDefaultPresets() error {
 	return s.presetStore.RestoreDefaults()
 }
 
-func (s *Service) defaultRecognitionSpec() libricore.RecognitionSpec {
-	cfg, err := s.settingsStore.Get()
-	if err == nil && cfg.DefaultRecipe != "" {
-		if item, pErr := s.presetStore.Get(cfg.DefaultRecipe); pErr == nil && item.Kind == preset.KindRecipe && item.Recognition != nil {
-			return *item.Recognition
-		}
+func removeDirQuietly(dir string) error {
+	if strings.TrimSpace(dir) == "" {
+		return nil
 	}
-	return libricore.DefaultRecipe().Recognition
+	return os.RemoveAll(dir)
 }

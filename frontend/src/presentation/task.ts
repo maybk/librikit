@@ -3,7 +3,6 @@ import { t } from '@/lib/i18n'
 import type { PresetItem } from '@/types/preset'
 import type { Recipe } from '@/types/recipe'
 import type { TaskKind, TaskStatus } from '@/types/task'
-import type { Disposition } from '@/types/workbench'
 
 export interface TaskStatusMeta {
   tone: Tone
@@ -34,19 +33,6 @@ export function getTaskKindLabel(kind: TaskKind): string {
       return t('tasks.kind.batch')
     default:
       return t('tasks.kind.single')
-  }
-}
-
-export function getDispositionLabel(disposition: Disposition): string {
-  switch (disposition) {
-    case 'exclude':
-      return t('workbench.disposition.exclude')
-    case 'attach_previous':
-      return t('workbench.disposition.attachPrevious')
-    case 'attach_next':
-      return t('workbench.disposition.attachNext')
-    default:
-      return t('workbench.disposition.include')
   }
 }
 

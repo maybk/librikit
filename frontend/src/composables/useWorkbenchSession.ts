@@ -1,0 +1,212 @@
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { groupDiagnostics } from '@/domain/workbench'
+import { t } from '@/lib/i18n'
+import { usePresetsStore } from '@/stores/usePresetsStore'
+import { useSystemStore } from '@/stores/useSystemStore'
+import { useWorkbenchStore } from '@/stores/useWorkbenchStore'
+import type { HeadingLevel, RecognitionSpec } from '@/types/recipe'
+import type { ChapterEditorViewState, ReRecognizeImpact } from '@/types/workbench'
+
+/** 编排单书工作台页面的路由同步、离开保存、重切影响确认与批处理动作。 */
+export function useWorkbenchSession() {
+  const route = useRoute()
+  const router = useRouter()
+  const systemStore = useSystemStore()
+  const presetsStore = usePresetsStore()
+  const workbenchStore = useWorkbenchStore()
+
+  const isSlowBusy = useDelayedLoading(() => workbenchStore.isBusy)
+  const canExecuteAction = computed(() => workbenchStore.isReadyToExecute && !isSlowBusy.value)
+  const routeBookId = computed(() => String(route.params.bookId ?? '').trim())
+
+  const reRecognizeDialogOpen = ref(false)
+  const reRecognizeImpact = ref<ReRecognizeImpact | null>(null)
+  const pendingReRecognize = ref<{ encoding: string; spec: RecognitionSpec } | null>(null)
+
+  const handleBeforeUnload = () => {
+    if (workbenchStore.isEditorDirty) void workbenchStore.flushPendingEdit()
+  }
+
+  onMounted(async () => {
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    if (!workbenchStore.metadataLoaded) await workbenchStore.loadMetadata()
+    if (!presetsStore.loaded) await presetsStore.loadAll()
+  })
+
+  onBeforeUnmount(() => {
+    window.removeEventListener('beforeunload', handleBeforeUnload)
+  })
+
+  onBeforeRouteLeave(async () => {
+    await workbenchStore.flushPendingEdit()
+  })
+
+  watch(
+    routeBookId,
+    async (bookId) => {
+      if (!bookId) {
+        void router.replace({ name: 'workbench' })
+        return
+      }
+      if (workbenchStore.activeBookId === bookId) return
+      const ok = await workbenchStore.openBook(bookId)
+      if (!ok && routeBookId.value === bookId) {
+        void router.replace({ name: 'workbench' })
+      }
+    },
+    { immediate: true },
+  )
+
+  watch(
+    () => workbenchStore.activeBookId,
+    (nextId, prevId) => {
+      if (prevId && !nextId) void router.replace({ name: 'workbench' })
+    },
+  )
+
+  const activeDiagnosticsCount = computed(() => {
+    const book = workbenchStore.activeBook
+    if (!book) return 0
+    return groupDiagnostics(
+      book.diagnostics,
+      new Set(workbenchStore.ignoredDiagnosticCodes),
+    ).reduce((sum, g) => sum + g.items.length, 0)
+  })
+
+  const blockingMessage = computed(() => {
+    const key = workbenchStore.blockingReasonKey
+    if (!key) return null
+    return key.startsWith('workbench.') ? t(key) : key
+  })
+
+  const selectedChapterIndex = computed(() => {
+    const id = workbenchStore.selectedChapterId
+    return id ? workbenchStore.chapters.findIndex((c) => c.id === id) : -1
+  })
+  const canPrevChapter = computed(() => selectedChapterIndex.value > 0)
+  const canNextChapter = computed(
+    () =>
+      selectedChapterIndex.value >= 0 &&
+      selectedChapterIndex.value < workbenchStore.chapters.length - 1,
+  )
+
+  const editorViewState = computed<ChapterEditorViewState>(() => ({
+    hasTitleLine: workbenchStore.editorHasTitleLine,
+    draftTitle: workbenchStore.draftTitle,
+    draftBody: workbenchStore.draftBody,
+    status: workbenchStore.editorStatus,
+    loading: workbenchStore.editorLoading,
+    oversize: workbenchStore.editorOversize,
+    error: workbenchStore.editorError,
+  }))
+
+  const requestReRecognize = async (encoding: string, spec: RecognitionSpec) => {
+    const impact = await workbenchStore.inspectReRecognizeImpact()
+    if (!impact) return
+    if (impact.editedChapters > 0 || impact.trashedChapters > 0 || impact.cleanAppliedCount > 0) {
+      pendingReRecognize.value = { encoding, spec }
+      reRecognizeImpact.value = impact
+      reRecognizeDialogOpen.value = true
+      return
+    }
+    await workbenchStore.reRecognize(encoding, spec, false)
+  }
+
+  const handleConfirmReRecognize = async () => {
+    const pending = pendingReRecognize.value
+    if (!pending) return
+    const ok = await workbenchStore.reRecognize(pending.encoding, pending.spec, true)
+    if (ok) {
+      reRecognizeDialogOpen.value = false
+      pendingReRecognize.value = null
+      reRecognizeImpact.value = null
+    }
+  }
+
+  const handleCancelReRecognize = () => {
+    if (workbenchStore.activeBook) {
+      workbenchStore.recipe = {
+        ...workbenchStore.recipe,
+        recognition: { ...workbenchStore.activeBook.recognition },
+      }
+    }
+    pendingReRecognize.value = null
+    reRecognizeImpact.value = null
+  }
+
+  const handleJumpChapter = (id: string | undefined, line: number) => {
+    if (id) workbenchStore.jumpToChapterLine(id, line >= 0 ? line : 0)
+  }
+
+  const handleSplitAtLine = (payload: { line: number; title: string; level: HeadingLevel }) => {
+    const chapterId = workbenchStore.selectedChapterId
+    if (!chapterId) return
+    void workbenchStore.splitChapter(chapterId, payload.line, payload.title, payload.level)
+  }
+
+  const handleAttachSuspicious = async (chapterIds: string[]) => {
+    const indexMap = new Map(workbenchStore.chapters.map((ch, idx) => [ch.id, idx]))
+    const orderedDesc = [...chapterIds].sort(
+      (a, b) => (indexMap.get(b) ?? -1) - (indexMap.get(a) ?? -1),
+    )
+    for (const id of orderedDesc) {
+      if ((indexMap.get(id) ?? 0) > 0) {
+        await workbenchStore.attachChapter(id, 'previous')
+      }
+    }
+  }
+
+  const handlePickOutputDir = async () => {
+    const picked = await systemStore.pickDirectory()
+    if (!picked) return
+    workbenchStore.recipe = {
+      ...workbenchStore.recipe,
+      output: {
+        ...workbenchStore.recipe.output,
+        location: { ...workbenchStore.recipe.output.location, mode: 'custom', path: picked },
+      },
+    }
+    void workbenchStore.saveRecipe()
+    void workbenchStore.recomputePlan()
+  }
+
+  const handleRecipePlanChange = () => {
+    void workbenchStore.saveRecipe()
+    void workbenchStore.recomputePlan()
+  }
+
+  const handleCleanChange = () => {
+    void workbenchStore.saveRecipe()
+    void workbenchStore.previewClean()
+  }
+
+  const handleExecute = () => {
+    void workbenchStore.executeExport(() => {
+      void router.push({ name: 'tasks' })
+    })
+  }
+
+  return {
+    isSlowBusy,
+    canExecuteAction,
+    activeDiagnosticsCount,
+    blockingMessage,
+    canPrevChapter,
+    canNextChapter,
+    editorViewState,
+    reRecognizeDialogOpen,
+    reRecognizeImpact,
+    requestReRecognize,
+    handleConfirmReRecognize,
+    handleCancelReRecognize,
+    handleJumpChapter,
+    handleSplitAtLine,
+    handleAttachSuspicious,
+    handlePickOutputDir,
+    handleRecipePlanChange,
+    handleCleanChange,
+    handleExecute,
+  }
+}

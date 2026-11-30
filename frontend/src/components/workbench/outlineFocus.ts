@@ -1,17 +1,17 @@
 import { nextTick, type Ref } from 'vue'
 import type { Virtualizer } from '@tanstack/vue-virtual'
-import { findNextDiagnosticNodeId } from '@/domain/workbench'
-import type { Diagnostic, OutlineNode } from '@/types/workbench'
+import { findNextDiagnosticChapterId } from '@/domain/workbench'
+import type { ChapterEntry, Diagnostic } from '@/types/workbench'
 
 export const OUTLINE_SELECT_ATTR = 'data-outline-select'
 
 export interface OutlineKeyContext {
-  allNodes: readonly OutlineNode[]
-  visibleNodes: readonly OutlineNode[]
+  allChapters: readonly ChapterEntry[]
+  visibleChapters: readonly ChapterEntry[]
   diagnostics: readonly Diagnostic[]
-  buttonNodeId: string | null
-  selectedNodeId: string | null
-  selectedNodeIds: readonly string[]
+  buttonChapterId: string | null
+  selectedChapterId: string | null
+  selectedChapterIds: readonly string[]
   batchSelectMode: boolean
   showBatchBar: boolean
 }
@@ -23,7 +23,7 @@ export type OutlineKeyAction =
   | { type: 'toggle-multi'; id: string }
   | { type: 'clear-multi' }
   | { type: 'edit'; id: string }
-  | { type: 'exclude'; targets: readonly string[] }
+  | { type: 'delete'; targets: readonly string[] }
 
 export function readOutlineSelectId(el: Element | null): string | null {
   return el?.getAttribute(OUTLINE_SELECT_ATTR) ?? null
@@ -31,18 +31,18 @@ export function readOutlineSelectId(el: Element | null): string | null {
 
 function resolveMoveTarget(
   key: string,
-  nodes: readonly OutlineNode[],
+  chapters: readonly ChapterEntry[],
   currentIndex: number,
-): OutlineNode | null {
+): ChapterEntry | null {
   switch (key) {
     case 'ArrowDown':
-      return nodes[Math.min(nodes.length - 1, Math.max(0, currentIndex + 1))] ?? null
+      return chapters[Math.min(chapters.length - 1, Math.max(0, currentIndex + 1))] ?? null
     case 'ArrowUp':
-      return nodes[Math.max(0, currentIndex - 1)] ?? null
+      return chapters[Math.max(0, currentIndex - 1)] ?? null
     case 'Home':
-      return nodes[0] ?? null
+      return chapters[0] ?? null
     case 'End':
-      return nodes.at(-1) ?? null
+      return chapters.at(-1) ?? null
     default:
       return null
   }
@@ -58,9 +58,9 @@ function resolveMoveAction(
   return { type: 'select', id: targetId }
 }
 
-function resolveExcludeTargets(ctx: OutlineKeyContext, activeId: string | null): readonly string[] {
-  if (ctx.batchSelectMode) return ctx.selectedNodeIds
-  if (ctx.selectedNodeIds.length > 1) return ctx.selectedNodeIds
+function resolveDeleteTargets(ctx: OutlineKeyContext, activeId: string | null): readonly string[] {
+  if (ctx.batchSelectMode) return ctx.selectedChapterIds
+  if (ctx.selectedChapterIds.length > 1) return ctx.selectedChapterIds
   if (activeId) return [activeId]
   return []
 }
@@ -77,11 +77,11 @@ export function resolveOutlineKeyAction(
     return { type: 'clear-multi' }
   }
 
-  if (ctx.visibleNodes.length === 0) return null
+  if (ctx.visibleChapters.length === 0) return null
 
-  const activeId = ctx.buttonNodeId ?? ctx.selectedNodeId
-  const currentIndex = ctx.visibleNodes.findIndex((node) => node.id === activeId)
-  const moveTarget = resolveMoveTarget(ev.key, ctx.visibleNodes, currentIndex)
+  const activeId = ctx.buttonChapterId ?? ctx.selectedChapterId
+  const currentIndex = ctx.visibleChapters.findIndex((chapter) => chapter.id === activeId)
+  const moveTarget = resolveMoveTarget(ev.key, ctx.visibleChapters, currentIndex)
   if (moveTarget) {
     return resolveMoveAction(moveTarget.id, ev.shiftKey, ctx.batchSelectMode)
   }
@@ -98,15 +98,20 @@ export function resolveOutlineKeyAction(
 
   if (ev.key === 'Delete' || ev.key === 'Backspace') {
     if (ev.shiftKey) return null
-    const targets = resolveExcludeTargets(ctx, activeId)
+    const targets = resolveDeleteTargets(ctx, activeId)
     if (targets.length === 0) return null
-    return { type: 'exclude', targets }
+    return { type: 'delete', targets }
   }
 
   const lowerKey = ev.key.toLowerCase()
   if (lowerKey === 'j' || lowerKey === 'k') {
     const direction = lowerKey === 'j' ? 1 : -1
-    const nextId = findNextDiagnosticNodeId(ctx.allNodes, ctx.diagnostics, activeId, direction)
+    const nextId = findNextDiagnosticChapterId(
+      ctx.allChapters,
+      ctx.diagnostics,
+      activeId,
+      direction,
+    )
     if (!nextId) return null
     return { type: 'select', id: nextId }
   }
@@ -114,17 +119,59 @@ export function resolveOutlineKeyAction(
   return null
 }
 
+export interface OutlineKeyHandlers {
+  selectAndFocus: (id: string) => void
+  focusRow: (id: string) => Promise<void>
+  rangeSelect: (id: string) => void
+  toggleMulti: (id: string) => void
+  clearMulti: () => void
+  startEdit: (id: string) => void
+  requestDelete: (targets: readonly string[]) => void
+}
+
+/** 分发已解析的目录树键盘语义动作。 */
+export function dispatchOutlineKeyAction(
+  action: OutlineKeyAction,
+  repeat: boolean,
+  handlers: OutlineKeyHandlers,
+) {
+  switch (action.type) {
+    case 'select':
+      handlers.selectAndFocus(action.id)
+      return
+    case 'focus':
+      void handlers.focusRow(action.id)
+      return
+    case 'range-select':
+      handlers.rangeSelect(action.id)
+      void handlers.focusRow(action.id)
+      return
+    case 'toggle-multi':
+      if (!repeat) handlers.toggleMulti(action.id)
+      return
+    case 'clear-multi':
+      handlers.clearMulti()
+      return
+    case 'edit':
+      handlers.startEdit(action.id)
+      return
+    case 'delete':
+      handlers.requestDelete(action.targets)
+      return
+  }
+}
+
 /** 管理虚拟化章节目录的滚动定位与键盘焦点恢复。 */
 export function useOutlineFocus(
   scrollElement: Readonly<Ref<HTMLElement | null>>,
   virtualizer: Readonly<Ref<Virtualizer<HTMLElement, Element>>>,
-  nodes: Readonly<Ref<readonly OutlineNode[]>>,
-  selectNode: (id: string) => void,
+  chapters: Readonly<Ref<readonly ChapterEntry[]>>,
+  selectChapter: (id: string) => void,
 ) {
   let focusRequest = 0
 
   const focusRow = async (id: string) => {
-    const index = nodes.value.findIndex((node) => node.id === id)
+    const index = chapters.value.findIndex((chapter) => chapter.id === id)
     if (index < 0) return
     const request = ++focusRequest
     virtualizer.value.scrollToIndex(index)
@@ -137,7 +184,7 @@ export function useOutlineFocus(
   }
 
   const selectAndFocus = (id: string) => {
-    selectNode(id)
+    selectChapter(id)
     void focusRow(id)
   }
 

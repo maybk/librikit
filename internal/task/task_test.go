@@ -14,6 +14,7 @@ import (
 	"librikit/internal/storage"
 	"librikit/internal/task"
 	"librikit/libricore"
+	"librikit/libricore/pipeline"
 )
 
 func TestTaskBatch50FilesFaultIsolationAndRetry(t *testing.T) {
@@ -202,5 +203,90 @@ func TestTaskExecutesWithManualSplitsEndToEnd(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("manual split task timed out")
+	}
+}
+
+func TestTaskManagedBookSnapshotExecutionAndCleanup(t *testing.T) {
+	rootDir := t.TempDir()
+	outDir := filepath.Join(rootDir, "out")
+	snapDir := filepath.Join(rootDir, "cache", "task-snapshots", "snap-1")
+	if err := os.MkdirAll(snapDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	chBodyPath := filepath.Join(snapDir, "ch-1.txt")
+	if err := os.WriteFile(chBodyPath, []byte("受管书籍快照正文。\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := task.WriteBookSnapshot(snapDir, pipeline.ChaptersInput{
+		Name:   "星海样本",
+		Format: libricore.FormatTXT,
+		Style:  libricore.StyleFlat,
+		Chapters: []pipeline.ChapterInput{
+			{
+				ID:           "ch-1",
+				Kind:         libricore.NodeHeading,
+				Title:        libricore.Title{Display: "第一章 启程", Raw: "第一章 启程"},
+				Level:        libricore.LevelChapter,
+				HasTitleLine: true,
+				HeadingLine:  "第一章 启程",
+				BodyPath:     chBodyPath,
+			},
+		},
+		OutputBaseDir: outDir,
+	}); err != nil {
+		t.Fatalf("WriteBookSnapshot: %v", err)
+	}
+
+	doneCh := make(chan task.Record, 1)
+	mgr := task.NewManager(rootDir, 1, task.Hooks{
+		OnChanged: func(rec task.Record) {
+			if rec.Status.IsTerminal() {
+				select {
+				case doneCh <- rec:
+				default:
+				}
+			}
+		},
+	})
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = mgr.Shutdown(ctx)
+	}()
+
+	recipe := libricore.DefaultRecipe()
+	recipe.Output.Location = libricore.OutputLocation{Mode: libricore.OutputLocationCustom, Path: outDir}
+	const bookID = "01944000-0000-7000-8000-000000000001"
+
+	submitted, err := mgr.Submit(task.SubmitRequest{
+		Kind:   task.KindSingle,
+		BookID: bookID,
+		Name:   "星海样本",
+		Recipe: recipe,
+		Execution: &task.ExecutionSnapshot{
+			BookSnapshotDir: snapDir,
+		},
+	})
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	if !mgr.HasActiveTasksForBook(bookID) || mgr.ActiveTaskCountForBook(bookID) != 1 {
+		t.Fatalf("expected active task for book %s while queued", bookID)
+	}
+
+	mgr.Start()
+	select {
+	case finished := <-doneCh:
+		if finished.ID != submitted.ID || finished.Status != task.StatusCompleted {
+			t.Fatalf("unexpected terminal book task: %+v", finished)
+		}
+		if mgr.HasActiveTasksForBook(bookID) {
+			t.Fatalf("expected no active task after completion")
+		}
+		if _, err := os.Stat(snapDir); !os.IsNotExist(err) {
+			t.Fatalf("expected snapshot dir cleaned up after terminal completion, stat err=%v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("managed book export task timed out")
 	}
 }

@@ -109,6 +109,33 @@ func HasMutatingRules(spec libricore.CleanSpec) bool {
 	return false
 }
 
+// ApplyLines 直接对内存中的逻辑行切片执行清洗，不写临时文件；未修改时返回原行副本与统计报告。
+func ApplyLines(ctx context.Context, lines []string, spec libricore.CleanSpec, opts Options) ([]string, Report, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if len(lines) == 0 || len(spec.Rules) == 0 {
+		out := make([]string, len(lines))
+		copy(out, lines)
+		return out, Report{}, nil
+	}
+	lineNums := make([]int, len(lines))
+	for i := range lines {
+		lineNums[i] = i
+	}
+	outLines, originLines, rep, err := executeOnLines(ctx, lines, lineNums, spec, opts)
+	if err != nil {
+		return nil, Report{}, err
+	}
+	if !rep.Changed {
+		out := make([]string, len(lines))
+		copy(out, lines)
+		return out, rep, nil
+	}
+	outLines, _ = flattenEmbeddedNewlines(outLines, originLines)
+	return outLines, rep, nil
+}
+
 // Preview 只统计与采样不写盘；大于 50 MB 且未开启 FullScan 时抽样 2000 行并标注 Sampled=true。
 func Preview(ctx context.Context, doc *textio.Document, spec libricore.CleanSpec, opts Options) (Report, error) {
 	if ctx == nil {

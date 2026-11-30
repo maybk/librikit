@@ -13,7 +13,7 @@ import (
 	"librikit/libricore/split"
 )
 
-func resolveOutputLocation(recipe libricore.Recipe, bookName string, inputPaths []string, segmentCount int, usesVolumeSubdirs bool) (rootDir, subdir string, err error) {
+func resolveOutputLocation(recipe libricore.Recipe, bookName string, inputPaths []string, outputBaseDir string, segmentCount int, usesVolumeSubdirs bool) (rootDir, subdir string, err error) {
 	loc := recipe.Output.Location
 	mode := loc.Mode
 	if mode == "" {
@@ -21,6 +21,8 @@ func resolveOutputLocation(recipe libricore.Recipe, bookName string, inputPaths 
 	}
 	if mode == libricore.OutputLocationCustom {
 		rootDir = filepath.Clean(loc.Path)
+	} else if strings.TrimSpace(outputBaseDir) != "" {
+		rootDir = filepath.Clean(outputBaseDir)
 	} else {
 		if len(inputPaths) == 0 || inputPaths[0] == "" {
 			return "", "", libricore.NewError(libricore.CodeRecipeInvalid, "beside output mode requires source file path")

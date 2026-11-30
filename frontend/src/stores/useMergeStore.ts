@@ -65,7 +65,6 @@ export const useMergeStore = defineStore('merge', () => {
 
     const ok = await previewFile(path, charset)
     if (!ok) {
-      // 预览解码失败时回滚该文件编码，避免列表编码与正文展示不一致。
       files.value = files.value.map((item) =>
         item.path === path ? { ...item, encoding: prevEncoding } : item,
       )
@@ -119,13 +118,13 @@ export const useMergeStore = defineStore('merge', () => {
     files.value = moveItem(files.value, oldIndex, newIndex)
   }
 
-  const openInWorkbench = async (): Promise<boolean> => {
-    if (files.value.length === 0) return false
+  const importToWorkbench = async (): Promise<string | null> => {
+    if (files.value.length === 0) return null
     isOpening.value = true
     try {
       const name =
         bookName.value.trim() || files.value[0]!.name.replace(/\.(txt|md|markdown)$/i, '')
-      const snapshot = await mergeApi.open({
+      const state = await mergeApi.importMerged({
         name,
         files: files.value.map((f) => ({
           path: f.path,
@@ -137,11 +136,12 @@ export const useMergeStore = defineStore('merge', () => {
           blankLinesBetween: blankLinesBetween.value,
         },
       })
-      await workbenchStore.attachSessionSnapshot(snapshot)
-      return true
+      await workbenchStore.refreshBooks()
+      const ok = await workbenchStore.openBook(state.book.id)
+      return ok ? state.book.id : null
     } catch (err) {
       noticeStore.showError(err, t('merge.notices.openFailed'))
-      return false
+      return null
     } finally {
       isOpening.value = false
     }
@@ -164,6 +164,6 @@ export const useMergeStore = defineStore('merge', () => {
     clear,
     sortNaturally,
     reorderFiles,
-    openInWorkbench,
+    importToWorkbench,
   }
 })

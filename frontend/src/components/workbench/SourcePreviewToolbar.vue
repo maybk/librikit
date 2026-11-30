@@ -1,35 +1,37 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { BookOpen, ChevronLeft, ChevronRight, Pilcrow } from '@lucide/vue'
+import { BookOpen, ChevronLeft, ChevronRight, Pencil, Pilcrow } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
-import type { MergedHostMeta } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import { formatCount } from '@/presentation/format'
-import type { OutlineNode, PreviewViewMode } from '@/types/workbench'
+import type {
+  ChapterEditorStatus,
+  ChapterEntry,
+  ContentViewMode,
+  PreviewViewMode,
+} from '@/types/workbench'
 
 const props = withDefaults(
   defineProps<{
-    node: OutlineNode | null
-    nodeTitle?: string
+    chapter: ChapterEntry | null
     previewMode: PreviewViewMode
-    monoFont: boolean
+    contentMode: ContentViewMode
+    editorStatus?: ChapterEditorStatus
     canPrevChapter?: boolean
     canNextChapter?: boolean
-    mergedMeta?: MergedHostMeta | null
   }>(),
   {
-    nodeTitle: '',
+    editorStatus: 'idle',
     canPrevChapter: false,
     canNextChapter: false,
-    mergedMeta: null,
   },
 )
 
 const emit = defineEmits<{
   'update:previewMode': [mode: PreviewViewMode]
-  'toggle-font': []
+  'update:contentMode': [mode: ContentViewMode]
   'prev-chapter': []
   'next-chapter': []
 }>()
@@ -52,28 +54,59 @@ const modeOptions = computed(() => [
   },
 ])
 
+const contentOptions = computed(() => [
+  {
+    value: 'reading' as const,
+    label: t('workbench.preview.modeReading'),
+    testId: 'content-mode-reading',
+  },
+  {
+    value: 'raw' as const,
+    label: t('workbench.preview.modeRaw'),
+    testId: 'content-mode-raw',
+  },
+  {
+    value: 'edit' as const,
+    label: t('workbench.preview.modeEdit'),
+    testId: 'content-mode-edit',
+  },
+])
+
 const headingLabel = computed(() => {
-  if (props.nodeTitle) return props.nodeTitle
-  if (!props.node) return ''
-  if (props.node.title.display || props.node.title.raw) {
-    return props.node.title.display || props.node.title.raw
-  }
-  if (props.node.kind === 'front_matter') return t('workbench.outline.frontMatter')
-  if (props.node.kind === 'full_text') return t('workbench.outline.fullText')
+  if (!props.chapter) return ''
+  if (props.chapter.title) return props.chapter.title
+  if (props.chapter.kind === 'front_matter') return t('workbench.outline.frontMatter')
+  if (props.chapter.kind === 'full_text') return t('workbench.outline.fullText')
   return ''
 })
 
-const lineSpanLabel = computed(() => {
-  if (!props.node) return ''
-  return t('workbench.preview.lineSpan', {
-    start: String(props.node.range.startLine + 1),
-    end: String(props.node.range.endLine + 1),
-  })
-})
+const lineCountLabel = computed(() =>
+  props.chapter
+    ? t('workbench.preview.lineCount', { count: formatCount(props.chapter.lines) })
+    : '',
+)
 
 const headingTooltip = computed(() => {
   if (!headingLabel.value) return undefined
-  return lineSpanLabel.value ? `${headingLabel.value} · ${lineSpanLabel.value}` : headingLabel.value
+  return lineCountLabel.value
+    ? `${headingLabel.value} · ${lineCountLabel.value}`
+    : headingLabel.value
+})
+
+const editorBadge = computed(() => {
+  if (props.previewMode !== 'source' || props.contentMode !== 'edit') return null
+  switch (props.editorStatus) {
+    case 'dirty':
+      return { tone: 'warning' as const, label: t('workbench.editor.statusDirty') }
+    case 'saving':
+      return { tone: 'info' as const, label: t('workbench.editor.statusSaving') }
+    case 'saved':
+      return { tone: 'success' as const, label: t('workbench.editor.statusSaved') }
+    case 'error':
+      return { tone: 'danger' as const, label: t('workbench.editor.statusError') }
+    default:
+      return null
+  }
 })
 </script>
 
@@ -82,7 +115,7 @@ const headingTooltip = computed(() => {
     class="@container flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border bg-card/85 px-3"
   >
     <div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-      <div v-if="previewMode === 'source' && node" class="flex shrink-0 items-center gap-0.5">
+      <div v-if="previewMode === 'source' && chapter" class="flex shrink-0 items-center gap-0.5">
         <AppButton
           type="button"
           variant="ghost"
@@ -123,52 +156,40 @@ const headingTooltip = computed(() => {
       </span>
 
       <span
-        v-if="previewMode === 'source' && lineSpanLabel"
+        v-if="previewMode === 'source' && lineCountLabel"
         class="hidden shrink-0 font-mono text-micro text-muted-foreground tabular-nums @[640px]:inline"
       >
-        {{ lineSpanLabel }}
+        {{ lineCountLabel }}
       </span>
 
       <StatusBadge
-        v-if="previewMode === 'source' && mergedMeta"
-        tone="info"
+        v-if="editorBadge"
+        :tone="editorBadge.tone"
         variant="soft"
         size="xs"
-        data-testid="preview-merged-badge"
-        class="hidden shrink-0 @[460px]:inline-flex"
+        data-testid="toolbar-editor-status"
+        class="hidden shrink-0 @[480px]:inline-flex"
       >
-        {{
-          t('workbench.preview.mergedBadge', {
-            count: String(mergedMeta.attachedCount),
-            runes: formatCount(mergedMeta.totalRunes),
-          })
-        }}
+        {{ editorBadge.label }}
       </StatusBadge>
     </div>
 
     <div class="flex shrink-0 items-center gap-1.5">
-      <AppButton
+      <SegmentedControl
         v-if="previewMode === 'source'"
-        type="button"
-        variant="ghost"
         size="xs"
-        :aria-pressed="monoFont"
-        :aria-label="t('workbench.preview.fontToggleAria')"
-        :title="
-          monoFont
-            ? t('workbench.preview.fontSwitchToReading')
-            : t('workbench.preview.fontSwitchToMono')
-        "
-        data-testid="preview-font-toggle"
-        class="h-7 px-2"
-        @click="emit('toggle-font')"
+        :model-value="contentMode"
+        :options="contentOptions"
+        :aria-label="t('workbench.preview.contentModeAria')"
+        @update:model-value="emit('update:contentMode', $event)"
       >
-        <Pilcrow v-if="monoFont" class="size-3.5" aria-hidden="true" />
-        <BookOpen v-else class="size-3.5" aria-hidden="true" />
-        <span class="hidden @[520px]:inline">
-          {{ monoFont ? t('workbench.preview.fontMono') : t('workbench.preview.fontReading') }}
-        </span>
-      </AppButton>
+        <template #option="{ option }">
+          <BookOpen v-if="option.value === 'reading'" class="size-3" aria-hidden="true" />
+          <Pilcrow v-else-if="option.value === 'raw'" class="size-3" aria-hidden="true" />
+          <Pencil v-else class="size-3" aria-hidden="true" />
+          <span class="hidden @[500px]:inline">{{ option.label }}</span>
+        </template>
+      </SegmentedControl>
 
       <SegmentedControl
         size="xs"

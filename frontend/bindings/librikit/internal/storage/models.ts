@@ -9,28 +9,3 @@ export interface BookMetadataPatch {
     "author": string;
     "genre": string;
 }
-
-/**
- * RecentFile 记录最近打开的文件路径、书籍元数据、打开时间与可选结构摘要。
- */
-export interface RecentFile {
-    "path": string;
-    "name": string;
-    "author"?: string;
-    "genre"?: string;
-    "format"?: string;
-    "size"?: number;
-    "openedAt": string;
-    "summary"?: RecentSummary | null;
-}
-
-/**
- * RecentSummary 保存最近一次识别完成后的轻量文档摘要；nil 表示尚未生成摘要。
- */
-export interface RecentSummary {
-    "encoding": string;
-    "chapters": number;
-    "runes": number;
-    "diagnosticsCount": number;
-    "hasErrors"?: boolean;
-}

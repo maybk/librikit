@@ -1,318 +1,218 @@
 import { flushPromises } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { resetPreviewWorkbench } from '@/api/preview/workbench'
 import { workbenchApi } from '@/api/workbench'
 import { useNoticeStore } from '@/stores/useNoticeStore'
 import { usePresetsStore } from '@/stores/usePresetsStore'
 import { useTasksStore } from '@/stores/useTasksStore'
 import { useWorkbenchStore } from '@/stores/useWorkbenchStore'
-import { deepClone } from '@/utils/clone'
 
-describe('useWorkbenchStore', () => {
-  it('keeps the previous session available if another file cannot open', async () => {
+const BOOK_SANGUO_ID = '01944000-0000-7000-8000-000000000001'
+const BOOK_PRIDE_ID = '01944000-0000-7000-8000-000000000002'
+
+describe('useWorkbenchStore (managed library, chapter editing, trash & clean)', () => {
+  beforeEach(() => {
+    resetPreviewWorkbench()
+  })
+
+  it('keeps previous active book when another book fails to open and supports multi-path import', async () => {
     const store = useWorkbenchStore()
-    await store.openFile('/Users/demo/Books/三国演义_节选.txt')
-    const sessionId = store.snapshot!.id
-    const close = vi.spyOn(workbenchApi, 'close')
-    const open = vi.spyOn(workbenchApi, 'open').mockRejectedValueOnce(new Error('unreadable'))
+    await store.loadMetadata()
+    expect(store.books.length).toBe(3)
+
+    expect(await store.openBook(BOOK_SANGUO_ID)).toBe(true)
+    expect(store.activeBookId).toBe(BOOK_SANGUO_ID)
+
+    const closeSpy = vi.spyOn(workbenchApi, 'closeBook')
+    const openSpy = vi.spyOn(workbenchApi, 'openBook').mockRejectedValueOnce(new Error('corrupt'))
     try {
-      expect(await store.openFile('/unreadable.txt')).toBe(false)
-      expect(store.snapshot?.id).toBe(sessionId)
-      expect(close).not.toHaveBeenCalledWith(sessionId)
-      await store.recomputePlan()
-      expect(store.canExecute).toBe(true)
+      expect(await store.openBook(BOOK_PRIDE_ID)).toBe(false)
+      expect(store.activeBookId).toBe(BOOK_SANGUO_ID)
+      expect(closeSpy).not.toHaveBeenCalledWith(BOOK_SANGUO_ID)
     } finally {
-      close.mockRestore()
-      open.mockRestore()
+      closeSpy.mockRestore()
+      openSpy.mockRestore()
     }
+
+    const res = await store.importBookPaths(['/books/a.txt', '/books/b.md'])
+    expect(res?.imported.length).toBe(2)
+    expect(store.books.length).toBe(5)
   })
 
-  it('rejects late updates from a replaced or closed session', async () => {
-    const store = useWorkbenchStore()
-    await store.openFile('/Users/demo/Books/三国演义_节选.txt')
-    const previous = deepClone(store.snapshot!)
-    await store.openFile('/Users/demo/Books/Pride_and_Prejudice.txt')
-    const current = store.snapshot!.id
-    expect(store.acceptSnapshot({ ...previous, revision: previous.revision + 10 })).toBe(false)
-    expect(store.snapshot?.id).toBe(current)
-    await store.closeSession()
-    expect(store.acceptSnapshot(previous)).toBe(false)
-    expect(store.snapshot).toBeNull()
-  })
-
-  it('opens a file, enforces monotonic revisions, validates dispositions, and executes into task queue', async () => {
+  it('edits chapter metadata, splits, merges, deletes with toast undo, restores trash, and exports task', async () => {
     const presetsStore = usePresetsStore()
     const tasksStore = useTasksStore()
+    const noticeStore = useNoticeStore()
     const store = useWorkbenchStore()
     await presetsStore.loadAll()
+    await store.loadMetadata()
 
-    const opened = await store.openFile('/Users/demo/Books/三国演义_节选.txt')
-    expect(opened).toBe(true)
-    expect(store.snapshot?.source.name).toBe('三国演义_节选')
-    expect(store.snapshot?.clean).not.toBeNull()
+    expect(await store.openBook(BOOK_SANGUO_ID)).toBe(true)
+    expect(store.activeBookName).toBe('三国演义_节选')
     expect(store.canExecute).toBe(true)
 
-    // Filter updates matchedNodeIds for outline dimming.
-    store.recipe.filter = {
-      operator: 'AND',
-      conditions: [{ match: 'contains', scope: 'title', keyword: '桃园' }],
-    }
-    await store.recomputePlan()
-    expect(store.activeFilterMatchedIds?.has('node-ch-1')).toBe(true)
-    expect(store.activeFilterMatchedIds?.has('node-ch-2')).toBe(false)
-    store.recipe.filter = null
-    await store.recomputePlan()
-    expect(store.activeFilterMatchedIds).toBeNull()
+    const initialCount = store.chapters.length
+    const ch1 = store.chapters.find((c) => c.id === 'ch-1')!
+    const ch2 = store.chapters.find((c) => c.id === 'ch-2')!
 
-    // Stale revision for the same session is rejected.
-    const currentRev = store.snapshot!.revision
-    const rejected = store.acceptSnapshot({
-      ...deepClone(store.snapshot!),
-      revision: currentRev - 1,
-    })
-    expect(rejected).toBe(false)
+    // Rename chapter metadata.
+    expect(await store.editChapterMeta(ch1.id, '第一章 桃园三结义（精校）', null)).toBe(true)
+    expect(store.chapters.find((c) => c.id === ch1.id)?.title).toBe('第一章 桃园三结义（精校）')
 
-    // Dangling attach_previous blocks execution.
-    const firstId = store.snapshot!.outline.nodes[0]!.id
-    await store.setDispositions({ [firstId]: 'attach_previous' })
-    expect(store.blockingReasonKey).toBe('workbench.blocking.danglingAttachPrevious')
-    expect(store.canExecute).toBe(false)
+    // Split ch-1 at body line 1 -> creates a new chapter right after ch-1.
+    expect(await store.splitChapter(ch1.id, 1, '手动拆分章节', 3)).toBe(true)
+    expect(store.chapters.length).toBe(initialCount + 1)
+    expect(store.selectedChapter?.title).toBe('手动拆分章节')
 
-    // Restoring include unblocks execution.
-    await store.setDispositions({ [firstId]: 'include' })
-    expect(store.blockingReasonKey).toBeNull()
-    expect(store.canExecute).toBe(true)
+    // Delete ch-2 -> moves to book-local trash and publishes Undo notice.
+    noticeStore.dismiss()
+    const countBeforeDelete = store.chapters.length
+    expect(await store.deleteChapters([ch2.id])).toBe(true)
+    expect(store.chapters.length).toBe(countBeforeDelete - 1)
+    expect(store.trashedChapters.some((t) => t.id === ch2.id)).toBe(true)
+    const undoNotice = noticeStore.notices.find((n) => n.actionLabel && n.onAction)
+    expect(undoNotice).toBeDefined()
 
-    // Execute queues task and syncs to tasksStore.
-    const task = await store.execute()
-    expect(task).not.toBeNull()
-    expect(tasksStore.tasks.some((t) => t.id === task!.id)).toBe(true)
-
-    // Save current settings as a new user recipe.
-    const saved = await store.saveCurrentAsRecipe('My Custom Flow')
-    expect(saved).toBe(true)
-    expect(presetsStore.recipes.some((r) => r.name === 'My Custom Flow')).toBe(true)
-
-    // Manual split, undo, range selection + adjacent merge, and live output preview.
-    const initialCount = store.snapshot!.outline.nodes.length
-    const splitTargetLine = store.snapshot!.outline.nodes[0]!.range.startLine + 1
-    expect(await store.addManualSplit(splitTargetLine, 'Manual Chapter', 3)).toBe(true)
-    expect(store.snapshot!.outline.nodes.length).toBe(initialCount + 1)
-    expect(store.selectedNode?.title.display).toBe('Manual Chapter')
-
-    expect(await store.removeManualSplit(splitTargetLine)).toBe(true)
-    expect(store.snapshot!.outline.nodes.length).toBe(initialCount)
+    // Trigger Toast Undo -> restores ch-2 back into outline.
+    void undoNotice!.onAction!()
+    await flushPromises()
+    expect(store.chapters.some((c) => c.id === ch2.id)).toBe(true)
+    expect(store.trashedChapters).toHaveLength(0)
 
     // Adjacent selection + merge into one chapter.
-    const first = store.snapshot!.outline.nodes[0]!.id
-    const second = store.snapshot!.outline.nodes[1]!.id
-    store.selectNode(first)
-    store.selectNodeRange(second)
-    expect(store.selectedNodeIds).toEqual([first, second])
-    expect(await store.mergeSelectedNodes()).toBe(true)
-    expect(store.snapshot!.edits[second]?.disposition).toBe('attach_previous')
+    const first = store.chapters[0]!.id
+    const second = store.chapters[1]!.id
+    store.selectChapter(first)
+    store.selectChapterRange(second)
+    expect(store.selectedChapterIds).toEqual([first, second])
+    expect(await store.mergeSelectedChapters()).toBe(true)
+    expect(store.chapters.length).toBe(countBeforeDelete - 1)
 
-    // Switch to live output preview mode and verify rendered text loaded.
-    store.recipe.split = { mode: 'per_chapter', level: 3 }
-    await store.recomputePlan()
-    store.setPreviewMode('output')
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(store.previewMode).toBe('output')
-    expect(store.outputPreview?.text.length).toBeGreaterThan(0)
+    // Execute export queues task linked to activeBookId.
+    const task = await store.executeExport()
+    expect(task).not.toBeNull()
+    expect(tasksStore.tasks.some((t) => t.id === task!.id)).toBe(true)
   })
 
-  it('switches chapter previews atomically, deduplicates in-flight loads, and hits session cache on revisit', async () => {
-    const store = useWorkbenchStore()
-    await store.openFile('/Users/demo/Books/三国演义_节选.txt')
-    await flushPromises()
-
-    const nodes = store.snapshot!.outline.nodes
-    const first = nodes[0]!
-    const second = nodes[1]!
-    const third = nodes[2]!
-    expect(store.previewNode?.id).toBe(first.id)
-    const firstLinesSnapshot = [...store.previewLines]
-
-    const originalReadWindow = workbenchApi.readWindow.bind(workbenchApi)
-    let releaseSecond: (() => void) | null = null
-    let releaseThird: (() => void) | null = null
-    const readSpy = vi
-      .spyOn(workbenchApi, 'readWindow')
-      .mockImplementation((sessionId, range, fromLine, maxLines, maxBytes) => {
-        if (range.startLine === second.range.startLine) {
-          const gate = new Promise<void>((resolve) => {
-            releaseSecond = resolve
-          })
-          return gate.then(() => originalReadWindow(sessionId, range, fromLine, maxLines, maxBytes))
-        }
-        if (range.startLine === third.range.startLine) {
-          const gate = new Promise<void>((resolve) => {
-            releaseThird = resolve
-          })
-          return gate.then(() => originalReadWindow(sessionId, range, fromLine, maxLines, maxBytes))
-        }
-        return originalReadWindow(sessionId, range, fromLine, maxLines, maxBytes)
-      })
-
+  it('supports ChapterEditor debounced autosave, flush on mode switch, and preserves draft when deleting another chapter', async () => {
+    vi.useFakeTimers()
     try {
-      // Switching to chapter 2 updates toolbar selection immediately while keeping chapter 1 content atomic until ready.
-      store.selectNode(second.id)
-      expect(store.selectedNodeId).toBe(second.id)
-      expect(store.previewNode?.id).toBe(first.id)
-      expect(store.previewLines).toEqual(firstLinesSnapshot)
-      expect(store.previewLoading).toBe(true)
-
-      // Duplicate click on the same in-flight chapter does not issue a second IPC.
-      store.selectNode(second.id)
-      expect(readSpy).toHaveBeenCalledTimes(1)
-
-      releaseSecond!()
+      const store = useWorkbenchStore()
+      await store.openBook(BOOK_SANGUO_ID)
       await flushPromises()
-      expect(store.previewLoading).toBe(false)
-      expect(store.previewNode?.id).toBe(second.id)
 
-      // Re-clicking the already displayed chapter performs zero IPC.
-      store.selectNode(second.id)
-      expect(readSpy).toHaveBeenCalledTimes(1)
-      expect(store.previewLoading).toBe(false)
-
-      // Returning to chapter 1 hits the bounded session cache synchronously (zero IPC, zero loading state).
-      store.selectNode(first.id)
-      expect(readSpy).toHaveBeenCalledTimes(1)
-      expect(store.previewLoading).toBe(false)
-      expect(store.previewNode?.id).toBe(first.id)
-      expect(store.previewLines).toEqual(firstLinesSnapshot)
-
-      // Starting slow chapter 3 then immediately switching back to cached chapter 1 supersedes chapter 3.
-      store.selectNode(third.id)
-      expect(readSpy).toHaveBeenCalledTimes(2)
-      store.selectNode(first.id)
-      expect(store.previewLoading).toBe(false)
-      expect(store.previewNode?.id).toBe(first.id)
-
-      releaseThird!()
+      store.selectChapter('ch-1')
+      await store.setContentMode('edit')
       await flushPromises()
-      expect(store.previewNode?.id).toBe(first.id)
+      expect(store.contentMode).toBe('edit')
+      expect(store.editorChapterId).toBe('ch-1')
+      expect(store.editorHasTitleLine).toBe(true)
 
-      // Switching encoding forces cache invalidation and fetches freshly.
-      await store.setEncoding('UTF-8')
+      // Typing marks dirty and autosaves after 600ms debounce.
+      store.updateDraft({ body: '全新改写的第一章正文。\n第二段。' })
+      expect(store.editorStatus).toBe('dirty')
+      expect(store.isEditorDirty).toBe(true)
+
+      // Deleting a DIFFERENT chapter while editing ch-1 preserves ch-1's dirty draft untouched!
+      await store.deleteChapters(['ch-5'])
+      expect(store.editorChapterId).toBe('ch-1')
+      expect(store.draftBody).toBe('全新改写的第一章正文。\n第二段。')
+
+      // Advance 600ms -> autosave flushes to managed library.
+      vi.advanceTimersByTime(650)
       await flushPromises()
-      expect(readSpy).toHaveBeenCalledTimes(3)
+      expect(store.editorStatus).toBe('saved')
+      expect(store.chapters.find((c) => c.id === 'ch-1')?.edited).toBe(true)
+
+      // Deleting the CURRENTLY edited chapter flushes unsaved edits first so Undo restores latest content!
+      store.updateDraft({ body: '删除前最后一次编辑。' })
+      expect(store.isEditorDirty).toBe(true)
+      await store.deleteChapters(['ch-1'])
+      await flushPromises()
+      expect(store.trashedChapters.some((c) => c.id === 'ch-1')).toBe(true)
+
+      await store.restoreChapters(['ch-1'])
+      await flushPromises()
+      await store.setContentMode('edit')
+      await flushPromises()
+      expect(store.draftBody).toBe('删除前最后一次编辑。')
+
+      // Deleting the active book while its editor has unsaved edits must not flush to the deleted book.
+      store.updateDraft({ body: '即将删书时的未保存草稿' })
+      const saveSpy = vi.spyOn(workbenchApi, 'saveChapterContent')
+      try {
+        expect(await store.deleteBook(BOOK_SANGUO_ID)).toBe(true)
+        expect(store.activeBookId).toBeNull()
+        expect(saveSpy).not.toHaveBeenCalled()
+      } finally {
+        saveSpy.mockRestore()
+      }
     } finally {
-      readSpy.mockRestore()
+      vi.useRealTimers()
     }
   })
 
-  it('skips backend recognize and plan calls while manual recognition or filter drafts are incomplete', async () => {
+  it('applies book cleaning directly, reports re-recognize impact, and resets on confirmed re-recognize', async () => {
+    const store = useWorkbenchStore()
+    await store.openBook(BOOK_SANGUO_ID)
+    await flushPromises()
+
+    await store.previewClean()
+    expect(store.cleanReport?.changed).toBe(true)
+
+    expect(await store.applyClean()).toBe(true)
+    expect(store.activeBook?.stats.cleanAppliedCount).toBe(1)
+    expect(store.cleanReport?.changed).toBe(false)
+
+    const impact = await store.inspectReRecognizeImpact()
+    expect(impact?.cleanAppliedCount).toBe(1)
+
+    expect(
+      await store.reRecognize(store.activeBook!.source.encoding.charset, { mode: 'auto' }, true),
+    ).toBe(true)
+    expect(store.activeBook?.stats.cleanAppliedCount).toBe(0)
+  })
+
+  it('sets editorOversize when backend reports book.chapter_too_large', async () => {
+    const store = useWorkbenchStore()
+    await store.openBook(BOOK_SANGUO_ID)
+    await flushPromises()
+
+    const spy = vi
+      .spyOn(workbenchApi, 'readChapterForEdit')
+      .mockRejectedValueOnce(new Error('{"code":"book.chapter_too_large","message":"too large"}'))
+    try {
+      await store.setContentMode('edit')
+      await flushPromises()
+      expect(store.editorOversize).toBe(true)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('skips previewPlan while manual recognition or filter drafts are incomplete', async () => {
     const store = useWorkbenchStore()
     const noticeStore = useNoticeStore()
     noticeStore.dismiss()
-    await store.openFile('/Users/demo/Books/三国演义_节选.txt')
+    await store.openBook(BOOK_SANGUO_ID)
 
-    const recognizeSpy = vi.spyOn(workbenchApi, 'recognize')
     const planSpy = vi.spyOn(workbenchApi, 'previewPlan')
     try {
-      // Incomplete manual recognition (no rule or empty custom pattern) blocks execution without error toast.
       store.recipe.recognition = { mode: 'manual', rules: undefined, custom: null }
-      await store.recomputeRecognition()
       await store.recomputePlan()
-      expect(recognizeSpy).not.toHaveBeenCalled()
       expect(planSpy).not.toHaveBeenCalled()
       expect(store.blockingReasonKey).toBe('workbench.blocking.manualRecognitionEmpty')
       expect(noticeStore.notices).toHaveLength(0)
 
-      // Valid manual recognition rule calls recognize and updates plan cleanly.
-      store.recipe.recognition = { mode: 'manual', rules: ['builtin:cn-chapter'], custom: null }
-      await store.recomputeRecognition()
-      expect(recognizeSpy).toHaveBeenCalledTimes(1)
-      expect(planSpy).toHaveBeenCalledTimes(1)
-      expect(store.blockingReasonKey).toBeNull()
-      expect(noticeStore.notices).toHaveLength(0)
-
-      // Empty filter keyword blocks execution via blockingReasonKey instead of failing previewPlan.
+      store.recipe.recognition = { mode: 'auto' }
       store.recipe.filter = {
         operator: 'AND',
         conditions: [{ match: 'contains', scope: 'title', keyword: '' }],
       }
       await store.recomputePlan()
-      expect(planSpy).toHaveBeenCalledTimes(1)
+      expect(planSpy).not.toHaveBeenCalled()
       expect(store.blockingReasonKey).toBe('workbench.blocking.emptyFilterKeyword')
-      expect(noticeStore.notices).toHaveLength(0)
-
-      // Backend preview mock still enforces manual recognition contract if called directly.
-      await expect(workbenchApi.recognize(store.snapshot!.id, { mode: 'manual' })).rejects.toThrow()
     } finally {
-      recognizeSpy.mockRestore()
-      planSpy.mockRestore()
-    }
-  })
-
-  it('keeps clean previews non-blocking and preserves previous plan atomically across recognition recomputes', async () => {
-    const store = useWorkbenchStore()
-    await store.openFile('/Users/demo/Books/三国演义_节选.txt')
-    const initialPlan = store.snapshot!.plan
-    expect(initialPlan?.files.length).toBeGreaterThan(0)
-
-    const origPreviewClean = workbenchApi.previewClean.bind(workbenchApi)
-    let releaseClean: (() => void) | null = null
-    const cleanSpy = vi.spyOn(workbenchApi, 'previewClean').mockImplementation((id, spec, full) => {
-      const gate = new Promise<void>((resolve) => {
-        releaseClean = resolve
-      })
-      return gate.then(() => origPreviewClean(id, spec, full))
-    })
-
-    const origRecognize = workbenchApi.recognize.bind(workbenchApi)
-    let releaseRec: (() => void) | null = null
-    let releasePlan: (() => void) | null = null
-    const recognizeSpy = vi.spyOn(workbenchApi, 'recognize').mockImplementation((id, spec) => {
-      const gate = new Promise<void>((resolve) => {
-        releaseRec = resolve
-      })
-      return gate.then(async () => {
-        const snap = await origRecognize(id, spec)
-        // Simulate Go backend clearing planPreview on Recognize before recomputePlan runs.
-        return { ...snap, plan: null }
-      })
-    })
-    const origPreviewPlan = workbenchApi.previewPlan.bind(workbenchApi)
-    const planSpy = vi.spyOn(workbenchApi, 'previewPlan').mockImplementation((id, recipe) => {
-      if (releaseRec) {
-        const gate = new Promise<void>((resolve) => {
-          releasePlan = resolve
-        })
-        return gate.then(() => origPreviewPlan(id, recipe))
-      }
-      return origPreviewPlan(id, recipe)
-    })
-
-    try {
-      // Clean preview runs in background without flipping isBusy or dimming execute button.
-      const cleanPromise = store.previewClean(false)
-      expect(store.isBusy).toBe(false)
-      expect(store.canExecute).toBe(true)
-      expect(store.isReadyToExecute).toBe(true)
-      releaseClean!()
-      await cleanPromise
-
-      // Recognition recompute guards logical execute while keeping previous plan visible and ready state stable.
-      const recPromise = store.recomputeRecognition()
-      expect(store.isBusy).toBe(true)
-      expect(store.canExecute).toBe(false)
-      expect(store.isReadyToExecute).toBe(true)
-
-      releaseRec!()
-      await flushPromises()
-      expect(store.snapshot?.plan).toEqual(initialPlan)
-
-      releasePlan!()
-      await recPromise
-      expect(store.isBusy).toBe(false)
-      expect(store.canExecute).toBe(true)
-      expect(store.isReadyToExecute).toBe(true)
-    } finally {
-      cleanSpy.mockRestore()
-      recognizeSpy.mockRestore()
       planSpy.mockRestore()
     }
   })

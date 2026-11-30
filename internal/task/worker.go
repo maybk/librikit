@@ -120,8 +120,23 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 	recipe := snap.Recipe
 	var extraRules []builtin.RuleDef
 	var runErr error
+	var snapshotDirToClean string
 
-	if snap.execution != nil {
+	if snap.BookID != "" {
+		if snap.execution != nil {
+			extraRules = snap.execution.Rules
+			snapshotDirToClean = snap.execution.BookSnapshotDir
+		} else if m.hooks.ResolveRecipe != nil {
+			recipe, extraRules, runErr = m.hooks.ResolveRecipe(recipe)
+		}
+		if runErr == nil && snapshotDirToClean == "" {
+			if m.hooks.RefreshBookSnapshot != nil {
+				snapshotDirToClean, runErr = m.hooks.RefreshBookSnapshot(ctx, snap.BookID, recipe)
+			} else {
+				runErr = apperr.New(apperr.CodeNotFound, "book export snapshot is unavailable")
+			}
+		}
+	} else if snap.execution != nil {
 		extraRules = snap.execution.Rules
 		runErr = textio.CheckSourceVersions(snap.execution.Sources)
 	} else if len(snap.Edits) > 0 || len(snap.ManualSplits) > 0 {
@@ -135,14 +150,22 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 		needsReview bool
 	)
 	if runErr == nil {
-		if snap.Kind == KindMerge {
+		switch {
+		case snap.BookID != "":
+			var chaptersInput pipeline.ChaptersInput
+			chaptersInput, runErr = ReadBookSnapshot(snapshotDirToClean)
+			if runErr == nil {
+				chaptersInput.CacheDir = m.cacheDir
+				sess, runErr = pipeline.InspectChapters(ctx, chaptersInput)
+			}
+		case snap.Kind == KindMerge:
 			sess, runErr = pipeline.InspectMerge(ctx, pipeline.MergeInput{
 				Name:     snap.Name,
 				Files:    snap.MergeInputs,
 				Options:  snap.MergeOpts,
 				CacheDir: m.cacheDir,
 			}, recipe.Recognition, extraRules)
-		} else {
+		default:
 			sess, runErr = pipeline.Inspect(ctx, pipeline.Input{
 				Path:     snap.SourcePath,
 				Encoding: snap.Encoding,
@@ -161,13 +184,13 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 	)
 	if runErr == nil && sess != nil {
 		defer func() { _ = sess.Close() }()
-		if len(snap.ManualSplits) > 0 {
+		if snap.BookID == "" && len(snap.ManualSplits) > 0 {
 			if _, spErr := sess.ApplyManualSplits(snap.ManualSplits); spErr != nil {
 				runErr = spErr
 			}
 		}
 	}
-	if runErr == nil && sess != nil && snap.execution != nil {
+	if runErr == nil && sess != nil && snap.BookID == "" && snap.execution != nil {
 		runErr = textio.CheckSourceVersions(snap.execution.Sources)
 		if runErr == nil && snap.execution.OutlineKey != "" && pipeline.EditedOutlineKey(sess.Outline(), snap.Edits) != snap.execution.OutlineKey {
 			runErr = libricore.NewError(libricore.CodePlanEditsUnmapped, "queued chapter anchors no longer match the input")
@@ -227,6 +250,7 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 	delete(m.userCancelled, snap.ID)
 	rec, exists := m.records[snap.ID]
 	var finalSnap Record
+	shouldCleanSnapshot := snapshotDirToClean != ""
 	if exists {
 		now := time.Now().UTC().Format(time.RFC3339)
 		rec.Revision++
@@ -245,6 +269,7 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 			rec.TotalSize = totalSize
 		case wasPaused && isCanceledErr:
 			// 更新维护暂停中断的任务重新排回队头并落盘为 queued，供重启或取消更新后自动续跑。
+			shouldCleanSnapshot = false
 			rec.Status = StatusQueued
 			rec.Stage = ""
 			rec.Progress = 0
@@ -268,6 +293,11 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 			rec.ErrorCode = string(ae.Code)
 			rec.ErrorDetail = ae.Error()
 		}
+		if shouldCleanSnapshot && rec.execution != nil && rec.execution.BookSnapshotDir != "" {
+			execCopy := cloneExecution(rec.execution)
+			execCopy.BookSnapshotDir = ""
+			rec.execution = execCopy
+		}
 		m.trimFinishedLocked()
 		if err := m.persistLocked(); err != nil {
 			m.pendingPersist = true
@@ -279,6 +309,9 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 	m.cond.Broadcast()
 	m.mu.Unlock()
 
+	if shouldCleanSnapshot {
+		cleanupBookSnapshotDir(snapshotDirToClean)
+	}
 	if exists {
 		m.emitChanged(finalSnap)
 	}

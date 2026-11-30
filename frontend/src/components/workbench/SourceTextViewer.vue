@@ -3,9 +3,9 @@ import { computed, ref, watch } from 'vue'
 import { Loader2 } from '@lucide/vue'
 import AppContextMenu from '@/components/base/AppContextMenu.vue'
 import AppContextMenuTrigger from '@/components/base/AppContextMenuTrigger.vue'
-import AppButton from '@/components/base/button/AppButton.vue'
 import SourceLineContextMenu from '@/components/workbench/SourceLineContextMenu.vue'
 import SourceTextLine from '@/components/workbench/SourceTextLine.vue'
+import SourceWindowBanner from '@/components/workbench/SourceWindowBanner.vue'
 import {
   estimateSourceLineHeight,
   getLineGutterWidthClass,
@@ -14,13 +14,14 @@ import { useSourceLineContextMenu } from '@/components/workbench/sourceLineConte
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useMeasuredVirtualizer } from '@/composables/useMeasuredVirtualizer'
 import { t } from '@/lib/i18n'
-import type { OutlineNode } from '@/types/workbench'
+import type { ChapterEntry } from '@/types/workbench'
 
 const props = withDefaults(
   defineProps<{
-    node: OutlineNode | null
+    chapter: ChapterEntry | null
     lines: readonly string[]
     startLine: number
+    totalLines?: number
     hasPrev?: boolean
     truncated: boolean
     loading: boolean
@@ -30,6 +31,7 @@ const props = withDefaults(
     busy?: boolean
   }>(),
   {
+    totalLines: 0,
     hasPrev: false,
     loadingMore: false,
     busy: false,
@@ -44,9 +46,14 @@ const emit = defineEmits<{
 
 const scrollRef = ref<HTMLElement | null>(null)
 
+const effectiveTotalLines = computed(() =>
+  Math.max(props.totalLines, props.chapter?.lines ?? 0, props.startLine + props.lines.length),
+)
+
 const canSplitLine = (actualLine: number): boolean => {
-  if (!props.node || props.busy) return false
-  return actualLine > props.node.range.startLine && actualLine <= props.node.range.endLine
+  if (!props.chapter || props.busy) return false
+  const minLine = props.chapter.hasTitleLine ? 0 : 1
+  return actualLine >= minLine && actualLine < effectiveTotalLines.value
 }
 
 const {
@@ -63,36 +70,29 @@ const {
 })
 
 const gutterWidthClass = computed(() =>
-  getLineGutterWidthClass(
-    Math.max(props.node ? props.node.range.endLine + 1 : 0, props.startLine + props.lines.length),
-  ),
+  getLineGutterWidthClass(Math.max(1, effectiveTotalLines.value)),
 )
 
 const showSlowLoading = useDelayedLoading(() => props.loading)
-const hasContent = computed(() => Boolean(props.node) && props.lines.length > 0)
-
-const isTitleLine = (actualLine: number): boolean => {
-  const node = props.node
-  if (!node || props.monoFont) return false
-  if (node.kind !== 'heading' && node.kind !== 'special') return false
-  return node.title.line >= 0 && actualLine === node.title.line
-}
+const showChapterHeading = computed(() =>
+  Boolean(props.chapter?.hasTitleLine && props.chapter.title && props.startLine === 0),
+)
 
 const { virtualizer, measureRow, remeasure } = useMeasuredVirtualizer({
   scrollRef,
   count: () => props.lines.length,
-  getItemKey: (index) => `${props.node?.id ?? ''}:${props.startLine + index}`,
+  getItemKey: (index) => `${props.chapter?.id ?? ''}:${props.startLine + index}`,
   estimateSize: (index) =>
     estimateSourceLineHeight(props.lines[index] ?? '', {
       monoFont: props.monoFont,
-      isTitle: isTitleLine(props.startLine + index),
+      isTitle: false,
       containerWidth: scrollRef.value?.clientWidth,
     }),
   overscan: 20,
 })
 
 watch(
-  () => [props.node?.id, props.startLine, props.loading] as const,
+  () => [props.chapter?.id, props.startLine, props.loading] as const,
   ([nextId, nextStart, nextLoading], [prevId, prevStart]) => {
     if (nextLoading || nextId !== prevId || nextStart !== prevStart) {
       closeContextMenu()
@@ -147,7 +147,6 @@ const visibleRows = computed(() => {
       lineNumber: actualLine + 1,
       rawText,
       isBlank: rawText.trim().length === 0,
-      isTitle: isTitleLine(actualLine),
       canSplit: canSplitLine(actualLine),
       isHighlighted: props.highlightLine === actualLine,
       contextActive: ctxOpen && ctxLine === actualLine,
@@ -157,13 +156,13 @@ const visibleRows = computed(() => {
 
 const READING_ROW_BASE_CLASS = 'gap-4 pl-2 pr-5 @[560px]:gap-5'
 
-const getRowLayoutClass = (isBlank: boolean, isTitle: boolean): string => {
+const getRowLayoutClass = (isBlank: boolean): string => {
   if (props.monoFont) {
     return 'min-h-7 gap-3.5 py-0.5 pl-1.5 pr-3 font-mono text-caption leading-6'
   }
-  if (isBlank) return `${READING_ROW_BASE_CLASS} h-2.5 py-0`
-  if (isTitle) return `${READING_ROW_BASE_CLASS} pt-1.5 pb-3.5`
-  return `${READING_ROW_BASE_CLASS} pt-0.5 pb-2.5`
+  return isBlank
+    ? `${READING_ROW_BASE_CLASS} h-2.5 py-0`
+    : `${READING_ROW_BASE_CLASS} pt-0.5 pb-2.5`
 }
 
 const triggerSplit = (actualLine: number, text: string) => {
@@ -173,7 +172,7 @@ const triggerSplit = (actualLine: number, text: string) => {
 </script>
 
 <template>
-  <div v-if="hasContent" class="@container relative flex min-h-0 flex-1 flex-col">
+  <div v-if="chapter" class="@container relative flex min-h-0 flex-1 flex-col">
     <div
       ref="scrollRef"
       :class="[
@@ -182,23 +181,38 @@ const triggerSplit = (actualLine: number, text: string) => {
         showSlowLoading && 'opacity-65',
       ]"
     >
-      <div
+      <SourceWindowBanner
         v-if="hasPrev"
-        class="mx-1.5 mb-2 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3.5 py-2 text-caption"
+        class="mb-2"
+        :message="t('workbench.preview.prevWindowNotice')"
+        :button-label="t('workbench.preview.loadPrev')"
+        :loading="loadingMore"
+        test-id="preview-load-prev"
+        @action="emit('load-prev')"
+      />
+
+      <h2
+        v-if="showChapterHeading"
+        data-testid="source-chapter-heading"
+        :class="[
+          'break-words text-foreground',
+          monoFont
+            ? 'mb-2 border-b border-border-subtle px-3 pb-2 font-mono text-caption font-semibold'
+            : 'px-4 pt-1 pb-4 text-reading-title font-semibold tracking-tight @[560px]:px-6',
+        ]"
       >
-        <span class="text-muted-foreground">{{ t('workbench.preview.prevWindowNotice') }}</span>
-        <AppButton
-          size="xs"
-          variant="outline"
-          :disabled="loadingMore"
-          data-testid="preview-load-prev"
-          @click="emit('load-prev')"
-        >
-          {{ t('workbench.preview.loadPrev') }}
-        </AppButton>
+        {{ chapter.title }}
+      </h2>
+
+      <div
+        v-if="lines.length === 0 && !loading"
+        data-testid="source-empty-chapter-body"
+        class="px-6 py-10 text-center text-caption text-muted-foreground"
+      >
+        {{ t('workbench.preview.emptyChapterBody') }}
       </div>
 
-      <AppContextMenu @update:open="handleContextMenuOpenChange">
+      <AppContextMenu v-else-if="lines.length > 0" @update:open="handleContextMenuOpenChange">
         <AppContextMenuTrigger as-child>
           <div class="relative w-full" :style="{ height: `${virtualizer.getTotalSize()}px` }">
             <div
@@ -209,7 +223,7 @@ const triggerSplit = (actualLine: number, text: string) => {
               :data-source-line="row.lineNumber"
               :class="[
                 'group absolute top-0 left-0 flex w-full items-start rounded-sm hover:bg-muted/35',
-                getRowLayoutClass(row.isBlank, row.isTitle),
+                getRowLayoutClass(row.isBlank),
                 row.isHighlighted && 'bg-tone-warning-soft/75',
                 row.contextActive && !row.isHighlighted && 'bg-muted/55',
               ]"
@@ -222,7 +236,7 @@ const triggerSplit = (actualLine: number, text: string) => {
                 :gutter-width-class="gutterWidthClass"
                 :mono-font="monoFont"
                 :can-split="row.canSplit"
-                :is-title="row.isTitle"
+                :is-title="false"
                 :is-blank="row.isBlank"
                 :context-active="row.contextActive"
                 @split="triggerSplit(row.actualLine, row.rawText)"
@@ -241,26 +255,16 @@ const triggerSplit = (actualLine: number, text: string) => {
         />
       </AppContextMenu>
 
-      <div
+      <SourceWindowBanner
         v-if="truncated"
-        class="mx-1.5 mt-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3.5 py-2 text-caption"
-      >
-        <span class="text-muted-foreground">{{ t('workbench.preview.truncatedNotice') }}</span>
-        <AppButton
-          size="xs"
-          variant="outline"
-          :disabled="loadingMore"
-          data-testid="preview-load-more"
-          @click="emit('load-more')"
-        >
-          <Loader2
-            v-if="loadingMore"
-            class="size-3.5 motion-safe:animate-spin"
-            aria-hidden="true"
-          />
-          <span>{{ t('workbench.preview.loadMore') }}</span>
-        </AppButton>
-      </div>
+        class="mt-3"
+        :message="t('workbench.preview.truncatedNotice')"
+        :button-label="t('workbench.preview.loadMore')"
+        :loading="loadingMore"
+        show-spinner
+        test-id="preview-load-more"
+        @action="emit('load-more')"
+      />
     </div>
 
     <div

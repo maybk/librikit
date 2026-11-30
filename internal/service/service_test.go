@@ -5,11 +5,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"librikit/internal/apperr"
 	"librikit/internal/settings"
 	"librikit/internal/storage"
+	"librikit/internal/task"
 	"librikit/libricore"
 	"librikit/libricore/merge"
 )
@@ -37,6 +40,7 @@ func TestServiceBootstrapAndSettingsSync(t *testing.T) {
 	svc := New(root, "0.1.0", settings.NewStore(root))
 	svc.SetLogger(slog.Default(), level)
 	svc.Bootstrap(context.Background())
+	defer func() { _ = svc.Shutdown(context.Background()) }()
 
 	if _, err := os.Stat(staleFile); !os.IsNotExist(err) {
 		t.Fatalf("expected stale cache file removed, err=%v", err)
@@ -93,110 +97,144 @@ func TestServiceBootstrapRespectsCanceledContext(t *testing.T) {
 	}
 }
 
-func TestWorkbenchRecentSummaryRefreshAndMergeExclusion(t *testing.T) {
+func TestManagedLibraryImportEditExportAndDelete(t *testing.T) {
 	root := t.TempDir()
+	extDir := t.TempDir()
+	outDir := filepath.Join(t.TempDir(), "exports")
 	svc := New(root, "0.1.0", settings.NewStore(root))
 	svc.Bootstrap(context.Background())
-	defer svc.Shutdown(context.Background())
+	defer func() { _ = svc.Shutdown(context.Background()) }()
 
-	bookPath := filepath.Join(root, "demo.txt")
+	bookPath := filepath.Join(extDir, "星港图书管理员 作者：林晚舟（精校版）.txt")
 	content := "第一章 开始\n这是第一段内容。\n\n第二章 继续\n这是第二段内容。\n"
 	if err := os.WriteFile(bookPath, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	snap, err := svc.OpenWorkbenchFile(context.Background(), bookPath, "")
+	// 导入单书，自动解析书名与作者。
+	imported, err := svc.ImportBook(context.Background(), bookPath, storage.BookMetadataPatch{}, "")
 	if err != nil {
-		t.Fatalf("OpenWorkbenchFile: %v", err)
+		t.Fatalf("ImportBook: %v", err)
 	}
-	recent := svc.ListRecentFiles()
-	if len(recent) != 1 {
-		t.Fatalf("expected 1 recent file, got %d", len(recent))
-	}
-	if recent[0].Summary == nil || recent[0].Summary.Encoding == "" || recent[0].Summary.Chapters != snap.Stats.Chapters || recent[0].Summary.Runes != snap.Stats.Runes {
-		t.Fatalf("recent summary mismatch after open: got %+v, snap stats=%+v", recent[0], snap.Stats)
-	}
-	origOpenedAt := recent[0].OpenedAt
-
-	// 手动切换编码后应原地刷新最近记录摘要，不篡改 OpenedAt。
-	if _, err := svc.SetSessionEncoding(context.Background(), snap.ID, "UTF-8", libricore.DefaultRecipe().Recognition); err != nil {
-		t.Fatalf("SetSessionEncoding: %v", err)
-	}
-	if refreshed := svc.ListRecentFiles(); len(refreshed) != 1 || refreshed[0].Summary == nil || refreshed[0].Summary.Encoding != "UTF-8" || refreshed[0].OpenedAt != origOpenedAt {
-		t.Fatalf("expected encoding refreshed in place to UTF-8, got %+v", refreshed)
+	if imported.Book.Name != "星港图书管理员" || imported.Book.Author != "林晚舟" || len(imported.Outline.Chapters) != 2 {
+		t.Fatalf("unexpected imported book: %+v chapters=%d", imported.Book, len(imported.Outline.Chapters))
 	}
 
-	// 合并虚拟会话不应写入单文件最近打开列表。
-	if _, err := svc.OpenMergeSession(context.Background(), MergeOpenRequest{
-		Name:    "Merged Book",
-		Files:   []merge.InputFile{{Path: bookPath}},
-		Options: merge.Options{},
-	}); err != nil {
-		t.Fatalf("OpenMergeSession: %v", err)
-	}
-	if afterMerge := svc.ListRecentFiles(); len(afterMerge) != 1 || afterMerge[0].Path != bookPath {
-		t.Fatalf("merge session unexpectedly polluted recent files: %+v", afterMerge)
-	}
-}
-
-func TestWorkbenchBookMetadataAutoParsePreserveAndEdit(t *testing.T) {
-	root := t.TempDir()
-	svc := New(root, "0.1.0", settings.NewStore(root))
-	svc.Bootstrap(context.Background())
-	defer svc.Shutdown(context.Background())
-
-	bookPath := filepath.Join(root, "星港图书管理员 作者：林晚舟（精校版）.txt")
-	content := "第一章 开始\n这是第一段内容。\n\n第二章 继续\n这是第二段内容。\n"
-	if err := os.WriteFile(bookPath, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// 首次直接打开：自动清洗书名并提取作者。
-	if _, err := svc.OpenWorkbenchFile(context.Background(), bookPath, ""); err != nil {
-		t.Fatalf("OpenWorkbenchFile: %v", err)
-	}
-	list := svc.ListRecentFiles()
-	if len(list) != 1 || list[0].Name != "星港图书管理员" || list[0].Author != "林晚舟" {
-		t.Fatalf("expected auto-cleaned title & author, got %+v", list)
-	}
-
-	// 手动编辑书名、作者与题材。
-	updated, err := svc.UpdateRecentMetadata(bookPath, storage.BookMetadataPatch{
+	// 编辑元数据并校验空书名拦截。
+	updatedMeta, err := svc.UpdateBookMeta(imported.Book.ID, storage.BookMetadataPatch{
 		Name:   "星港夜行笔记",
 		Author: "晚舟",
 		Genre:  "qingxiaoshuo",
 	})
-	if err != nil {
-		t.Fatalf("UpdateRecentMetadata: %v", err)
+	if err != nil || updatedMeta.Name != "星港夜行笔记" {
+		t.Fatalf("UpdateBookMeta failed: %+v err=%v", updatedMeta, err)
 	}
-	if len(updated) != 1 || updated[0].Name != "星港夜行笔记" || updated[0].Author != "晚舟" || updated[0].Genre != "qingxiaoshuo" {
-		t.Fatalf("unexpected metadata after update: %+v", updated)
-	}
-
-	// 再次直接打开同一路径时，保留用户已编辑的元数据不被原始文件名覆盖。
-	if _, err := svc.OpenWorkbenchFile(context.Background(), bookPath, ""); err != nil {
-		t.Fatalf("re-open OpenWorkbenchFile: %v", err)
-	}
-	preserved := svc.ListRecentFiles()
-	if len(preserved) != 1 || preserved[0].Name != "星港夜行笔记" || preserved[0].Author != "晚舟" || preserved[0].Genre != "qingxiaoshuo" {
-		t.Fatalf("re-open overwrote user metadata: %+v", preserved)
-	}
-
-	// 通过添加弹窗 AddRecentBook 扫描入架：原子写入显式元数据与结构摘要，不强制打开会话。
-	added, err := svc.AddRecentBook(context.Background(), bookPath, storage.BookMetadataPatch{
-		Name:   "星港番外合集",
-		Author: "林晚舟",
-		Genre:  "dushi",
-	})
-	if err != nil {
-		t.Fatalf("AddRecentBook: %v", err)
-	}
-	if len(added) != 1 || added[0].Name != "星港番外合集" || added[0].Author != "林晚舟" || added[0].Genre != "dushi" || added[0].Summary == nil || added[0].Summary.Chapters != 2 {
-		t.Fatalf("AddRecentBook did not persist explicit meta & summary: %+v", added)
-	}
-
-	// 空书名应返回结构化校验错误。
-	if _, err := svc.UpdateRecentMetadata(bookPath, storage.BookMetadataPatch{Name: "   "}); err == nil {
+	if _, err := svc.UpdateBookMeta(imported.Book.ID, storage.BookMetadataPatch{Name: "   "}); err == nil {
 		t.Fatal("expected error for blank book title")
+	}
+
+	// 打开书籍并修改第一章正文与删除第二章后恢复。
+	snap, err := svc.OpenBook(context.Background(), imported.Book.ID)
+	if err != nil || len(snap.Outline.Chapters) != 2 {
+		t.Fatalf("OpenBook failed: %+v err=%v", snap, err)
+	}
+	edited, err := svc.SaveChapterContent(imported.Book.ID, snap.Outline.Chapters[0].ID, nil, "修订后的星港序章内容")
+	if err != nil || !edited.Outline.Chapters[0].Edited {
+		t.Fatalf("SaveChapterContent failed: %+v err=%v", edited, err)
+	}
+
+	// 导出受管书籍并等待后台任务完成，确认导出文本包含最新编辑内容。
+	recipe := libricore.DefaultRecipe()
+	recipe.Output.Location = libricore.OutputLocation{Mode: libricore.OutputLocationCustom, Path: outDir}
+	rec, err := svc.ExecuteBookExport(context.Background(), imported.Book.ID, recipe)
+	if err != nil {
+		t.Fatalf("ExecuteBookExport: %v", err)
+	}
+	if rec.BookID != imported.Book.ID {
+		t.Fatalf("expected task.BookID=%q, got %q", imported.Book.ID, rec.BookID)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	var finalRec task.Record
+	for time.Now().Before(deadline) {
+		cur, gErr := svc.GetTask(rec.ID)
+		if gErr == nil && cur.Status.IsTerminal() {
+			finalRec = cur
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if finalRec.Status != task.StatusCompleted || len(finalRec.Files) != 1 {
+		t.Fatalf("export task did not complete: %+v", finalRec)
+	}
+	exportedRaw, err := os.ReadFile(filepath.Join(finalRec.OutputDir, finalRec.Files[0].FileName))
+	if err != nil || !strings.Contains(string(exportedRaw), "修订后的星港序章内容") {
+		t.Fatalf("exported content mismatch: text=%q err=%v", string(exportedRaw), err)
+	}
+
+	// 合并导入生成受管书籍。
+	merged, err := svc.ImportMergedBook(context.Background(), MergeOpenRequest{
+		Name:    "合集测试",
+		Files:   []merge.InputFile{{Path: bookPath}},
+		Options: merge.Options{Name: "合集测试"},
+	})
+	if err != nil || !merged.Book.Source.IsMerged {
+		t.Fatalf("ImportMergedBook failed: %+v err=%v", merged, err)
+	}
+
+	// 书库列表应有 2 本书；删除原导入书籍后外部原件完好。
+	books, err := svc.ListBooks()
+	if err != nil || len(books) != 2 {
+		t.Fatalf("expected 2 books, got %d err=%v", len(books), err)
+	}
+	if err := svc.DeleteBook(imported.Book.ID); err != nil {
+		t.Fatalf("DeleteBook: %v", err)
+	}
+	if _, err := os.Stat(bookPath); err != nil {
+		t.Fatalf("external original file must not be deleted: %v", err)
+	}
+	if _, err := svc.OpenBook(context.Background(), imported.Book.ID); apperr.CodeOf(err) != apperr.CodeNotFound {
+		t.Fatalf("expected CodeNotFound for deleted book, got %v", err)
+	}
+}
+
+func TestOutputInsideManagedLibraryBlocked(t *testing.T) {
+	root := t.TempDir()
+	extDir := t.TempDir()
+	svc := New(root, "0.1.0", settings.NewStore(root))
+	svc.Bootstrap(context.Background())
+	defer func() { _ = svc.Shutdown(context.Background()) }()
+
+	bookPath := filepath.Join(extDir, "guard.txt")
+	if err := os.WriteFile(bookPath, []byte("第一章 边界\n正文内容。\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	imported, err := svc.ImportBook(context.Background(), bookPath, storage.BookMetadataPatch{}, "")
+	if err != nil {
+		t.Fatalf("ImportBook: %v", err)
+	}
+
+	blockedDir := filepath.Join(storage.BooksDir(root), "nested-out")
+	recipe := libricore.DefaultRecipe()
+	recipe.Output.Location = libricore.OutputLocation{
+		Mode: libricore.OutputLocationCustom,
+		Path: blockedDir,
+	}
+
+	if _, err := svc.PreviewBookPlan(context.Background(), imported.Book.ID, recipe); apperr.CodeOf(err) != apperr.CodeOutputSameAsInput {
+		t.Fatalf("PreviewBookPlan expected %s, got %v", apperr.CodeOutputSameAsInput, err)
+	}
+	if _, err := svc.PreviewBookOutput(context.Background(), imported.Book.ID, recipe, 1, false, 4096); apperr.CodeOf(err) != apperr.CodeOutputSameAsInput {
+		t.Fatalf("PreviewBookOutput expected %s, got %v", apperr.CodeOutputSameAsInput, err)
+	}
+	if _, err := svc.ExecuteBookExport(context.Background(), imported.Book.ID, recipe); apperr.CodeOf(err) != apperr.CodeOutputSameAsInput {
+		t.Fatalf("ExecuteBookExport expected %s, got %v", apperr.CodeOutputSameAsInput, err)
+	}
+	if _, err := svc.SubmitBatchTasks(context.Background(), BatchSubmitRequest{
+		Paths:          []string{bookPath},
+		RecipeID:       "builtin:default",
+		OutputOverride: &recipe.Output.Location,
+	}); apperr.CodeOf(err) != apperr.CodeOutputSameAsInput {
+		t.Fatalf("SubmitBatchTasks expected %s, got %v", apperr.CodeOutputSameAsInput, err)
 	}
 }

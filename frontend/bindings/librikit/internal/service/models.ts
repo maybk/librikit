@@ -3,10 +3,16 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as library$0 from "../library/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as libricore$0 from "../../libricore/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as merge$0 from "../../libricore/merge/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as pipeline$0 from "../../libricore/pipeline/models.js";
 
 /**
  * AppInfo 描述桌面端关于页与前端初始化所需的系统环境信息。
@@ -21,6 +27,14 @@ export interface AppInfo {
 }
 
 /**
+ * ApplyCleanResult 返回全书清洗应用落盘后的书籍最新状态与清洗统计报告。
+ */
+export interface ApplyCleanResult {
+    "state": library$0.BookState;
+    "report": library$0.BookCleanReport;
+}
+
+/**
  * BatchSubmitRequest 描述批量处理页提交的多文件批处理参数。
  */
 export interface BatchSubmitRequest {
@@ -31,7 +45,18 @@ export interface BatchSubmitRequest {
 }
 
 /**
- * FilePreviewResult 返回合并页单文件快速首段预览（不占用工作台会话槽位）。
+ * BookSessionSnapshot 返回打开一本受管书籍时工作台所需的完整初始状态。
+ */
+export interface BookSessionSnapshot {
+    "book": library$0.BookManifest;
+    "outline": library$0.BookOutline;
+    "recipe": libricore$0.Recipe;
+    "plan"?: pipeline$0.PlanPreview | null;
+    "planError"?: string;
+}
+
+/**
+ * FilePreviewResult 返回合并页单文件快速首段预览（不占用工作台计算缓存槽位）。
  */
 export interface FilePreviewResult {
     "path": string;
@@ -43,7 +68,15 @@ export interface FilePreviewResult {
 }
 
 /**
- * MergeOpenRequest 描述合并页创建合并预览会话的参数。
+ * MergeChaptersResult 返回合章或并入后的受管书籍最新状态与宿主章节 ID。
+ */
+export interface MergeChaptersResult {
+    "state": library$0.BookState;
+    "hostChapterId": string;
+}
+
+/**
+ * MergeOpenRequest 描述合并页创建合并书籍的参数。
  */
 export interface MergeOpenRequest {
     "name": string;
@@ -70,22 +103,9 @@ export interface OutputPreviewResult {
 }
 
 /**
- * ReadRangeResult 返回按需读取的原文片段及截断标志。
+ * SplitChapterResult 返回拆章后的受管书籍最新状态与新生成章节 ID。
  */
-export interface ReadRangeResult {
-    "text": string;
-    "truncated": boolean;
-}
-
-/**
- * ReadWindowResult 返回按整行边界分页读取的有界原文窗口（行号均为 0-based 闭区间）。
- */
-export interface ReadWindowResult {
-    "startLine": number;
-    "endLine": number;
-    "totalLines": number;
-    "text": string;
-    "hasPrev": boolean;
-    "truncated": boolean;
-    "nextLine": number;
+export interface SplitChapterResult {
+    "state": library$0.BookState;
+    "newChapterId": string;
 }

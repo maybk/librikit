@@ -1,114 +1,33 @@
-import {
-  defaultNamingTemplateForSplit,
-  getEffectiveDisposition,
-  getEffectiveLevel,
-  getEffectiveTitle,
-  MANUAL_SPLIT_RULE_ID,
-  renderNamingExample,
-  validateDispositions,
-} from '@/domain/workbench'
-import type { HeadingLevel, Recipe } from '@/types/recipe'
+import { defaultNamingTemplateForSplit, renderNamingExample } from '@/domain/workbench'
+import type { Recipe } from '@/types/recipe'
 import type {
-  ManualSplit,
-  OutlineNode,
+  BookPlanResult,
+  ChapterEntry,
   OutputPreviewResult,
   PlannedFile,
-  SessionSnapshot,
 } from '@/types/workbench'
-import { PREVIEW_BOOK_LINES } from './fixtures/bookFixture'
+import type { PreviewBookRecord } from './fixtures/bookFixture'
 
-export function manualSplitPreviewNodeId(line: number): string {
-  return `m${String(line).padStart(6, '0')}`
-}
-
-export function applyPreviewManualSplits(
-  baseNodes: readonly OutlineNode[],
-  splits: readonly ManualSplit[],
-): OutlineNode[] {
-  if (splits.length === 0)
-    return baseNodes.map((n) => ({ ...n, title: { ...n.title }, range: { ...n.range } }))
-  const sorted = [...splits].sort((a, b) => a.line - b.line)
-  const out: OutlineNode[] = []
-
-  for (const node of baseNodes) {
-    const inner = sorted.filter(
-      (sp) => sp.line > node.range.startLine && sp.line <= node.range.endLine,
-    )
-    if (inner.length === 0) {
-      out.push({ ...node, title: { ...node.title }, range: { ...node.range } })
-      continue
-    }
-    const leftEnd = inner[0]!.line - 1
-    const leftText = PREVIEW_BOOK_LINES.slice(node.range.startLine, leftEnd + 1).join('\n')
-    const leftNode: OutlineNode = {
-      ...node,
-      kind: node.kind === 'full_text' ? 'front_matter' : node.kind,
-      title: node.kind === 'full_text' ? { raw: '', display: '', line: -1 } : { ...node.title },
-      range: {
-        ...node.range,
-        endLine: leftEnd,
-        end: node.range.start + leftText.length,
-      },
-      runes: leftText.replace(/\s+/g, '').length,
-    }
-    out.push(leftNode)
-
-    for (let i = 0; i < inner.length; i += 1) {
-      const sp = inner[i]!
-      const endLine = i + 1 < inner.length ? inner[i + 1]!.line - 1 : node.range.endLine
-      const sliceLines = PREVIEW_BOOK_LINES.slice(sp.line, endLine + 1)
-      const joined = sliceLines.join('\n')
-      const rawLine = (PREVIEW_BOOK_LINES[sp.line] ?? '').trim()
-      const display = sp.title?.trim() || rawLine || `L${sp.line + 1}`
-      const level: HeadingLevel = sp.level ?? 3
-      out.push({
-        id: manualSplitPreviewNodeId(sp.line),
-        kind: 'heading',
-        title: { raw: rawLine, display, line: sp.line },
-        level,
-        range: {
-          startLine: sp.line,
-          endLine,
-          start: sp.line * 40,
-          end: sp.line * 40 + joined.length,
-        },
-        runes: joined.replace(/\s+/g, '').length,
-        ruleId: MANUAL_SPLIT_RULE_ID,
-        confidence: 1,
-        disposition: 'include',
-      })
+export function buildPreviewPlan(record: PreviewBookRecord, recipe: Recipe): BookPlanResult {
+  const chapters = record.outline.chapters
+  if (chapters.length === 0) {
+    return {
+      bookId: record.book.id,
+      bookRevision: record.book.revision,
+      plan: null,
+      planError: 'plan.no_chapters',
     }
   }
-  return out
-}
 
-export function rebuildPreviewPlan(session: SessionSnapshot, recipe?: Recipe) {
-  const blockReason = validateDispositions(session.outline.nodes, session.edits)
-  if (blockReason) {
-    session.plan = null
-    session.planError = blockReason
-    return
-  }
-  session.planError = undefined
-  const included = session.outline.nodes.filter(
-    (n) => getEffectiveDisposition(n, session.edits) !== 'exclude',
-  )
-  let matched = included
+  let matched = chapters
   let matchedNodeIds: string[] | undefined
-  if (recipe?.filter && recipe.filter.conditions.length > 0) {
+  if (recipe.filter && recipe.filter.conditions.length > 0) {
     const filter = recipe.filter
-    matched = included.filter((node) => {
-      const titleText = getEffectiveTitle(node, session.edits)
-      const bodyText = PREVIEW_BOOK_LINES.slice(node.range.startLine, node.range.endLine + 1).join(
-        '\n',
-      )
+    matched = chapters.filter((ch) => {
+      const body = record.bodies.get(ch.id) ?? ''
       const results = filter.conditions.map((cond) => {
         const hay =
-          cond.scope === 'title'
-            ? titleText
-            : cond.scope === 'body'
-              ? bodyText
-              : `${titleText}\n${bodyText}`
+          cond.scope === 'title' ? ch.title : cond.scope === 'body' ? body : `${ch.title}\n${body}`
         const kw = cond.keyword.trim()
         if (!kw) return true
         const hit = cond.caseSensitive
@@ -119,29 +38,31 @@ export function rebuildPreviewPlan(session: SessionSnapshot, recipe?: Recipe) {
       return filter.operator === 'AND' ? results.every(Boolean) : results.some(Boolean)
     })
     if (matched.length === 0) {
-      session.plan = null
-      session.planError = 'plan.filter_empty'
-      return
+      return {
+        bookId: record.book.id,
+        bookRevision: record.book.revision,
+        plan: null,
+        planError: 'plan.filter_empty',
+      }
     }
-    matchedNodeIds = matched.map((n) => n.id)
+    matchedNodeIds = matched.map((ch) => ch.id)
   }
 
-  const format = recipe?.output.format ?? session.source.format
-  const mode = recipe?.split.mode ?? 'none'
-  const level = recipe?.split.level ?? 3
-  const everyN = recipe?.split.n ?? 50
-  const hasVolumes = session.outline.style !== 'flat'
-  const groupByVolume = Boolean(recipe?.split.groupByVolume) && hasVolumes
-  const sampleVol =
-    session.outline.nodes.find((n) => n.kind === 'heading' && n.level === 2)?.title.display ?? ''
+  const format = recipe.output.format ?? record.book.source.format
+  const mode = recipe.split.mode ?? 'none'
+  const level = recipe.split.level ?? 3
+  const everyN = recipe.split.n ?? 50
+  const hasVolumes = record.book.outlineStyle !== 'flat'
+  const groupByVolume = Boolean(recipe.split.groupByVolume) && hasVolumes
+  const sampleVol = chapters.find((ch) => ch.kind === 'heading' && ch.level === 2)?.title ?? ''
   const template =
-    recipe?.output.naming.template?.trim() || defaultNamingTemplateForSplit(mode, { everyN })
+    recipe.output.naming.template?.trim() || defaultNamingTemplateForSplit(mode, { everyN })
 
-  const groups: OutlineNode[][] = []
+  const groups: ChapterEntry[][] = []
   if (mode === 'none') {
     groups.push(matched)
   } else if (mode === 'per_chapter') {
-    for (const node of matched) groups.push([node])
+    for (const ch of matched) groups.push([ch])
   } else if (mode === 'every_n') {
     const step = Math.max(1, everyN)
     for (let i = 0; i < matched.length; i += step) {
@@ -155,18 +76,16 @@ export function rebuildPreviewPlan(session: SessionSnapshot, recipe?: Recipe) {
 
   const count = groups.length
   const files: PlannedFile[] = groups.map((group, idx) => {
-    const firstTitle = group[0] ? getEffectiveTitle(group[0], session.edits) : session.source.name
-    const lastTitle = group[group.length - 1]
-      ? getEffectiveTitle(group[group.length - 1]!, session.edits)
-      : firstTitle
+    const firstTitle = group[0]?.title || record.book.name
+    const lastTitle = group[group.length - 1]?.title || firstTitle
     return {
       index: idx + 1,
       fileName: renderNamingExample(template, {
-        name: session.source.name,
+        name: record.book.name,
         index: idx + 1,
         total: count,
-        title: firstTitle || session.source.name,
-        last: lastTitle || session.source.name,
+        title: firstTitle,
+        last: lastTitle,
         volume: sampleVol,
         format,
         splitMode: mode,
@@ -176,20 +95,20 @@ export function rebuildPreviewPlan(session: SessionSnapshot, recipe?: Recipe) {
         groupByVolume,
       }),
       estimatedLen: Math.max(
-        1024,
-        group.reduce((sum, n) => sum + Math.max(256, n.runes * 3), 0),
+        512,
+        group.reduce((sum, ch) => sum + Math.max(128, ch.bytes + ch.title.length * 3), 0),
       ),
       chapters: group.length,
       firstTitle,
       lastTitle,
-      nodeIds: group.map((n) => n.id),
+      nodeIds: group.map((ch) => ch.id),
     }
   })
 
-  if (format === 'md' && recipe?.output.markdown?.separateToc) {
+  if (format === 'md' && recipe.output.markdown?.separateToc) {
     files.push({
       index: 0,
-      fileName: `${session.source.name}_TOC.md`,
+      fileName: `${record.book.name}_TOC.md`,
       estimatedLen: Math.max(256, files.length * 48),
       chapters: 0,
       isToc: true,
@@ -197,27 +116,31 @@ export function rebuildPreviewPlan(session: SessionSnapshot, recipe?: Recipe) {
   }
 
   const outputRoot =
-    recipe?.output.location.mode === 'custom' && recipe.output.location.path
+    recipe.output.location.mode === 'custom' && recipe.output.location.path
       ? recipe.output.location.path
-      : '/Users/demo/Books'
-  session.plan = {
-    outputRoot,
-    outputDir: files.length > 1 ? `${outputRoot}/${session.source.name}` : outputRoot,
-    files,
-    totalBytes: files.reduce((sum, f) => sum + f.estimatedLen, 0),
-    matchedNodeIds,
+      : record.book.source.originDir || '/Users/demo/Books'
+  return {
+    bookId: record.book.id,
+    bookRevision: record.book.revision,
+    plan: {
+      outputRoot,
+      outputDir: files.length > 1 ? `${outputRoot}/${record.book.name}` : outputRoot,
+      files,
+      totalBytes: files.reduce((sum, f) => sum + f.estimatedLen, 0),
+      matchedNodeIds,
+    },
   }
 }
 
 export function renderPreviewOutput(
-  session: SessionSnapshot,
+  record: PreviewBookRecord,
   recipe: Recipe,
   fileIndex: number,
   isToc: boolean,
   maxBytes: number,
 ): OutputPreviewResult {
-  rebuildPreviewPlan(session, recipe)
-  const files = session.plan?.files ?? []
+  const planRes = buildPreviewPlan(record, recipe)
+  const files = planRes.plan?.files ?? []
   const target = files.find((f) => Boolean(f.isToc) === isToc && f.index === fileIndex)
   if (!target) {
     throw new Error(JSON.stringify({ code: 'recipe.invalid' }))
@@ -231,27 +154,30 @@ export function renderPreviewOutput(
     const tocLines = files
       .filter((f) => !f.isToc)
       .map((f) => `- [${f.firstTitle || f.fileName}](${f.fileName})`)
-    fullText = `# ${session.source.name}\n\n${tocLines.join('\n')}\n`
+    fullText = `# ${record.book.name}\n\n${tocLines.join('\n')}\n`
   } else {
     const idSet = new Set(target.nodeIds ?? [])
-    const nodes = session.outline.nodes.filter((n) => idSet.has(n.id))
+    const chapters = record.outline.chapters.filter((ch) => idSet.has(ch.id))
     const chunks: string[] = []
     if (format === 'md' && recipe.output.markdown?.bookTitle) {
-      chunks.push(`# ${session.source.name}`)
+      chunks.push(`# ${record.book.name}`)
     }
-    for (const node of nodes) {
-      const title = getEffectiveTitle(node, session.edits)
-      const level = getEffectiveLevel(node, session.edits)
-      const rawLines = PREVIEW_BOOK_LINES.slice(node.range.startLine, node.range.endLine + 1)
+    for (const ch of chapters) {
+      const body = record.bodies.get(ch.id) ?? ''
+      const bodyLines = body ? body.split('\n') : []
       if (format === 'md') {
         const headingDepth = Math.min(
           6,
-          Math.max(1, level - 1 + (recipe.output.markdown?.bookTitle ? 1 : 0)),
+          Math.max(1, ch.level - 1 + (recipe.output.markdown?.bookTitle ? 1 : 0)),
         )
-        const body = rawLines.slice(node.title.line >= 0 ? 1 : 0).filter((l) => l.trim().length > 0)
-        chunks.push([`${'#'.repeat(headingDepth)} ${title}`, ...body].join('\n\n'))
+        const paras = bodyLines.filter((l) => l.trim().length > 0)
+        const parts = ch.hasTitleLine
+          ? [`${'#'.repeat(headingDepth)} ${ch.title}`, ...paras]
+          : paras
+        chunks.push(parts.join('\n\n'))
       } else {
-        chunks.push(rawLines.join('\n'))
+        const parts = ch.hasTitleLine ? [ch.title, ...bodyLines] : bodyLines
+        chunks.push(parts.join('\n'))
       }
     }
     fullText = chunks.join('\n\n')

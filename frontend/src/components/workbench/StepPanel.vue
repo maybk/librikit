@@ -19,28 +19,39 @@ import type {
   RecognitionSpec,
   SplitSpec,
 } from '@/types/recipe'
-import type { BuiltinCleanDef, SessionSnapshot } from '@/types/workbench'
+import type {
+  BookCleanReport,
+  BookManifest,
+  BuiltinCleanDef,
+  ChapterEntry,
+} from '@/types/workbench'
 
-const props = defineProps<{
-  activeStep: WorkbenchStepKey
-  recipe: Recipe
-  snapshot: SessionSnapshot
-  rules: readonly PresetItem[]
-  cleansets: readonly PresetItem[]
-  namingPresets: readonly PresetItem[]
-  builtinCleanDefs: readonly BuiltinCleanDef[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    activeStep: WorkbenchStepKey
+    recipe: Recipe
+    book: BookManifest
+    chapters: readonly ChapterEntry[]
+    cleanReport?: BookCleanReport | null
+    rules: readonly PresetItem[]
+    cleansets: readonly PresetItem[]
+    namingPresets: readonly PresetItem[]
+    builtinCleanDefs: readonly BuiltinCleanDef[]
+    busy?: boolean
+  }>(),
+  { cleanReport: null, busy: false },
+)
 
 const emit = defineEmits<{
   'update:activeStep': [step: WorkbenchStepKey]
   'update:recipe': [recipe: Recipe]
   'recognition-change': [spec: RecognitionSpec]
   'clean-change': [spec: CleanSpec]
+  'apply-clean': []
   'filter-change': [spec: FilterSpec | null]
   'split-change': [spec: SplitSpec]
   'output-change': [spec: OutputSpec]
-  'jump-line': [line: number]
-  'full-scan': []
+  'jump-hit': [payload: { chapterId: string; line: number }]
   'pick-directory': []
 }>()
 
@@ -49,36 +60,29 @@ const updatePart = <K extends keyof Recipe>(key: K, value: Recipe[K]) => {
 }
 
 const totalCleanHits = computed(() =>
-  (props.snapshot.clean?.rules ?? []).reduce((sum, item) => sum + item.hits, 0),
+  (props.cleanReport?.rules ?? []).reduce((sum, item) => sum + item.hits, 0),
 )
 
 const stepItems = computed(() =>
   buildRecipeStepTabs(props.recipe, { cleanHits: totalCleanHits.value, withTestIds: true }),
 )
 
-const hasVolumes = computed(() => props.snapshot.outline.style !== 'flat')
+const hasVolumes = computed(() => props.book.outlineStyle !== 'flat')
 
 const sampleVolumeTitle = computed(
-  () =>
-    props.snapshot.outline.nodes.find((n) => n.kind === 'heading' && n.level === 2)?.title
-      .display ?? '',
+  () => props.chapters.find((ch) => ch.kind === 'heading' && ch.level === 2)?.title ?? '',
 )
 
-const sampleChapterNodes = computed(() =>
-  props.snapshot.outline.nodes.filter(
-    (n) => (n.kind === 'heading' && n.level >= 3) || n.kind === 'special',
-  ),
+const sampleChapters = computed(() =>
+  props.chapters.filter((ch) => (ch.kind === 'heading' && ch.level >= 3) || ch.kind === 'special'),
 )
 
 const sampleFirstTitle = computed(
-  () =>
-    sampleChapterNodes.value[0]?.title.display ||
-    props.snapshot.outline.nodes.find((n) => n.title.display)?.title.display ||
-    '',
+  () => sampleChapters.value[0]?.title || props.chapters.find((ch) => ch.title)?.title || '',
 )
 
 const sampleLastTitle = computed(
-  () => sampleChapterNodes.value[sampleChapterNodes.value.length - 1]?.title.display || '',
+  () => sampleChapters.value[sampleChapters.value.length - 1]?.title || '',
 )
 </script>
 
@@ -99,8 +103,8 @@ const sampleLastTitle = computed(
           <RecognitionStep
             :model-value="recipe.recognition"
             :available-rules="rules"
-            :rule-summary="snapshot.outline.rule"
-            :source-format="snapshot.source.format"
+            :rule-summary="book.ruleSummary"
+            :source-format="book.source.format"
             @update:model-value="updatePart('recognition', $event)"
             @change="emit('recognition-change', $event)"
           />
@@ -111,11 +115,14 @@ const sampleLastTitle = computed(
             :model-value="recipe.clean"
             :builtin-defs="builtinCleanDefs"
             :cleansets="cleansets"
-            :report="snapshot.clean"
+            :report="cleanReport"
+            :clean-applied-count="book.stats.cleanAppliedCount"
+            :applying="busy"
+            show-apply-action
             @update:model-value="updatePart('clean', $event)"
             @change="emit('clean-change', $event)"
-            @jump-line="emit('jump-line', $event)"
-            @full-scan="emit('full-scan')"
+            @jump-hit="emit('jump-hit', $event)"
+            @apply-clean="emit('apply-clean')"
           />
         </AppTabsContent>
 
@@ -143,7 +150,7 @@ const sampleLastTitle = computed(
             :split-mode="recipe.split.mode"
             :split-spec="recipe.split"
             :has-volumes="hasVolumes"
-            :sample-book-name="snapshot.source.name"
+            :sample-book-name="book.name"
             :sample-title="sampleFirstTitle"
             :sample-last-title="sampleLastTitle"
             :sample-volume="sampleVolumeTitle"

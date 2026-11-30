@@ -1,4 +1,4 @@
-import type { Diagnostic, DiagnosticSeverity, OutlineNode } from '@/types/workbench'
+import type { ChapterEntry, Diagnostic, DiagnosticSeverity } from '@/types/workbench'
 
 export interface DiagnosticGroup {
   code: string
@@ -40,25 +40,25 @@ export function groupDiagnostics(
   })
 }
 
-export function findNextDiagnosticNodeId(
-  nodes: readonly OutlineNode[],
+export function findNextDiagnosticChapterId(
+  chapters: readonly ChapterEntry[],
   diagnostics: readonly Diagnostic[],
-  currentNodeId: string | null,
+  currentChapterId: string | null,
   direction: 1 | -1,
 ): string | null {
-  const diagNodeIds = new Set(
+  const diagChapterIds = new Set(
     diagnostics.map((d) => d.nodeId).filter((id): id is string => Boolean(id)),
   )
-  const ordered = nodes.filter((n) => diagNodeIds.has(n.id)).map((n) => n.id)
+  const ordered = chapters.filter((ch) => diagChapterIds.has(ch.id)).map((ch) => ch.id)
   if (ordered.length === 0) return null
-  if (!currentNodeId) return direction === 1 ? ordered[0]! : ordered[ordered.length - 1]!
-  const idx = ordered.indexOf(currentNodeId)
+  if (!currentChapterId) return direction === 1 ? ordered[0]! : ordered[ordered.length - 1]!
+  const idx = ordered.indexOf(currentChapterId)
   if (idx < 0) return ordered[0]!
   const nextIdx = (idx + direction + ordered.length) % ordered.length
   return ordered[nextIdx]!
 }
 
-export function buildNodeSeverityMap(
+export function buildChapterSeverityMap(
   diagnostics: readonly Diagnostic[],
 ): Map<string, DiagnosticSeverity> {
   const map = new Map<string, DiagnosticSeverity>()
@@ -72,7 +72,7 @@ export function buildNodeSeverityMap(
   return map
 }
 
-export function collectSuspiciousNodeIds(diagnostics: readonly Diagnostic[]): string[] {
+export function collectSuspiciousChapterIds(diagnostics: readonly Diagnostic[]): string[] {
   const seen = new Set<string>()
   const ids: string[] = []
   for (const diag of diagnostics) {

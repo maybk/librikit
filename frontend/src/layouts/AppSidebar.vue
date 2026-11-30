@@ -12,7 +12,7 @@ const props = defineProps<{
   hideBrand?: boolean
   platform?: DesktopPlatform
   runningTaskCount?: number
-  hasActiveWorkbench?: boolean
+  activeBookId?: string | null
   hasUpdate?: boolean
 }>()
 
@@ -53,7 +53,11 @@ const isActive = (item: NavItemConfig) => {
 const open = (item: NavItemConfig) => {
   if (item.key === 'workbench') {
     if (route.meta.navKey === 'workbench') return
-    void router.push({ name: props.hasActiveWorkbench ? 'workbench-session' : 'workbench' })
+    if (props.activeBookId) {
+      void router.push({ name: 'workbench-book', params: { bookId: props.activeBookId } })
+    } else {
+      void router.push({ name: 'workbench' })
+    }
     return
   }
   void router.push({ name: item.key })
@@ -95,7 +99,7 @@ const open = (item: NavItemConfig) => {
             :tooltip="collapsedTooltip(item)"
             :active="isActive(item)"
             :collapsed="collapsed"
-            :dot="item.key === 'workbench' && Boolean(hasActiveWorkbench) && !isActive(item)"
+            :dot="item.key === 'workbench' && Boolean(activeBookId) && !isActive(item)"
             :dot-test-id="item.key === 'workbench' ? 'nav-workbench-active-dot' : undefined"
             :test-id="`nav-${item.key}`"
             @click="open(item)"

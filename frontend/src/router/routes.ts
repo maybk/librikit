@@ -106,10 +106,14 @@ export const APP_ROUTES: RouteRecordRaw[] = [
     meta: { titleKey: 'nav.workbench', navKey: 'workbench' },
   },
   {
-    path: '/workbench/session',
-    name: 'workbench-session',
+    path: '/workbench/book/:bookId',
+    name: 'workbench-book',
     component: WorkbenchSessionView,
     meta: { titleKey: 'nav.workbench', navKey: 'workbench' },
+  },
+  {
+    path: '/workbench/session',
+    redirect: { name: 'workbench' },
   },
   {
     path: '/merge',

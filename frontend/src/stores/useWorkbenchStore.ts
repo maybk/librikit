@@ -1,29 +1,25 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { workbenchApi } from '@/api/workbench'
-import { t } from '@/lib/i18n'
+import { createWorkbenchBookFlow } from '@/stores/helpers/workbenchBook'
+import { createWorkbenchChaptersFlow } from '@/stores/helpers/workbenchChapters'
+import { createChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
+import { createLibraryFlow } from '@/stores/helpers/workbenchLibrary'
 import {
-  createDefaultRecipe,
-  validateDispositions,
-  type DispositionBlockReason,
-} from '@/domain/workbench'
-import { createWorkbenchEditsFlow } from '@/stores/helpers/workbenchEdits'
-import { createNodePreviewFlow, type OutputPreviewTarget } from '@/stores/helpers/workbenchPreview'
-import { createRecentFilesFlow } from '@/stores/helpers/workbenchRecent'
-import { createWorkbenchSessionFlow } from '@/stores/helpers/workbenchSession'
+  createChapterPreviewFlow,
+  type OutputPreviewTarget,
+} from '@/stores/helpers/workbenchPreview'
+import { createWorkbenchState } from '@/stores/helpers/workbenchState'
 import { useNoticeStore } from '@/stores/useNoticeStore'
 import { usePresetsStore } from '@/stores/usePresetsStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useTasksStore } from '@/stores/useTasksStore'
-import type { Recipe } from '@/types/recipe'
 import type {
   BookMetadataPatch,
   BuiltinCleanDef,
-  OutlineNode,
+  ChapterEntry,
   PreviewViewMode,
-  SessionSnapshot,
 } from '@/types/workbench'
-import { validateRecipeDraft } from '@/validate/recipe'
 
 export type WorkbenchStepKey = 'recognition' | 'clean' | 'filter' | 'split' | 'output'
 
@@ -33,99 +29,30 @@ export const useWorkbenchStore = defineStore('workbench', () => {
   const presetsStore = usePresetsStore()
   const tasksStore = useTasksStore()
 
-  const snapshot = ref<SessionSnapshot | null>(null)
-  const recipe = ref<Recipe>(createDefaultRecipe())
-  const selectedRecipeId = ref('')
-  const selectedNodeId = ref<string | null>(null)
-  const selectedNodeIds = ref<string[]>([])
   const activeStep = ref<WorkbenchStepKey>('recognition')
   const stepPanelCollapsed = ref(false)
-  const diagnosticsOpen = ref(false)
-  const ignoredDiagnosticCodes = ref<string[]>([])
-  const highlightLine = ref<number | null>(null)
-  const batchSelectMode = ref(false)
-
-  const recentFlow = createRecentFilesFlow((err) => noticeStore.showError(err))
   const supportedCharsets = ref<string[]>(['UTF-8', 'GB18030'])
   const builtinCleanDefs = ref<BuiltinCleanDef[]>([])
   const metadataLoaded = ref(false)
-  const isOpening = ref(false)
-  const isAddingBook = ref(false)
-  const isBusy = ref(false)
-  const isExecuting = ref(false)
 
-  const preview = createNodePreviewFlow(snapshot, (err) => noticeStore.showError(err))
-
-  const selectedNode = computed<OutlineNode | null>(() => {
-    if (!snapshot.value || !selectedNodeId.value) return null
-    return snapshot.value.outline.nodes.find((n) => n.id === selectedNodeId.value) ?? null
+  // 严格无环装配顺序：library -> state -> preview -> editor -> chapters -> book。
+  const libraryFlow = createLibraryFlow({
+    onError: (err, fallback) => noticeStore.showError(err, fallback),
+    onInfo: (msg) => noticeStore.showInfo(msg),
+    onSuccess: (msg) => noticeStore.showSuccess(msg),
   })
 
-  const previewNode = computed<OutlineNode | null>(() => {
-    if (!snapshot.value || !preview.previewNodeId.value) return null
-    return snapshot.value.outline.nodes.find((n) => n.id === preview.previewNodeId.value) ?? null
+  const state = createWorkbenchState(libraryFlow.upsertBookFromManifest)
+  const preview = createChapterPreviewFlow(state, (err) => noticeStore.showError(err))
+  const editorFlow = createChapterEditorFlow(state, preview, (err) => noticeStore.showError(err))
+
+  const chaptersFlow = createWorkbenchChaptersFlow(state, preview, editorFlow, {
+    onError: (err) => noticeStore.showError(err),
+    onInfo: (msg, options) => noticeStore.showInfo(msg, options),
+    onSuccess: (msg) => noticeStore.showSuccess(msg),
   })
 
-  const activeBookName = computed(() => {
-    const snap = snapshot.value
-    if (!snap) return ''
-    if (!snap.isMerge && snap.source.path) {
-      const matched = recentFlow.recentFiles.value.find((item) => item.path === snap.source.path)
-      if (matched?.name) return matched.name
-    }
-    return snap.source.name
-  })
-
-  const dispositionBlockReason = computed<DispositionBlockReason | null>(() =>
-    snapshot.value
-      ? validateDispositions(snapshot.value.outline.nodes, snapshot.value.edits)
-      : null,
-  )
-
-  const blockingReasonKey = computed<string | null>(() => {
-    if (!snapshot.value) return null
-    if (dispositionBlockReason.value) return `workbench.blocking.${dispositionBlockReason.value}`
-    const issue = validateRecipeDraft(recipe.value)
-    if (issue) return `workbench.blocking.${issue}`
-    return snapshot.value.planError || null
-  })
-
-  const isReadyToExecute = computed(
-    () =>
-      Boolean(snapshot.value) &&
-      !isExecuting.value &&
-      !blockingReasonKey.value &&
-      Boolean(snapshot.value?.plan && snapshot.value.plan.files.length > 0),
-  )
-
-  const canExecute = computed(() => isReadyToExecute.value && !isBusy.value)
-
-  const activeFilterMatchedIds = computed<ReadonlySet<string> | null>(() => {
-    const filter = recipe.value.filter
-    const ids = snapshot.value?.plan?.matchedNodeIds
-    if (!filter || filter.conditions.length === 0 || !ids) return null
-    return new Set(ids)
-  })
-
-  const sessionFlow = createWorkbenchSessionFlow({
-    snapshot,
-    recipe,
-    selectedRecipeId,
-    selectedNodeId,
-    selectedNodeIds,
-    ignoredDiagnosticCodes,
-    highlightLine,
-    diagnosticsOpen,
-    batchSelectMode,
-    isOpening,
-    isBusy,
-    isExecuting,
-    canExecute,
-    previewMode: preview.previewMode,
-    clearPreview: preview.clearPreview,
-    loadNodePreview: preview.loadNodePreview,
-    loadOutputPreview: preview.loadOutputPreview,
-    refreshRecentFiles: recentFlow.refreshRecentFiles,
+  const bookFlow = createWorkbenchBookFlow(state, preview, editorFlow, {
     getSettings: () => settingsStore.settings,
     getPresetById: (id) => presetsStore.getById(id),
     savePresetItem: (item) => presetsStore.saveItem(item),
@@ -135,26 +62,37 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     onSuccess: (msg, options) => noticeStore.showSuccess(msg, options),
   })
 
-  const editsFlow = createWorkbenchEditsFlow({
-    snapshot,
-    selectedNodeId,
-    selectedNodeIds,
-    highlightLine,
-    batchSelectMode,
-    acceptSnapshot: sessionFlow.acceptSnapshot,
-    loadNodePreview: preview.loadNodePreview,
-    recomputePlan: sessionFlow.recomputePlan,
-    onError: (err) => noticeStore.showError(err),
+  const activeBook = computed(() => state.bookState.value?.book ?? null)
+  const activeBookId = computed(() => state.bookState.value?.book.id ?? null)
+  const activeBookName = computed(() => state.bookState.value?.book.name ?? '')
+  const chapters = computed<ChapterEntry[]>(() => state.bookState.value?.outline.chapters ?? [])
+  const trashedChapters = computed(() => state.bookState.value?.outline.trash ?? [])
+
+  const selectedChapter = computed<ChapterEntry | null>(() => {
+    const id = state.selectedChapterId.value
+    return id ? (chapters.value.find((ch) => ch.id === id) ?? null) : null
+  })
+
+  const previewChapter = computed<ChapterEntry | null>(() => {
+    const id = preview.previewChapterId.value
+    return id ? (chapters.value.find((ch) => ch.id === id) ?? null) : null
+  })
+
+  const activeFilterMatchedIds = computed<ReadonlySet<string> | null>(() => {
+    const filter = state.recipe.value.filter
+    const ids = state.plan.value?.matchedNodeIds
+    if (!filter || filter.conditions.length === 0 || !ids) return null
+    return new Set(ids)
   })
 
   const loadMetadata = async (): Promise<void> => {
     try {
-      const [recent, charsets, cleanDefs] = await Promise.all([
-        workbenchApi.listRecent(),
+      const [booksList, charsets, cleanDefs] = await Promise.all([
+        workbenchApi.listBooks(),
         workbenchApi.supportedCharsets(),
         workbenchApi.builtinCleanRules(),
       ])
-      recentFlow.setRecentFiles(recent)
+      libraryFlow.setBooks(booksList)
       supportedCharsets.value = charsets
       builtinCleanDefs.value = cleanDefs
       metadataLoaded.value = true
@@ -163,31 +101,58 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     }
   }
 
-  const setPreviewMode = (mode: PreviewViewMode) => {
+  const updateBookMeta = async (bookId: string, patch: BookMetadataPatch): Promise<boolean> => {
+    const manifest = await libraryFlow.updateBookMeta(bookId, patch)
+    if (!manifest) return false
+    if (state.bookState.value && state.bookState.value.book.id === manifest.id) {
+      state.bookState.value = { ...state.bookState.value, book: manifest }
+    }
+    return true
+  }
+
+  const deleteBook = async (bookId: string): Promise<boolean> => {
+    const ok = await libraryFlow.deleteBook(bookId)
+    if (ok && state.isCurrent(bookId)) {
+      // 书籍已从书库删除，先丢弃本地未保存草稿，避免 closeBook 尝试向已删书籍落盘报错。
+      editorFlow.clearEditor()
+      await bookFlow.closeBook()
+    }
+    return ok
+  }
+
+  const setPreviewMode = async (mode: PreviewViewMode) => {
+    if (
+      preview.previewMode.value === 'source' &&
+      editorFlow.contentMode.value === 'edit' &&
+      mode !== 'source'
+    ) {
+      await editorFlow.flushPendingEdit()
+    }
     preview.previewMode.value = mode
-    if (mode === 'output' && snapshot.value) {
-      void preview.loadOutputPreview(recipe.value)
+    if (mode === 'output' && state.bookState.value) {
+      void preview.loadOutputPreview(state.recipe.value)
     }
   }
 
-  const openOutputFilePreview = (target: OutputPreviewTarget) => {
+  const openOutputFilePreview = async (target: OutputPreviewTarget) => {
+    if (editorFlow.contentMode.value === 'edit') {
+      await editorFlow.flushPendingEdit()
+    }
     preview.previewMode.value = 'output'
-    void preview.loadOutputPreview(recipe.value, target)
+    void preview.loadOutputPreview(state.recipe.value, target)
   }
 
-  const jumpToLine = (line: number) => {
-    const node = snapshot.value?.outline.nodes.find(
-      (n) => line >= n.range.startLine && line <= n.range.endLine,
-    )
-    if (node) {
-      preview.previewMode.value = 'source'
-      editsFlow.selectNode(node.id, line)
+  const jumpToChapterLine = (chapterId: string, line: number) => {
+    preview.previewMode.value = 'source'
+    if (editorFlow.contentMode.value === 'edit') {
+      void editorFlow.setContentMode('raw')
     }
+    chaptersFlow.selectChapter(chapterId, line)
   }
 
   const ignoreDiagnosticCode = (code: string) => {
-    if (!ignoredDiagnosticCodes.value.includes(code)) {
-      ignoredDiagnosticCodes.value = [...ignoredDiagnosticCodes.value, code]
+    if (!state.ignoredDiagnosticCodes.value.includes(code)) {
+      state.ignoredDiagnosticCodes.value = [...state.ignoredDiagnosticCodes.value, code]
     }
   }
 
@@ -195,52 +160,48 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     stepPanelCollapsed.value = !stepPanelCollapsed.value
   }
 
-  const addRecentBook = async (path: string, meta: BookMetadataPatch): Promise<boolean> => {
-    isAddingBook.value = true
-    try {
-      const ok = await recentFlow.addRecentBook(path, meta)
-      if (ok) {
-        noticeStore.showSuccess(t('workbench.bookDialog.addedNotice'))
-      }
-      return ok
-    } finally {
-      isAddingBook.value = false
-    }
-  }
-
-  const updateRecentMetadata = async (path: string, patch: BookMetadataPatch): Promise<boolean> => {
-    const ok = await recentFlow.updateRecentMetadata(path, patch)
-    if (ok) {
-      noticeStore.showSuccess(t('workbench.bookDialog.updatedNotice'))
-    }
-    return ok
-  }
-
   return {
-    snapshot,
-    recipe,
-    selectedRecipeId,
-    selectedNodeId,
-    selectedNodeIds,
-    selectedNode,
-    previewNode,
+    bookState: state.bookState,
+    activeBook,
+    activeBookId,
     activeBookName,
+    chapters,
+    trashedChapters,
+    recipe: state.recipe,
+    selectedRecipeId: state.selectedRecipeId,
+    selectedChapterId: state.selectedChapterId,
+    selectedChapterIds: state.selectedChapterIds,
+    selectedChapter,
+    previewChapter,
+    plan: state.plan,
+    planError: state.planError,
+    cleanReport: state.cleanReport,
     activeStep,
     stepPanelCollapsed,
-    diagnosticsOpen,
-    ignoredDiagnosticCodes,
+    diagnosticsOpen: state.diagnosticsOpen,
+    ignoredDiagnosticCodes: state.ignoredDiagnosticCodes,
     previewMode: preview.previewMode,
-    diffMode: preview.diffMode,
-    highlightLine,
-    batchSelectMode,
-    recentFiles: recentFlow.recentFiles,
+    contentMode: editorFlow.contentMode,
+    editorChapterId: editorFlow.editorChapterId,
+    editorHasTitleLine: editorFlow.editorHasTitleLine,
+    draftTitle: editorFlow.draftTitle,
+    draftBody: editorFlow.draftBody,
+    editorStatus: editorFlow.editorStatus,
+    editorLoading: editorFlow.editorLoading,
+    editorOversize: editorFlow.editorOversize,
+    editorError: editorFlow.editorError,
+    isEditorDirty: editorFlow.isEditorDirty,
+    highlightLine: state.highlightLine,
+    batchSelectMode: state.batchSelectMode,
+    books: libraryFlow.books,
+    isImporting: libraryFlow.isImporting,
+    isDeletingBook: libraryFlow.isDeletingBook,
     supportedCharsets,
     builtinCleanDefs,
     metadataLoaded,
-    isOpening,
-    isAddingBook,
-    isBusy,
-    isExecuting,
+    isOpening: state.isOpening,
+    isBusy: state.isBusy,
+    isExecuting: state.isExecuting,
     previewLines: preview.previewLines,
     previewStartLine: preview.previewStartLine,
     previewEndLine: preview.previewEndLine,
@@ -252,43 +213,50 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     activeOutputTarget: preview.activeOutputTarget,
     outputPreview: preview.outputPreview,
     outputPreviewLoading: preview.outputPreviewLoading,
-    blockingReasonKey,
-    isReadyToExecute,
-    canExecute,
+    blockingReasonKey: state.blockingReasonKey,
+    isReadyToExecute: state.isReadyToExecute,
+    canExecute: state.canExecute,
     activeFilterMatchedIds,
-    acceptSnapshot: sessionFlow.acceptSnapshot,
     loadMetadata,
-    loadNodePreview: preview.loadNodePreview,
+    refreshBooks: libraryFlow.refreshBooks,
+    parseBookFilename: libraryFlow.parseBookFilename,
+    importBook: libraryFlow.importBook,
+    importBookPaths: libraryFlow.importBookPaths,
+    updateBookMeta,
+    deleteBook,
+    openBook: bookFlow.openBook,
+    closeBook: bookFlow.closeBook,
+    loadChapterPreview: preview.loadChapterPreview,
     loadMorePreview: preview.loadMorePreview,
     loadPrevPreview: preview.loadPrevPreview,
     setPreviewMode,
+    setContentMode: editorFlow.setContentMode,
+    updateDraft: editorFlow.updateDraft,
+    flushPendingEdit: editorFlow.flushPendingEdit,
     openOutputFilePreview,
-    selectNode: editsFlow.selectNode,
-    toggleNodeSelection: editsFlow.toggleNodeSelection,
-    selectNodeRange: editsFlow.selectNodeRange,
-    clearMultiSelection: editsFlow.clearMultiSelection,
-    selectAdjacentNode: editsFlow.selectAdjacentNode,
-    jumpToLine,
-    openFile: sessionFlow.openFile,
-    parseBookFilename: recentFlow.parseBookFilename,
-    addRecentBook,
-    updateRecentMetadata,
-    removeRecentFile: recentFlow.removeRecentFile,
-    clearRecentFiles: recentFlow.clearRecentFiles,
-    attachSessionSnapshot: sessionFlow.attachSessionSnapshot,
-    closeSession: sessionFlow.closeSession,
-    setEncoding: sessionFlow.setEncoding,
-    recomputeRecognition: sessionFlow.recomputeRecognition,
-    setDispositions: editsFlow.setDispositions,
-    mergeSelectedNodes: editsFlow.mergeSelectedNodes,
-    editNode: editsFlow.editNode,
-    addManualSplit: editsFlow.addManualSplit,
-    removeManualSplit: editsFlow.removeManualSplit,
-    previewClean: sessionFlow.previewClean,
-    recomputePlan: sessionFlow.recomputePlan,
-    applyPresetRecipe: sessionFlow.applyPresetRecipe,
-    saveCurrentAsRecipe: sessionFlow.saveCurrentAsRecipe,
-    execute: sessionFlow.execute,
+    selectChapter: chaptersFlow.selectChapter,
+    toggleChapterSelection: chaptersFlow.toggleChapterSelection,
+    selectChapterRange: chaptersFlow.selectChapterRange,
+    clearMultiSelection: chaptersFlow.clearMultiSelection,
+    selectAdjacentChapter: chaptersFlow.selectAdjacentChapter,
+    jumpToChapterLine,
+    editChapterMeta: chaptersFlow.editChapterMeta,
+    splitChapter: chaptersFlow.splitChapter,
+    mergeChapters: chaptersFlow.mergeChapters,
+    mergeSelectedChapters: chaptersFlow.mergeSelectedChapters,
+    attachChapter: chaptersFlow.attachChapter,
+    deleteChapters: chaptersFlow.deleteChapters,
+    restoreChapters: chaptersFlow.restoreChapters,
+    emptyTrash: chaptersFlow.emptyTrash,
+    inspectReRecognizeImpact: bookFlow.inspectReRecognizeImpact,
+    reRecognize: bookFlow.reRecognize,
+    previewClean: preview.previewClean,
+    applyClean: bookFlow.applyClean,
+    recomputePlan: preview.recomputePlan,
+    saveRecipe: bookFlow.saveRecipe,
+    applyPresetRecipe: bookFlow.applyPresetRecipe,
+    saveCurrentAsRecipe: bookFlow.saveCurrentAsRecipe,
+    executeExport: bookFlow.executeExport,
     ignoreDiagnosticCode,
     toggleStepPanel,
   }

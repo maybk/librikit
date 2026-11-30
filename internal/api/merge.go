@@ -3,12 +3,12 @@ package api
 import (
 	"context"
 
+	"librikit/internal/library"
 	"librikit/internal/service"
-	"librikit/internal/session"
 	"librikit/libricore/merge"
 )
 
-// MergeAPI 暴露给前端的多文件扫描与合并预览会话入口。
+// MergeAPI 暴露给前端的多文件扫描、单文件首段预览与合并入库入口。
 type MergeAPI struct {
 	svc *service.Service
 }
@@ -26,6 +26,6 @@ func (a *MergeAPI) PreviewFile(path, encoding string) (service.FilePreviewResult
 	return a.svc.PreviewMergeFile(context.Background(), path, encoding)
 }
 
-func (a *MergeAPI) Open(req service.MergeOpenRequest) (session.Snapshot, error) {
-	return a.svc.OpenMergeSession(context.Background(), req)
+func (a *MergeAPI) ImportMerged(req service.MergeOpenRequest) (library.BookState, error) {
+	return a.svc.ImportMergedBook(context.Background(), req)
 }

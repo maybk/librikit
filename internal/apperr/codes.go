@@ -17,6 +17,13 @@ const (
 	CodeElevationRequired  Code = "elevation_required"
 	CodeElevationCancelled Code = "elevation_cancelled"
 
+	// 受管书库与章节编辑错误码。
+	CodeBookBusy                  Code = "book.busy"
+	CodeBookRevisionConflict      Code = "book.revision_conflict"
+	CodeChapterTooLargeToEdit     Code = "book.chapter_too_large"
+	CodeLastChapterProtected      Code = "book.last_chapter"
+	CodeResetConfirmationRequired Code = "book.reset_confirmation_required"
+
 	// 任务与预设错误码。
 	CodeTaskInterrupted Code = "task.interrupted"
 	CodeTaskQueueFull   Code = "task.queue_full"
@@ -83,6 +90,11 @@ func AllCodes() []Code {
 		CodeBusy,
 		CodeElevationRequired,
 		CodeElevationCancelled,
+		CodeBookBusy,
+		CodeBookRevisionConflict,
+		CodeChapterTooLargeToEdit,
+		CodeLastChapterProtected,
+		CodeResetConfirmationRequired,
 		CodeTaskInterrupted,
 		CodeTaskQueueFull,
 		CodeTaskStorage,
