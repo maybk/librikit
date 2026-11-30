@@ -165,29 +165,29 @@ func (m *Manager) SaveChapterContent(
 	bookID, chapterID string,
 	title *string,
 	body string,
-) (BookState, error) {
+) (ChapterMutationResult, error) {
 	normBody := normalizeLF(body)
 	if len(normBody) > MaxSaveChapterBytes {
-		return BookState{}, apperr.New(apperr.CodeChapterTooLargeToEdit, "chapter body exceeds save limit")
+		return ChapterMutationResult{}, apperr.New(apperr.CodeChapterTooLargeToEdit, "chapter body exceeds save limit")
 	}
 
 	unlock, err := m.lockBook(bookID)
 	if err != nil {
-		return BookState{}, err
+		return ChapterMutationResult{}, err
 	}
 	defer unlock()
 
 	dir, err := m.bookDir(bookID)
 	if err != nil {
-		return BookState{}, err
+		return ChapterMutationResult{}, err
 	}
 	state, err := m.loadStateLocked(bookID)
 	if err != nil {
-		return BookState{}, err
+		return ChapterMutationResult{}, err
 	}
 	idx := findChapterIndex(state.Outline.Chapters, chapterID)
 	if idx < 0 {
-		return BookState{}, apperr.New(apperr.CodeNotFound, "chapter not found").WithParam("chapterId", chapterID)
+		return ChapterMutationResult{}, apperr.New(apperr.CodeNotFound, "chapter not found").WithParam("chapterId", chapterID)
 	}
 
 	ch := &state.Outline.Chapters[idx]
@@ -204,19 +204,19 @@ func (m *Manager) SaveChapterContent(
 		}
 	}
 	if !bodyChanged && !titleChanged {
-		return state, nil
+		return ChapterMutationResult{Book: state.Book, Chapter: *ch}, nil
 	}
 
 	if bodyChanged {
 		if err := ensureBaselineLocked(dir, ch); err != nil {
-			return BookState{}, err
+			return ChapterMutationResult{}, err
 		}
 		chPath, pathErr := chapterFilePath(dir, chapterID)
 		if pathErr != nil {
-			return BookState{}, pathErr
+			return ChapterMutationResult{}, pathErr
 		}
 		if err := storage.WritePrivateFile(chPath, bodyBytes); err != nil {
-			return BookState{}, apperr.Wrap(apperr.CodeInternal, "save chapter body", err)
+			return ChapterMutationResult{}, apperr.Wrap(apperr.CodeInternal, "save chapter body", err)
 		}
 		ch.Lines = countTextLines(normBody)
 		ch.Bytes = int64(len(bodyBytes))
@@ -233,12 +233,12 @@ func (m *Manager) SaveChapterContent(
 	state.Book.UpdatedAt = now
 
 	if err := writeJSONPrivate(filepath.Join(dir, outlineFileName), state.Outline); err != nil {
-		return BookState{}, apperr.Wrap(apperr.CodeInternal, "save book outline", err)
+		return ChapterMutationResult{}, apperr.Wrap(apperr.CodeInternal, "save book outline", err)
 	}
 	if err := writeJSONPrivate(filepath.Join(dir, manifestFileName), state.Book); err != nil {
-		return BookState{}, apperr.Wrap(apperr.CodeInternal, "save book manifest", err)
+		return ChapterMutationResult{}, apperr.Wrap(apperr.CodeInternal, "save book manifest", err)
 	}
-	return state, nil
+	return ChapterMutationResult{Book: state.Book, Chapter: *ch}, nil
 }
 
 // EditChapterMeta 更新单章的展示标题与/或层级，不改写正文文件。
@@ -246,27 +246,27 @@ func (m *Manager) EditChapterMeta(
 	bookID, chapterID string,
 	title *string,
 	level *libricore.Level,
-) (BookState, error) {
+) (ChapterMutationResult, error) {
 	if level != nil && !level.Valid() {
-		return BookState{}, apperr.New(apperr.CodeInvalidConfig, "invalid chapter level")
+		return ChapterMutationResult{}, apperr.New(apperr.CodeInvalidConfig, "invalid chapter level")
 	}
 	unlock, err := m.lockBook(bookID)
 	if err != nil {
-		return BookState{}, err
+		return ChapterMutationResult{}, err
 	}
 	defer unlock()
 
 	dir, err := m.bookDir(bookID)
 	if err != nil {
-		return BookState{}, err
+		return ChapterMutationResult{}, err
 	}
 	state, err := m.loadStateLocked(bookID)
 	if err != nil {
-		return BookState{}, err
+		return ChapterMutationResult{}, err
 	}
 	idx := findChapterIndex(state.Outline.Chapters, chapterID)
 	if idx < 0 {
-		return BookState{}, apperr.New(apperr.CodeNotFound, "chapter not found").WithParam("chapterId", chapterID)
+		return ChapterMutationResult{}, apperr.New(apperr.CodeNotFound, "chapter not found").WithParam("chapterId", chapterID)
 	}
 	ch := &state.Outline.Chapters[idx]
 	changed := false
@@ -291,7 +291,7 @@ func (m *Manager) EditChapterMeta(
 		levelChanged = true
 	}
 	if !changed {
-		return state, nil
+		return ChapterMutationResult{Book: state.Book, Chapter: *ch}, nil
 	}
 
 	now := m.nowRFC3339()
@@ -302,12 +302,12 @@ func (m *Manager) EditChapterMeta(
 	state.Book.UpdatedAt = now
 
 	if err := writeJSONPrivate(filepath.Join(dir, outlineFileName), state.Outline); err != nil {
-		return BookState{}, apperr.Wrap(apperr.CodeInternal, "save book outline", err)
+		return ChapterMutationResult{}, apperr.Wrap(apperr.CodeInternal, "save book outline", err)
 	}
 	if err := writeJSONPrivate(filepath.Join(dir, manifestFileName), state.Book); err != nil {
-		return BookState{}, apperr.Wrap(apperr.CodeInternal, "save book manifest", err)
+		return ChapterMutationResult{}, apperr.Wrap(apperr.CodeInternal, "save book manifest", err)
 	}
-	return state, nil
+	return ChapterMutationResult{Book: state.Book, Chapter: *ch}, nil
 }
 
 func findChapterIndex(chapters []ChapterEntry, id string) int {

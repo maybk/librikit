@@ -45,7 +45,11 @@ export const useWorkbenchStore = defineStore('workbench', () => {
   })
 
   const state = createWorkbenchState(libraryFlow.upsertBookFromManifest)
-  const preview = createChapterPreviewFlow(state, (err) => noticeStore.showError(err))
+  const preview = createChapterPreviewFlow(
+    state,
+    (err) => noticeStore.showError(err),
+    () => activeStep.value === 'clean',
+  )
   const editorFlow = createChapterEditorFlow(state, preview, (err) => noticeStore.showError(err))
   const diffFlow = createChapterDiffFlow(state, preview, editorFlow, {
     onError: (err) => noticeStore.showError(err),
@@ -136,8 +140,17 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     }
     if (mode !== 'source') diffFlow.closeChapterDiff()
     preview.previewMode.value = mode
-    if (mode === 'output' && state.bookState.value) {
+    if (mode === 'diff' && state.bookState.value) {
+      void preview.ensureCleanPreview()
+    } else if (mode === 'output' && state.bookState.value) {
       void preview.loadOutputPreview(state.recipe.value)
+    }
+  }
+
+  const setActiveStep = (step: WorkbenchStepKey) => {
+    activeStep.value = step
+    if (step === 'clean' && state.bookState.value) {
+      void preview.ensureCleanPreview()
     }
   }
 
@@ -248,6 +261,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     loadMorePreview: preview.loadMorePreview,
     loadPrevPreview: preview.loadPrevPreview,
     setPreviewMode,
+    setActiveStep,
     setContentMode,
     updateDraft: editorFlow.updateDraft,
     flushPendingEdit: editorFlow.flushPendingEdit,

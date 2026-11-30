@@ -1,9 +1,9 @@
 import type { HeadingLevel } from '@/types/recipe'
 import type {
-  BookState,
   ChapterDiff,
   ChapterEditContent,
   ChapterEntry,
+  ChapterMutationResult,
   ChapterWindow,
   RevertChapterHunkResult,
 } from '@/types/workbench'
@@ -101,7 +101,7 @@ export function savePreviewChapterContent(
   chapterId: string,
   title: string | null,
   body: string,
-): { state: BookState; changed: boolean } {
+): { result: ChapterMutationResult; changed: boolean } {
   const ch = rec.outline.chapters.find((c) => c.id === chapterId)
   if (!ch) throw new Error(JSON.stringify({ code: 'not_found' }))
   const norm = body.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
@@ -110,7 +110,7 @@ export function savePreviewChapterContent(
   const titleChanged = Boolean(nextTitle && nextTitle !== ch.title)
   const bodyChanged = norm !== prevBody
   if (!bodyChanged && !titleChanged) {
-    return { state: deepClone({ book: rec.book, outline: rec.outline }), changed: false }
+    return { result: deepClone({ book: rec.book, chapter: ch }), changed: false }
   }
   if (bodyChanged && !rec.baselines.has(chapterId)) {
     if (ch.originalSha256 && ch.contentSha256 === ch.originalSha256) {
@@ -135,7 +135,7 @@ export function savePreviewChapterContent(
   )
   rec.book.revision += 1
   rec.book.updatedAt = now
-  return { state: deepClone({ book: rec.book, outline: rec.outline }), changed: true }
+  return { result: deepClone({ book: rec.book, chapter: ch }), changed: true }
 }
 
 export function editPreviewChapterMeta(
@@ -143,7 +143,7 @@ export function editPreviewChapterMeta(
   chapterId: string,
   title: string | null,
   level: HeadingLevel | null,
-): BookState {
+): ChapterMutationResult {
   const ch = rec.outline.chapters.find((c) => c.id === chapterId)
   if (!ch) throw new Error(JSON.stringify({ code: 'not_found' }))
   if (title !== null && title.trim()) ch.title = title.trim()
@@ -161,7 +161,7 @@ export function editPreviewChapterMeta(
   )
   rec.book.revision += 1
   rec.book.updatedAt = now
-  return deepClone({ book: rec.book, outline: rec.outline })
+  return deepClone({ book: rec.book, chapter: ch })
 }
 
 export function diffPreviewChapter(rec: PreviewBookRecord, chapterId: string): ChapterDiff {
@@ -232,7 +232,8 @@ export function revertPreviewChapterHunk(
   rec.book.revision += 1
   rec.book.updatedAt = now
   return {
-    state: deepClone({ book: rec.book, outline: rec.outline }),
+    book: deepClone(rec.book),
+    chapter: deepClone(ch),
     diff: diffPreviewChapter(rec, chapterId),
   }
 }
@@ -240,7 +241,7 @@ export function revertPreviewChapterHunk(
 export function revertPreviewChapter(
   rec: PreviewBookRecord,
   chapterId: string,
-): { state: BookState; changed: boolean } {
+): { result: ChapterMutationResult; changed: boolean } {
   const ch = rec.outline.chapters.find((c) => c.id === chapterId)
   if (!ch) throw new Error(JSON.stringify({ code: 'not_found' }))
   let changed = false
@@ -258,7 +259,7 @@ export function revertPreviewChapter(
     changed = true
   }
   if (!changed && !ch.edited) {
-    return { state: deepClone({ book: rec.book, outline: rec.outline }), changed: false }
+    return { result: deepClone({ book: rec.book, chapter: ch }), changed: false }
   }
   ch.edited = false
   const body = rec.bodies.get(chapterId) ?? ''
@@ -272,5 +273,5 @@ export function revertPreviewChapter(
   )
   rec.book.revision += 1
   rec.book.updatedAt = now
-  return { state: deepClone({ book: rec.book, outline: rec.outline }), changed: true }
+  return { result: deepClone({ book: rec.book, chapter: ch }), changed: true }
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"unicode"
 
@@ -22,6 +23,19 @@ type compiledCondition struct {
 	literalSeq []rune
 }
 
+// NeedsDocument 报告过滤条件是否必须读取正文磁盘内容；仅按标题过滤时可零 I/O 纯内存执行。
+func NeedsDocument(spec *libricore.FilterSpec) bool {
+	if spec == nil {
+		return false
+	}
+	for _, c := range spec.Conditions {
+		if c.Scope != libricore.FilterScopeTitle {
+			return true
+		}
+	}
+	return false
+}
+
 // Evaluate 对编译后的章节单元执行 AND/OR 条件过滤；spec 为 nil 时原样透传。
 func Evaluate(
 	ctx context.Context,
@@ -35,11 +49,12 @@ func Evaluate(
 	if spec == nil {
 		return units, nil
 	}
-	if doc == nil {
-		return nil, libricore.NewError(libricore.CodeInputEmpty, "nil document for filter")
-	}
 	if err := spec.Validate(); err != nil {
 		return nil, err
+	}
+	needDoc := NeedsDocument(spec)
+	if needDoc && doc == nil {
+		return nil, libricore.NewError(libricore.CodeInputEmpty, "nil document for filter")
 	}
 
 	compiled := make([]compiledCondition, len(spec.Conditions))
@@ -61,18 +76,24 @@ func Evaluate(
 		compiled[i] = cc
 	}
 
-	reader, err := doc.OpenReader()
-	if err != nil {
-		return nil, err
+	var reader *os.File
+	var seqReader *textio.SequentialReader
+	if needDoc {
+		var err error
+		reader, err = doc.OpenReader()
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = reader.Close() }()
+		seqReader = doc.NewSequentialReader(reader)
 	}
-	defer func() { _ = reader.Close() }()
 
 	matched := make([]libricore.CompiledUnit, 0, len(units))
 	for _, u := range units {
 		if err := ctx.Err(); err != nil {
 			return nil, libricore.WrapError(libricore.CodeCanceled, "filter canceled", err)
 		}
-		ok, err := matchUnit(ctx, doc, reader, u, spec.Operator, compiled)
+		ok, err := matchUnit(ctx, doc, reader, seqReader, u, spec.Operator, compiled)
 		if err != nil {
 			return nil, err
 		}
@@ -90,12 +111,13 @@ func matchUnit(
 	ctx context.Context,
 	doc *textio.Document,
 	reader io.ReaderAt,
+	seqReader *textio.SequentialReader,
 	unit libricore.CompiledUnit,
 	operator string,
 	conditions []compiledCondition,
 ) (bool, error) {
 	for _, cc := range conditions {
-		hit, err := matchCondition(ctx, doc, reader, unit, cc)
+		hit, err := matchCondition(ctx, doc, reader, seqReader, unit, cc)
 		if err != nil {
 			return false, err
 		}
@@ -116,6 +138,7 @@ func matchCondition(
 	ctx context.Context,
 	doc *textio.Document,
 	reader io.ReaderAt,
+	seqReader *textio.SequentialReader,
 	unit libricore.CompiledUnit,
 	cc compiledCondition,
 ) (bool, error) {
@@ -139,7 +162,7 @@ func matchCondition(
 			continue
 		}
 		if cc.spec.Regex {
-			hit, err := matchLinesRegex(ctx, doc, reader, startLine, rng.EndLine, cc.re)
+			hit, err := matchLinesRegex(ctx, doc, reader, seqReader, startLine, rng.EndLine, cc.re)
 			if err != nil || hit {
 				return hit, err
 			}
@@ -171,14 +194,22 @@ func matchString(cc compiledCondition, text string) (bool, error) {
 	return matchStreamLiteral(context.Background(), strings.NewReader(text), cc)
 }
 
-func matchLinesRegex(ctx context.Context, doc *textio.Document, reader io.ReaderAt, startLine, endLine int, re *regexp2.Regexp) (bool, error) {
+func matchLinesRegex(ctx context.Context, doc *textio.Document, reader io.ReaderAt, seqReader *textio.SequentialReader, startLine, endLine int, re *regexp2.Regexp) (bool, error) {
 	for i := startLine; i <= endLine; i++ {
 		if i%4096 == 0 {
 			if err := ctx.Err(); err != nil {
 				return false, libricore.WrapError(libricore.CodeCanceled, "filter canceled", err)
 			}
 		}
-		line, err := doc.ReadLineAt(reader, i)
+		var (
+			line string
+			err  error
+		)
+		if seqReader != nil {
+			line, err = seqReader.ReadLine(i)
+		} else {
+			line, err = doc.ReadLineAt(reader, i)
+		}
 		if err != nil {
 			return false, err
 		}

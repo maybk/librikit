@@ -1,11 +1,13 @@
 package library
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"librikit/internal/apperr"
 	"librikit/internal/storage"
@@ -18,6 +20,7 @@ import (
 const (
 	maxFirstHitsPerRule = 20
 	maxDiffSamplesRule  = 20
+	maxCleanChapterSize = MaxSaveChapterBytes * 4
 )
 
 // InspectReRecognizeImpact 返回当前书籍执行重识别或切换编码前会受影响的编辑/清洗/回收站数量。
@@ -96,10 +99,10 @@ func (m *Manager) ReRecognize(
 	defer stage.cleanup()
 
 	stagedOrig := stage.path(rawDirName, originalFileName)
-	if _, _, err := storage.CopyFileContext(ctx, origSrc, stagedOrig, 0o600); err != nil {
+	if err := storage.LinkOrCopyStagedContext(ctx, origSrc, stagedOrig, 0o600); err != nil {
 		return BookState{}, impact, mapCopyError(err)
 	}
-	if err := copyOptionalFile(ctx, filepath.Join(dir, recipeFileName), stage.path(recipeFileName)); err != nil {
+	if err := linkOrCopyOptionalStagedFile(ctx, filepath.Join(dir, recipeFileName), stage.path(recipeFileName)); err != nil {
 		return BookState{}, impact, mapCopyError(err)
 	}
 
@@ -149,15 +152,42 @@ func (m *Manager) PreviewClean(ctx context.Context, bookID string, spec libricor
 	if err != nil {
 		return BookCleanReport{}, err
 	}
+	if !hasEnabledCleanRule(spec) {
+		if _, err := m.loadManifestAt(dir); err != nil {
+			return BookCleanReport{}, err
+		}
+		return BookCleanReport{Rules: []BookCleanRuleReport{}}, nil
+	}
 	state, err := m.loadStateLocked(bookID)
 	if err != nil {
 		return BookCleanReport{}, err
 	}
-	_, report, err := runCleanAcrossChapters(ctx, dir, state.Outline.Chapters, spec, false)
-	return report, err
+
+	acc := newCleanAccumulator(len(spec.Rules))
+	opts := defaultCleanOptions()
+	for _, ch := range state.Outline.Chapters {
+		if ctx.Err() != nil {
+			return BookCleanReport{}, libricore.WrapError(libricore.CodeCanceled, "clean canceled", ctx.Err())
+		}
+		chPath, err := chapterFilePath(dir, ch.ID)
+		if err != nil {
+			return BookCleanReport{}, err
+		}
+		raw, err := storage.ReadRegularFileBounded(chPath, maxCleanChapterSize)
+		if err != nil {
+			return BookCleanReport{}, apperr.Wrap(apperr.CodeInternal, "read chapter for clean", err)
+		}
+		_, rep, err := clean.ApplyLines(ctx, splitLinesNormalized(string(raw)), spec, opts)
+		if err != nil {
+			return BookCleanReport{}, err
+		}
+		acc.record(ch, rep)
+	}
+	return acc.finish(), nil
 }
 
-// ApplyClean 对受管书籍全部活跃章节执行清洗并通过可恢复目录替换事务原子落盘。
+// ApplyClean 对受管书籍全部活跃章节执行流式清洗并通过可恢复目录替换事务原子落盘：
+// 仅在命中首个改动章时惰性创建暂存目录，改动章流式直写、未改动章优先同卷硬链接，内存峰值控制在单章级别。
 func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.CleanSpec) (BookState, BookCleanReport, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -176,79 +206,98 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 	if err != nil {
 		return BookState{}, BookCleanReport{}, err
 	}
-
-	cleanedBodies, report, err := runCleanAcrossChapters(ctx, dir, state.Outline.Chapters, spec, true)
-	if err != nil {
-		return BookState{}, BookCleanReport{}, err
-	}
-	if !report.Changed {
-		return state, report, nil
+	if !hasEnabledCleanRule(spec) {
+		return state, BookCleanReport{Rules: []BookCleanRuleReport{}}, nil
 	}
 
-	stage, err := m.newBookStage("." + bookID + ".staged-clean-")
-	if err != nil {
-		return BookState{}, BookCleanReport{}, err
-	}
-	defer stage.cleanup()
-
-	if _, _, err := storage.CopyFileContext(ctx, filepath.Join(dir, rawDirName, originalFileName), stage.path(rawDirName, originalFileName), 0o600); err != nil {
-		return BookState{}, BookCleanReport{}, mapCopyError(err)
-	}
-	if err := copyOptionalFile(ctx, filepath.Join(dir, recipeFileName), stage.path(recipeFileName)); err != nil {
-		return BookState{}, BookCleanReport{}, mapCopyError(err)
-	}
-	for _, trashed := range state.Outline.Trash {
-		src, sErr := trashFilePath(dir, trashed.ID)
-		dst, dErr := trashFilePath(stage.dir, trashed.ID)
-		if sErr != nil {
-			return BookState{}, BookCleanReport{}, sErr
-		}
-		if dErr != nil {
-			return BookState{}, BookCleanReport{}, dErr
-		}
-		if err := copyOptionalFile(ctx, src, dst); err != nil {
-			return BookState{}, BookCleanReport{}, mapCopyError(err)
-		}
-		baseSrc, bsErr := baselineFilePath(dir, trashed.ID)
-		baseDst, bdErr := baselineFilePath(stage.dir, trashed.ID)
-		if bsErr == nil && bdErr == nil {
-			if info, statErr := os.Lstat(baseSrc); statErr == nil && info.Mode().IsRegular() {
-				if mkErr := os.MkdirAll(stage.path(baselinesDirName), 0o700); mkErr != nil {
-					return BookState{}, BookCleanReport{}, apperr.Wrap(apperr.CodeInternal, "prepare clean staging baselines dir", mkErr)
-				}
-				if err := copyOptionalFile(ctx, baseSrc, baseDst); err != nil {
-					return BookState{}, BookCleanReport{}, mapCopyError(err)
-				}
-			}
-		}
-	}
+	var stage *bookStage
+	defer func() {
+		stage.cleanup()
+	}()
 
 	now := m.nowRFC3339()
+	acc := newCleanAccumulator(len(spec.Rules))
+	opts := defaultCleanOptions()
+	bw := bufio.NewWriterSize(nil, stagedWriteBufferBytes)
 	nextChapters := make([]ChapterEntry, len(state.Outline.Chapters))
-	for i, ch := range state.Outline.Chapters {
-		next := ch
-		dstPath, pathErr := chapterFilePath(stage.dir, ch.ID)
-		if pathErr != nil {
-			return BookState{}, BookCleanReport{}, pathErr
+
+	ensureStage := func(priorCount int) error {
+		if stage != nil {
+			return nil
 		}
-		if updatedBody, ok := cleanedBodies[ch.ID]; ok {
-			rawBytes := []byte(updatedBody)
-			if err := storage.WritePrivateFile(dstPath, rawBytes); err != nil {
-				return BookState{}, BookCleanReport{}, apperr.Wrap(apperr.CodeInternal, "write cleaned chapter", err)
+		s, err := m.newBookStage("." + bookID + ".staged-clean-")
+		if err != nil {
+			return err
+		}
+		stage = s
+		if err := linkCleanStaticAssets(ctx, dir, stage, state.Outline.Trash); err != nil {
+			return err
+		}
+		for k := range priorCount {
+			prev := state.Outline.Chapters[k]
+			srcPath, sErr := chapterFilePath(dir, prev.ID)
+			if sErr != nil {
+				return sErr
 			}
-			next.Runes = countChapterRunes(next.Title, next.HasTitleLine, updatedBody)
-			next.Lines = countTextLines(updatedBody)
-			next.Bytes = int64(len(rawBytes))
-			next.ContentSHA256 = storage.SHA256Hex(rawBytes)
+			dstPath, dErr := chapterFilePath(stage.dir, prev.ID)
+			if dErr != nil {
+				return dErr
+			}
+			if err := storage.LinkOrCopyStagedContext(ctx, srcPath, dstPath, 0o600); err != nil {
+				return mapCopyError(err)
+			}
+		}
+		return nil
+	}
+
+	for i, ch := range state.Outline.Chapters {
+		if ctx.Err() != nil {
+			return BookState{}, BookCleanReport{}, libricore.WrapError(libricore.CodeCanceled, "clean canceled", ctx.Err())
+		}
+		chPath, err := chapterFilePath(dir, ch.ID)
+		if err != nil {
+			return BookState{}, BookCleanReport{}, err
+		}
+		raw, err := storage.ReadRegularFileBounded(chPath, maxCleanChapterSize)
+		if err != nil {
+			return BookState{}, BookCleanReport{}, apperr.Wrap(apperr.CodeInternal, "read chapter for clean", err)
+		}
+		outLines, rep, err := clean.ApplyLines(ctx, splitLinesNormalized(string(raw)), spec, opts)
+		if err != nil {
+			return BookState{}, BookCleanReport{}, err
+		}
+		acc.record(ch, rep)
+
+		next := ch
+		if rep.Changed {
+			if err := ensureStage(i); err != nil {
+				return BookState{}, BookCleanReport{}, err
+			}
+			dstPath, pathErr := chapterFilePath(stage.dir, ch.ID)
+			if pathErr != nil {
+				return BookState{}, BookCleanReport{}, pathErr
+			}
+			shaHex, nBytes, bodyRunes, writeErr := writeStagedLines(dstPath, outLines, bw)
+			if writeErr != nil {
+				return BookState{}, BookCleanReport{}, apperr.Wrap(apperr.CodeInternal, "write cleaned chapter", writeErr)
+			}
+			totalRunes := bodyRunes
+			if next.HasTitleLine {
+				totalRunes += utf8.RuneCountInString(next.Title)
+			}
+			next.Runes = totalRunes
+			next.Lines = len(outLines)
+			next.Bytes = nBytes
+			next.ContentSHA256 = shaHex
 			next.Cleaned = true
 			next.UpdatedAt = now
-		} else {
-			srcPath, sErr := chapterFilePath(dir, ch.ID)
-			if sErr != nil {
-				return BookState{}, BookCleanReport{}, sErr
+		} else if stage != nil {
+			dstPath, pathErr := chapterFilePath(stage.dir, ch.ID)
+			if pathErr != nil {
+				return BookState{}, BookCleanReport{}, pathErr
 			}
-			if _, _, cErr := storage.CopyFileContext(ctx, srcPath, dstPath, 0o600); cErr != nil {
-				return BookState{}, BookCleanReport{}, mapCopyError(cErr)
+			if err := storage.LinkOrCopyStagedContext(ctx, chPath, dstPath, 0o600); err != nil {
+				return BookState{}, BookCleanReport{}, mapCopyError(err)
 			}
 		}
 		// 全书清洗应用后以最新状态建立基线，避免全书数百章同时亮编辑蓝点（原件仍可通过重新识别恢复）。
@@ -256,6 +305,11 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 		next.OriginalDisplay = next.Title
 		next.Edited = false
 		nextChapters[i] = next
+	}
+
+	report := acc.finish()
+	if stage == nil || !report.Changed {
+		return state, report, nil
 	}
 
 	nextOutline := BookOutline{
@@ -277,126 +331,145 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 	return BookState{Book: nextBook, Outline: nextOutline}, report, nil
 }
 
-func runCleanAcrossChapters(
-	ctx context.Context,
-	bookDir string,
-	chapters []ChapterEntry,
-	spec libricore.CleanSpec,
-	collectBodies bool,
-) (map[string]string, BookCleanReport, error) {
-	if len(spec.Rules) == 0 {
-		return nil, BookCleanReport{Rules: []BookCleanRuleReport{}}, nil
+func linkCleanStaticAssets(ctx context.Context, dir string, stage *bookStage, trash []TrashedChapter) error {
+	if err := storage.LinkOrCopyStagedContext(ctx, filepath.Join(dir, rawDirName, originalFileName), stage.path(rawDirName, originalFileName), 0o600); err != nil {
+		return mapCopyError(err)
 	}
-
-	var bodies map[string]string
-	if collectBodies {
-		bodies = make(map[string]string)
+	if err := linkOrCopyOptionalStagedFile(ctx, filepath.Join(dir, recipeFileName), stage.path(recipeFileName)); err != nil {
+		return mapCopyError(err)
 	}
+	for _, trashed := range trash {
+		src, sErr := trashFilePath(dir, trashed.ID)
+		if sErr != nil {
+			return sErr
+		}
+		dst, dErr := trashFilePath(stage.dir, trashed.ID)
+		if dErr != nil {
+			return dErr
+		}
+		if err := linkOrCopyOptionalStagedFile(ctx, src, dst); err != nil {
+			return mapCopyError(err)
+		}
+		baseSrc, bsErr := baselineFilePath(dir, trashed.ID)
+		baseDst, bdErr := baselineFilePath(stage.dir, trashed.ID)
+		if bsErr == nil && bdErr == nil {
+			if info, statErr := os.Lstat(baseSrc); statErr == nil && info.Mode().IsRegular() {
+				if mkErr := os.MkdirAll(stage.path(baselinesDirName), 0o700); mkErr != nil {
+					return apperr.Wrap(apperr.CodeInternal, "prepare clean staging baselines dir", mkErr)
+				}
+				if err := linkOrCopyOptionalStagedFile(ctx, baseSrc, baseDst); err != nil {
+					return mapCopyError(err)
+				}
+			}
+		}
+	}
+	return nil
+}
 
-	ruleOrder := make([]string, 0, len(spec.Rules))
-	ruleMap := make(map[string]*BookCleanRuleReport, len(spec.Rules))
-	samplesPerRule := make(map[string]int, len(spec.Rules))
-	samples := make([]BookCleanDiffSample, 0)
-	diags := make([]libricore.Diagnostic, 0)
-	changedChapters := 0
-	anyChanged := false
+func hasEnabledCleanRule(spec libricore.CleanSpec) bool {
+	for _, r := range spec.Rules {
+		if r.Enabled {
+			return true
+		}
+	}
+	return false
+}
 
-	opts := clean.Options{
+func defaultCleanOptions() clean.Options {
+	return clean.Options{
 		IsHeadingCandidate: func(line string) bool {
 			return outline.IsCandidateLine(line, outline.DefaultMaxTitleRunes)
 		},
 	}
-
-	for _, ch := range chapters {
-		if ctx.Err() != nil {
-			return nil, BookCleanReport{}, libricore.WrapError(libricore.CodeCanceled, "clean canceled", ctx.Err())
-		}
-		chPath, err := chapterFilePath(bookDir, ch.ID)
-		if err != nil {
-			return nil, BookCleanReport{}, err
-		}
-		raw, err := storage.ReadRegularFileBounded(chPath, MaxSaveChapterBytes*4)
-		if err != nil {
-			return nil, BookCleanReport{}, apperr.Wrap(apperr.CodeInternal, "read chapter for clean", err)
-		}
-		lines := splitLinesNormalized(string(raw))
-		outLines, rep, err := clean.ApplyLines(ctx, lines, spec, opts)
-		if err != nil {
-			return nil, BookCleanReport{}, err
-		}
-
-		for _, rr := range rep.Rules {
-			agg, exists := ruleMap[rr.RuleID]
-			if !exists {
-				agg = &BookCleanRuleReport{RuleID: rr.RuleID}
-				ruleMap[rr.RuleID] = agg
-				ruleOrder = append(ruleOrder, rr.RuleID)
-			}
-			agg.Hits += rr.Hits
-			agg.LinesDel += rr.LinesDel
-			if agg.Err == "" && rr.Err != "" {
-				agg.Err = rr.Err
-			}
-			for _, ln := range rr.FirstLines {
-				if len(agg.FirstHits) >= maxFirstHitsPerRule {
-					break
-				}
-				agg.FirstHits = append(agg.FirstHits, BookCleanRuleHit{ChapterID: ch.ID, Line: ln})
-			}
-		}
-
-		for _, s := range rep.Samples {
-			if samplesPerRule[s.RuleID] >= maxDiffSamplesRule {
-				continue
-			}
-			samplesPerRule[s.RuleID]++
-			samples = append(samples, BookCleanDiffSample{
-				ChapterID:    ch.ID,
-				ChapterTitle: ch.Title,
-				RuleID:       s.RuleID,
-				Line:         s.Line,
-				Before:       s.Before,
-				After:        s.After,
-			})
-		}
-
-		for _, d := range rep.Diagnostics {
-			if len(diags) >= 100 {
-				break
-			}
-			mapped := d
-			mapped.NodeID = ch.ID
-			diags = append(diags, mapped)
-		}
-
-		if rep.Changed {
-			anyChanged = true
-			changedChapters++
-			if collectBodies {
-				bodies[ch.ID] = strings.Join(outLines, "\n")
-			}
-		}
-	}
-
-	rules := make([]BookCleanRuleReport, 0, len(ruleOrder))
-	for _, id := range ruleOrder {
-		rules = append(rules, *ruleMap[id])
-	}
-	return bodies, BookCleanReport{
-		Rules:           rules,
-		Changed:         anyChanged,
-		ChangedChapters: changedChapters,
-		Samples:         samples,
-		Diagnostics:     diags,
-	}, nil
 }
 
-func copyOptionalFile(ctx context.Context, src, dst string) error {
+type cleanAccumulator struct {
+	ruleOrder       []string
+	ruleMap         map[string]*BookCleanRuleReport
+	samplesPerRule  map[string]int
+	samples         []BookCleanDiffSample
+	diags           []libricore.Diagnostic
+	changedChapters int
+	anyChanged      bool
+}
+
+func newCleanAccumulator(ruleHint int) *cleanAccumulator {
+	return &cleanAccumulator{
+		ruleOrder:      make([]string, 0, ruleHint),
+		ruleMap:        make(map[string]*BookCleanRuleReport, ruleHint),
+		samplesPerRule: make(map[string]int, ruleHint),
+		samples:        make([]BookCleanDiffSample, 0),
+		diags:          make([]libricore.Diagnostic, 0),
+	}
+}
+
+func (a *cleanAccumulator) record(ch ChapterEntry, rep clean.Report) {
+	for _, rr := range rep.Rules {
+		agg, exists := a.ruleMap[rr.RuleID]
+		if !exists {
+			agg = &BookCleanRuleReport{RuleID: rr.RuleID}
+			a.ruleMap[rr.RuleID] = agg
+			a.ruleOrder = append(a.ruleOrder, rr.RuleID)
+		}
+		agg.Hits += rr.Hits
+		agg.LinesDel += rr.LinesDel
+		if agg.Err == "" && rr.Err != "" {
+			agg.Err = rr.Err
+		}
+		for _, ln := range rr.FirstLines {
+			if len(agg.FirstHits) >= maxFirstHitsPerRule {
+				break
+			}
+			agg.FirstHits = append(agg.FirstHits, BookCleanRuleHit{ChapterID: ch.ID, Line: ln})
+		}
+	}
+	for _, s := range rep.Samples {
+		if a.samplesPerRule[s.RuleID] >= maxDiffSamplesRule {
+			continue
+		}
+		a.samplesPerRule[s.RuleID]++
+		a.samples = append(a.samples, BookCleanDiffSample{
+			ChapterID:    ch.ID,
+			ChapterTitle: ch.Title,
+			RuleID:       s.RuleID,
+			Line:         s.Line,
+			Before:       s.Before,
+			After:        s.After,
+		})
+	}
+	for _, d := range rep.Diagnostics {
+		if len(a.diags) >= 100 {
+			break
+		}
+		mapped := d
+		mapped.NodeID = ch.ID
+		a.diags = append(a.diags, mapped)
+	}
+	if rep.Changed {
+		a.anyChanged = true
+		a.changedChapters++
+	}
+}
+
+func (a *cleanAccumulator) finish() BookCleanReport {
+	rules := make([]BookCleanRuleReport, 0, len(a.ruleOrder))
+	for _, id := range a.ruleOrder {
+		rules = append(rules, *a.ruleMap[id])
+	}
+	return BookCleanReport{
+		Rules:           rules,
+		Changed:         a.anyChanged,
+		ChangedChapters: a.changedChapters,
+		Samples:         a.samples,
+		Diagnostics:     a.diags,
+	}
+}
+
+func linkOrCopyOptionalStagedFile(ctx context.Context, src, dst string) error {
 	if _, err := os.Lstat(src); errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	_, _, err := storage.CopyFileContext(ctx, src, dst, 0o600)
-	return err
+	return storage.LinkOrCopyStagedContext(ctx, src, dst, 0o600)
 }

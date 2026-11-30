@@ -7,6 +7,7 @@ import {
 } from '@codemirror/search'
 import { EditorState, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, placeholder } from '@codemirror/view'
+import { registerChapterEditorCacheEvictor } from '@/stores/helpers/workbenchEditor'
 import { t } from '@/lib/i18n'
 
 const MAX_CACHED_CHAPTER_STATES = 8
@@ -21,6 +22,18 @@ const chapterStateCache = new Map<string, CachedChapterState>()
 export function clearChapterEditorCache(): void {
   chapterStateCache.clear()
 }
+
+export function clearChapterEditorCacheForBook(bookId: string): void {
+  if (!bookId) return
+  const needle = `:${bookId}:`
+  for (const key of chapterStateCache.keys()) {
+    if (key.includes(needle)) {
+      chapterStateCache.delete(key)
+    }
+  }
+}
+
+registerChapterEditorCacheEvictor(clearChapterEditorCacheForBook)
 
 function readCachedState(key: string, doc: string): EditorState | null {
   const hit = chapterStateCache.get(key)

@@ -100,7 +100,7 @@ export function createChapterDiffFlow(
       )
       if (!state.isCurrent(bookId)) return false
       preview.invalidateCache()
-      state.acceptBookState(res.state)
+      state.acceptChapterMutation({ book: res.book, chapter: res.chapter })
       refreshChapterDisplay(chapterId)
       chapterDiff.value = res.diff
 
@@ -110,6 +110,7 @@ export function createChapterDiffFlow(
       } else {
         notices.onSuccess(t('workbench.diff.hunkRevertedNotice'))
       }
+      preview.markCleanStale()
       void preview.recomputePlan()
       return true
     } catch (err) {
@@ -135,18 +136,19 @@ export function createChapterDiffFlow(
     }
     chapterDiffReverting.value = true
     try {
-      const nextState = await workbenchApi.revertChapter(bookId, targetId)
+      const mutated = await workbenchApi.revertChapter(bookId, targetId)
       if (!state.isCurrent(bookId)) return false
       if (editor.editorChapterId.value === targetId) {
         editor.clearEditor()
       }
       preview.invalidateCache()
-      state.acceptBookState(nextState)
+      state.acceptChapterMutation(mutated)
       if (chapterDiffOpen.value && chapterDiff.value?.chapterId === targetId) {
         closeChapterDiff()
       }
       refreshChapterDisplay(targetId)
       notices.onSuccess(t('workbench.diff.chapterRevertedNotice'))
+      preview.markCleanStale()
       void preview.recomputePlan()
       return true
     } catch (err) {

@@ -94,3 +94,82 @@ func TestSessionConcurrentPreviewAndInvalidateRaceFree(t *testing.T) {
 		t.Fatalf("final PreviewPlan failed: %+v err=%v", finalPlan, err)
 	}
 }
+
+func TestSessionIdleTimerAutoEvictsAndStopsWhenEmpty(t *testing.T) {
+	root := t.TempDir()
+	extDir := t.TempDir()
+	outDir := filepath.Join(t.TempDir(), "exports")
+	cacheDir := storage.CacheDir(root)
+	lib := library.NewManager(root)
+
+	mgr := NewManager(lib, cacheDir)
+	mgr.idleTTL = 40 * time.Millisecond
+	defer mgr.CloseAll()
+
+	state := importBookForLifecycle(t, lib, extDir, "idle.txt")
+	recipe := libricore.DefaultRecipe()
+	recipe.Output.Location = libricore.OutputLocation{Mode: libricore.OutputLocationCustom, Path: outDir}
+
+	// PreviewOutput 会装配临时 .book.txt，随后单书空闲无需任何外部调用也应由按需定时器自动回收。
+	if _, err := mgr.PreviewOutput(context.Background(), state.Book.ID, recipe, nil, outDir, 1, false, 4096); err != nil {
+		t.Fatalf("PreviewOutput: %v", err)
+	}
+	mgr.mu.Lock()
+	initialEntries := len(mgr.entries)
+	hasTimer := mgr.sweepTimer != nil
+	mgr.mu.Unlock()
+	if initialEntries != 1 || !hasTimer {
+		t.Fatalf("expected 1 cached entry with armed sweep timer, got entries=%d hasTimer=%v", initialEntries, hasTimer)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mgr.mu.Lock()
+		n := len(mgr.entries)
+		timerNil := mgr.sweepTimer == nil
+		mgr.mu.Unlock()
+		matches, globErr := filepath.Glob(filepath.Join(cacheDir, "*.book.txt"))
+		if globErr == nil && n == 0 && timerNil && len(matches) == 0 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	mgr.mu.Lock()
+	remaining := len(mgr.entries)
+	timerAfter := mgr.sweepTimer
+	mgr.mu.Unlock()
+	if remaining != 0 || timerAfter != nil {
+		t.Fatalf("expected idle session evicted and timer stopped, got remaining=%d timer=%v", remaining, timerAfter)
+	}
+	// 验证缓存目录下的临时装配文件已随会话关闭被清理。
+	matches, err := filepath.Glob(filepath.Join(cacheDir, "*.book.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("expected assembled .book.txt cleaned on idle eviction, found %v", matches)
+	}
+}
+
+func TestSessionIdleSweepSkipsInUseEntry(t *testing.T) {
+	root := t.TempDir()
+	lib := library.NewManager(root)
+
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	mgr := NewManager(lib, storage.CacheDir(root))
+	mgr.nowFn = func() time.Time { return now }
+	defer mgr.CloseAll()
+
+	entry := mgr.acquireEntry("book-in-flight")
+	now = now.Add(sessionIdleTTL + time.Minute)
+	if evicted := mgr.SweepExpired(); evicted != 0 {
+		t.Fatalf("in-use entry must not be evicted, got %d", evicted)
+	}
+
+	mgr.releaseEntry(entry)
+	now = now.Add(sessionIdleTTL + time.Second)
+	if evicted := mgr.SweepExpired(); evicted != 1 {
+		t.Fatalf("released idle entry should be evicted, got %d", evicted)
+	}
+}

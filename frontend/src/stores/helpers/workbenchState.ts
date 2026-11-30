@@ -1,7 +1,13 @@
 import { computed, ref } from 'vue'
 import { createDefaultRecipe } from '@/domain/workbench'
 import type { Recipe } from '@/types/recipe'
-import type { BookCleanReport, BookManifest, BookState, PlanPreview } from '@/types/workbench'
+import type {
+  BookCleanReport,
+  BookManifest,
+  BookState,
+  ChapterMutationResult,
+  PlanPreview,
+} from '@/types/workbench'
 import { validateRecipeDraft } from '@/validate/recipe'
 
 /** 聚合单书工作台核心响应式状态与修订号单调更新逻辑，消除各流程模块之间的环依赖与冗余参数袋。 */
@@ -73,6 +79,22 @@ export function createWorkbenchState(onManifestAccepted: (manifest: BookManifest
     return true
   }
 
+  const acceptChapterMutation = (next: ChapterMutationResult): boolean => {
+    const current = bookState.value
+    if (!current || current.book.id !== next.book.id) return false
+    if (next.book.revision < current.book.revision) return false
+    const idx = current.outline.chapters.findIndex((c) => c.id === next.chapter.id)
+    if (idx < 0) return false
+    const chapters = current.outline.chapters.slice()
+    chapters[idx] = next.chapter
+    bookState.value = {
+      book: next.book,
+      outline: { ...current.outline, chapters },
+    }
+    onManifestAccepted(next.book)
+    return true
+  }
+
   return {
     bookState,
     recipe,
@@ -94,6 +116,7 @@ export function createWorkbenchState(onManifestAccepted: (manifest: BookManifest
     canExecute,
     isCurrent,
     acceptBookState,
+    acceptChapterMutation,
   }
 }
 

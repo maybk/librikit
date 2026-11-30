@@ -16,6 +16,7 @@ import type {
   BuiltinCleanDef,
   ChapterDiff,
   ChapterEditContent,
+  ChapterMutationResult,
   ChapterWindow,
   ImportPathsResult,
   MergeChaptersResult,
@@ -48,6 +49,7 @@ import {
   normalizeBookSessionSnapshot,
   normalizeBuiltinCleanDef,
   normalizeChapterDiff,
+  normalizeChapterMutationResult,
   normalizeOutputPreview,
   normalizeRevertChapterHunkResult,
 } from './mappers/workbenchPreviewMapper'
@@ -124,8 +126,10 @@ export const workbenchApi: WorkbenchPort = {
     chapterId: string,
     title: string | null,
     body: string,
-  ): Promise<BookState> {
-    return normalizeBookState(await WorkbenchAPI.SaveChapterContent(bookId, chapterId, title, body))
+  ): Promise<ChapterMutationResult> {
+    return normalizeChapterMutationResult(
+      await WorkbenchAPI.SaveChapterContent(bookId, chapterId, title, body),
+    )
   },
 
   async diffChapter(bookId: string, chapterId: string): Promise<ChapterDiff> {
@@ -143,8 +147,8 @@ export const workbenchApi: WorkbenchPort = {
     )
   },
 
-  async revertChapter(bookId: string, chapterId: string): Promise<BookState> {
-    return normalizeBookState(await WorkbenchAPI.RevertChapter(bookId, chapterId))
+  async revertChapter(bookId: string, chapterId: string): Promise<ChapterMutationResult> {
+    return normalizeChapterMutationResult(await WorkbenchAPI.RevertChapter(bookId, chapterId))
   },
 
   async editChapterMeta(
@@ -152,8 +156,8 @@ export const workbenchApi: WorkbenchPort = {
     chapterId: string,
     title: string | null,
     level: HeadingLevel | null,
-  ): Promise<BookState> {
-    return normalizeBookState(
+  ): Promise<ChapterMutationResult> {
+    return normalizeChapterMutationResult(
       await WorkbenchAPI.EditChapterMeta(bookId, chapterId, title, toNativeLevel(level)),
     )
   },

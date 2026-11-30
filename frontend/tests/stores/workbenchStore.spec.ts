@@ -275,4 +275,43 @@ describe('useWorkbenchStore (managed library, chapter editing, trash & clean)', 
     expect(restored.title).toBe(originalTitle)
     expect(store.draftBody).toBe(originalBody)
   })
+
+  it('defers previewClean until Clean step or Diff preview is entered and invalidates after edits', async () => {
+    const store = useWorkbenchStore()
+    const cleanSpy = vi.spyOn(workbenchApi, 'previewClean')
+    try {
+      expect(await store.openBook(BOOK_SANGUO_ID)).toBe(true)
+      await flushPromises()
+      expect(cleanSpy).not.toHaveBeenCalled()
+      expect(store.cleanReport).toBeNull()
+
+      // 首次切入清洗步骤时按需扫描一次。
+      store.setActiveStep('clean')
+      await flushPromises()
+      expect(cleanSpy).toHaveBeenCalledTimes(1)
+      expect(store.cleanReport).not.toBeNull()
+
+      // 无内容变动切出再切回不重复扫描。
+      store.setActiveStep('split')
+      store.setActiveStep('clean')
+      await flushPromises()
+      expect(cleanSpy).toHaveBeenCalledTimes(1)
+
+      // 切回其他步骤并编辑正文后标记陈旧，不立刻触发扫描；切到对比视图时按需重算一次。
+      store.setActiveStep('recognition')
+      store.selectChapter('ch-1')
+      await store.setContentMode('edit')
+      await flushPromises()
+      store.updateDraft({ body: '编辑后的新正文内容。' })
+      await store.flushPendingEdit()
+      await flushPromises()
+      expect(cleanSpy).toHaveBeenCalledTimes(1)
+
+      await store.setPreviewMode('diff')
+      await flushPromises()
+      expect(cleanSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      cleanSpy.mockRestore()
+    }
+  })
 })

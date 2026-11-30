@@ -201,8 +201,14 @@ export interface ChapterDiff {
   hunks: DiffHunk[]
 }
 
+export interface ChapterMutationResult {
+  book: BookManifest
+  chapter: ChapterEntry
+}
+
 export interface RevertChapterHunkResult {
-  state: BookState
+  book: BookManifest
+  chapter: ChapterEntry
   diff: ChapterDiff
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -57,5 +58,56 @@ func TestUnixRestrictPrivateFileAndBroadPermissions(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o644 {
 		t.Fatalf("symlink target permission mutated to %04o, want 0644", info.Mode().Perm())
+	}
+
+	// EnsurePrivateDir / RestrictPrivateDir 应收紧常规目录至 0700 并拒绝常规文件与符号链接。
+	privDir := filepath.Join(dir, "private-dir")
+	if err := os.MkdirAll(privDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.Chmod(privDir, 0o755); err != nil {
+		t.Fatalf("Chmod dir: %v", err)
+	}
+	if err := EnsurePrivateDir(privDir); err != nil {
+		t.Fatalf("EnsurePrivateDir: %v", err)
+	}
+	if dinfo, err := os.Stat(privDir); err != nil || dinfo.Mode().Perm() != 0o700 {
+		t.Fatalf("private dir mode = %o (err=%v), want 0700", dinfo.Mode().Perm(), err)
+	}
+	if err := RestrictPrivateDir(path); !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("RestrictPrivateDir(file) err = %v, want os.ErrInvalid", err)
+	}
+	dirLink := filepath.Join(dir, "dir-link")
+	if err := os.Symlink(privDir, dirLink); err != nil {
+		t.Fatalf("Symlink dir: %v", err)
+	}
+	if err := RestrictPrivateDir(dirLink); !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("RestrictPrivateDir(symlink) err = %v, want os.ErrInvalid", err)
+	}
+
+	// MarkDataDirNoIndex 应在 macOS/Linux 数据根目录幂等写入对应索引器忽略标记，且拒绝符号链接。
+	if err := MarkDataDirNoIndex(privDir); err != nil {
+		t.Fatalf("MarkDataDirNoIndex(first): %v", err)
+	}
+	if err := MarkDataDirNoIndex(privDir); err != nil {
+		t.Fatalf("MarkDataDirNoIndex(idempotent): %v", err)
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		if _, err := os.Stat(filepath.Join(privDir, ".metadata_never_index")); err != nil {
+			t.Fatalf("expected .metadata_never_index on darwin: %v", err)
+		}
+	case "linux":
+		if _, err := os.Stat(filepath.Join(privDir, ".trackerignore")); err != nil {
+			t.Fatalf("expected .trackerignore on linux: %v", err)
+		}
+	}
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		if err := MarkDataDirNoIndex(dirLink); !errors.Is(err, os.ErrInvalid) {
+			t.Fatalf("MarkDataDirNoIndex(symlink) err = %v, want os.ErrInvalid", err)
+		}
+	}
+	if err := SyncDir(privDir); err != nil {
+		t.Fatalf("SyncDir(privDir): %v", err)
 	}
 }

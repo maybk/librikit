@@ -84,7 +84,7 @@ func (t *DirectoryReplacement) Commit() error {
 	if err := t.writeJournal(); err != nil {
 		return err
 	}
-	if err := renameWithRetry(t.journal.Target, t.journal.Backup); err != nil {
+	if err := RenameWithRetry(t.journal.Target, t.journal.Backup); err != nil {
 		_ = os.Remove(t.path)
 		return err
 	}
@@ -92,16 +92,17 @@ func (t *DirectoryReplacement) Commit() error {
 	if err := t.writeJournal(); err != nil {
 		return errors.Join(err, RecoverDirectoryReplacement(t.journal.Target))
 	}
-	if err := renameWithRetry(t.journal.Staged, t.journal.Target); err != nil {
+	if err := RenameWithRetry(t.journal.Staged, t.journal.Target); err != nil {
 		return errors.Join(err, RecoverDirectoryReplacement(t.journal.Target))
 	}
+	_ = SyncDir(filepath.Dir(t.journal.Target))
 
 	// 从此节点开始新目录已经发布，清理失败保留 journal 供下次启动收尾，不再回滚已发布事实。
 	t.journal.Stage = "published"
 	if err := t.writeJournal(); err != nil {
 		return nil
 	}
-	if err := os.RemoveAll(t.journal.Backup); err != nil {
+	if err := RemoveAllWithRetry(t.journal.Backup); err != nil {
 		return nil
 	}
 	_ = os.Remove(t.path)
@@ -144,21 +145,22 @@ func RecoverDirectoryReplacement(target string) error {
 
 	switch {
 	case targetExists && backupExists && !stagedExists:
-		if err := os.RemoveAll(journal.Backup); err != nil {
+		if err := RemoveAllWithRetry(journal.Backup); err != nil {
 			return err
 		}
 	case !targetExists && backupExists:
 		if stagedExists {
-			if err := os.RemoveAll(journal.Staged); err != nil {
+			if err := RemoveAllWithRetry(journal.Staged); err != nil {
 				return err
 			}
 		}
-		if err := renameWithRetry(journal.Backup, journal.Target); err != nil {
+		if err := RenameWithRetry(journal.Backup, journal.Target); err != nil {
 			return err
 		}
+		_ = SyncDir(filepath.Dir(journal.Target))
 	case targetExists && !backupExists:
 		if stagedExists {
-			if err := os.RemoveAll(journal.Staged); err != nil {
+			if err := RemoveAllWithRetry(journal.Staged); err != nil {
 				return err
 			}
 		}

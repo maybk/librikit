@@ -4,7 +4,7 @@
 
 ## 目录结构
 
-- `session.go`：缓存管理器、按修订自动重装、规划/输出预览与导出预检及会话失效关闭。
-- `lifecycle.go`：LRU 容量控制、空闲 TTL 回收与锁外资源释放。
+- `session.go`：缓存管理器、零 I/O 规划/预检快路径、按修订自动重装、输出预览及会话失效关闭。
+- `lifecycle.go`：LRU 容量控制、按需空闲 TTL 定时回收与锁外资源释放。
 - `session_test.go`：规划/输出预览、修订刷新与导出预检单测。
 - `lifecycle_test.go`：LRU 淘汰、TTL 回收与并发失效竞态单测。

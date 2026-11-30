@@ -3,7 +3,10 @@ import { readUserError } from '@/domain/error'
 import { cloneRecipe, createDefaultRecipe } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import type { ChapterDiffFlow } from '@/stores/helpers/workbenchDiff'
-import type { ChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
+import {
+  evictChapterEditorCacheForBook,
+  type ChapterEditorFlow,
+} from '@/stores/helpers/workbenchEditor'
 import type { ChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
 import type { PresetItem } from '@/types/preset'
@@ -88,6 +91,7 @@ export function createWorkbenchBookFlow(
       const res = await workbenchApi.applyClean(bookId, state.recipe.value.clean)
       if (!state.isCurrent(bookId)) return false
       preview.invalidateCache()
+      evictChapterEditorCacheForBook(bookId)
       diff.closeChapterDiff()
       state.acceptBookState(res.state, true)
       refreshSelectedContent()
@@ -98,7 +102,7 @@ export function createWorkbenchBookFlow(
           t('workbench.notices.cleanApplied', { count: String(res.report.changedChapters) }),
         )
       } else {
-        state.cleanReport.value = res.report
+        preview.acceptCleanReport(res.report)
         deps.onInfo(t('workbench.notices.cleanNoChanges'))
       }
       return true
@@ -122,6 +126,7 @@ export function createWorkbenchBookFlow(
       const opened = await workbenchApi.openBook(bookId)
       if (req !== transition) return false
       if (prior && prior.book.id !== bookId) {
+        evictChapterEditorCacheForBook(prior.book.id)
         void workbenchApi.closeBook(prior.book.id).catch(() => {})
       }
       pendingOperations = 0
@@ -146,7 +151,7 @@ export function createWorkbenchBookFlow(
       if (state.selectedChapterId.value) {
         void preview.loadChapterPreview(state.selectedChapterId.value, { force: true })
       }
-      void preview.previewClean()
+      preview.markCleanStale()
       await preview.recomputePlan()
       return req === transition
     } catch (err) {
@@ -175,6 +180,7 @@ export function createWorkbenchBookFlow(
     editor.clearEditor()
     diff.closeChapterDiff()
     if (current) {
+      evictChapterEditorCacheForBook(current.book.id)
       await workbenchApi.closeBook(current.book.id).catch(() => {})
     }
   }
@@ -208,12 +214,13 @@ export function createWorkbenchBookFlow(
       const next = await workbenchApi.reRecognize(bookId, encoding, spec, acknowledgeReset)
       if (!state.isCurrent(bookId)) return false
       preview.invalidateCache()
+      evictChapterEditorCacheForBook(bookId)
       editor.clearEditor()
       diff.closeChapterDiff()
       state.recipe.value.recognition = next.book.recognition
       state.acceptBookState(next, true)
       refreshSelectedContent()
-      void preview.previewClean()
+      preview.markCleanStale()
       await preview.recomputePlan()
       if (successNotice) deps.onSuccess(successNotice)
       return true
@@ -249,7 +256,7 @@ export function createWorkbenchBookFlow(
     state.recipe.value = next
     if (state.bookState.value) {
       void saveRecipe()
-      await preview.previewClean()
+      preview.markCleanStale()
       await preview.recomputePlan()
     }
   }

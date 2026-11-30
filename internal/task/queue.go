@@ -151,6 +151,29 @@ func (m *Manager) HasActiveTasksForBook(bookID string) bool {
 	return m.ActiveTaskCountForBook(bookID) > 0
 }
 
+// ActiveBookSnapshotDirs 返回所有排队中或运行中任务当前引用的受管书籍导出快照目录集合。
+func (m *Manager) ActiveBookSnapshotDirs() map[string]struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	active := make(map[string]struct{})
+	add := func(id string) {
+		rec, ok := m.records[id]
+		if !ok || rec.execution == nil {
+			return
+		}
+		if dir := strings.TrimSpace(rec.execution.BookSnapshotDir); dir != "" {
+			active[filepath.Clean(dir)] = struct{}{}
+		}
+	}
+	for _, id := range m.queue {
+		add(id)
+	}
+	for id := range m.running {
+		add(id)
+	}
+	return active
+}
+
 // Submit 提交单个任务到队列（先持久化 tasks.json 再通知事件）。
 func (m *Manager) Submit(req SubmitRequest) (Record, error) {
 	recs, err := m.SubmitMany([]SubmitRequest{req})

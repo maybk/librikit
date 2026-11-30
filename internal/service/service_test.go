@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -139,7 +140,7 @@ func TestManagedLibraryImportEditExportAndDelete(t *testing.T) {
 		t.Fatalf("OpenBook failed: %+v err=%v", snap, err)
 	}
 	edited, err := svc.SaveChapterContent(imported.Book.ID, snap.Outline.Chapters[0].ID, nil, "修订后的星港序章内容")
-	if err != nil || !edited.Outline.Chapters[0].Edited {
+	if err != nil || !edited.Chapter.Edited {
 		t.Fatalf("SaveChapterContent failed: %+v err=%v", edited, err)
 	}
 
@@ -236,5 +237,71 @@ func TestOutputInsideManagedLibraryBlocked(t *testing.T) {
 		OutputOverride: &recipe.Output.Location,
 	}); apperr.CodeOf(err) != apperr.CodeOutputSameAsInput {
 		t.Fatalf("SubmitBatchTasks expected %s, got %v", apperr.CodeOutputSameAsInput, err)
+	}
+}
+
+func TestServiceCleanupStaleTaskSnapshotsAndCrashRecovery(t *testing.T) {
+	root := t.TempDir()
+	snapshotsRoot := filepath.Join(storage.CacheDir(root), taskSnapshotsDirName)
+	staleOrphan := filepath.Join(snapshotsRoot, "stale-orphan")
+	freshOrphan := filepath.Join(snapshotsRoot, "fresh-orphan")
+	activeStale := filepath.Join(snapshotsRoot, "active-stale")
+	crashedDir := filepath.Join(snapshotsRoot, "crashed-running")
+	for _, dir := range []string{staleOrphan, freshOrphan, activeStale, crashedDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "snapshot.json"), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	oldTime := time.Now().Add(-48 * time.Hour)
+	for _, dir := range []string{staleOrphan, activeStale} {
+		if err := os.Chtimes(dir, oldTime, oldTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 故意刷新 task-snapshots 父目录时间为最新，验证逐子目录清理不会受父目录 ModTime 掩盖。
+	now := time.Now()
+	if err := os.Chtimes(snapshotsRoot, now, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// 写入包含 1 条 queued（引用 activeStale）与 1 条崩溃残留 running（引用 crashedDir）的 tasks.json。
+	tasksJSON := `[
+		{"id":"t-queued","bookId":"b1","kind":"single","name":"queued","status":"queued","revision":1,"attempt":1,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","execution":{"bookSnapshotDir":` + strconv.Quote(activeStale) + `}},
+		{"id":"t-crashed","bookId":"b2","kind":"single","name":"crashed","status":"running","revision":1,"attempt":1,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","execution":{"bookSnapshotDir":` + strconv.Quote(crashedDir) + `}}
+	]`
+	if err := storage.WritePrivateFile(storage.TasksPath(root), []byte(tasksJSON)); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := New(root, "0.1.0", settings.NewStore(root))
+	defer func() { _ = svc.Shutdown(context.Background()) }()
+
+	// 启动恢复阶段应将崩溃的 running 任务标为 failed 并立即清理其孤儿快照目录。
+	crashedRec, err := svc.GetTask("t-crashed")
+	if err != nil || crashedRec.Status != task.StatusFailed || crashedRec.ErrorCode != string(apperr.CodeTaskInterrupted) {
+		t.Fatalf("expected crashed task marked interrupted failed, got %+v err=%v", crashedRec, err)
+	}
+	if _, err := os.Stat(crashedDir); !os.IsNotExist(err) {
+		t.Fatalf("expected crashed task snapshot removed on recovery, err=%v", err)
+	}
+
+	// 执行缓存清理：删除 staleOrphan，保留 freshOrphan、活跃任务引用的 activeStale 与父容器目录。
+	svc.cleanupStaleCache(context.Background(), now)
+
+	if _, err := os.Stat(staleOrphan); !os.IsNotExist(err) {
+		t.Fatalf("expected stale orphan snapshot removed, err=%v", err)
+	}
+	if _, err := os.Stat(freshOrphan); err != nil {
+		t.Fatalf("expected fresh orphan snapshot preserved, err=%v", err)
+	}
+	if _, err := os.Stat(activeStale); err != nil {
+		t.Fatalf("expected active queued task snapshot preserved even when old, err=%v", err)
+	}
+	if _, err := os.Stat(snapshotsRoot); err != nil {
+		t.Fatalf("expected task-snapshots container directory preserved, err=%v", err)
 	}
 }

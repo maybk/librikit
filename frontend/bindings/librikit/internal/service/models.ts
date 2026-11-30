@@ -103,10 +103,11 @@ export interface OutputPreviewResult {
 }
 
 /**
- * RevertChapterHunkResult 返回撤回单个差异块后的最新书籍状态与剩余章节差异。
+ * RevertChapterHunkResult 返回撤回单个差异块后的增量章节状态与剩余章节差异。
  */
 export interface RevertChapterHunkResult {
-    "state": library$0.BookState;
+    "book": library$0.BookManifest;
+    "chapter": library$0.ChapterEntry;
     "diff": library$0.ChapterDiff;
 }
 

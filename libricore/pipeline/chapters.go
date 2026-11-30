@@ -3,10 +3,12 @@ package pipeline
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 	"uuid"
 
@@ -24,6 +26,10 @@ type ChapterInput struct {
 	HeadingLine  string
 	BodyPath     string // 可选：优先从磁盘文件流式读取正文
 	BodyText     string // 可选：BodyPath 为空时直接使用内存文本
+	BodyBytes    int64  // 可选：LF 规范化正文文件的字节数（配合 HasMetadata 启用零 I/O 规划快路径）
+	BodyLines    int    // 可选：LF 规范化正文文件的行数（配合 HasMetadata 启用零 I/O 规划快路径）
+	Runes        int    // 可选：章节总字数
+	HasMetadata  bool   // 为 true 表示 BodyBytes/BodyLines 与磁盘规范化正文一致，可免装配计算规划
 	RuleID       string
 	Confidence   float64
 }
@@ -235,12 +241,170 @@ func streamChapterBody(ctx context.Context, bw *bufio.Writer, ch ChapterInput) (
 		}
 		return streamLinesToBuffer(ctx, strings.NewReader(ch.BodyText), bw)
 	}
+	info, err := os.Lstat(ch.BodyPath)
+	if err != nil {
+		return 0, 0, libricore.WrapError(libricore.CodeInputNotFound, "stat chapter body failed", err)
+	}
+	if !info.Mode().IsRegular() {
+		return 0, 0, libricore.NewError(libricore.CodeInputNotFound, "chapter body must be a regular file", "chapterId", ch.ID)
+	}
 	f, err := os.Open(ch.BodyPath)
 	if err != nil {
 		return 0, 0, libricore.WrapError(libricore.CodeInputNotFound, "open chapter body failed", err)
 	}
 	defer func() { _ = f.Close() }()
 	return streamLinesToBuffer(ctx, f, bw)
+}
+
+const maxPureContainerProbeBytes = 4096
+
+// buildMetadataOutline 依据受管章节元数据精确推导与 InspectChapters 完全一致的虚拟文档目录与字节/行区间，
+// 避免仅做切分规划预览时打开数千个章节文件并落盘临时 .book.txt。
+func buildMetadataOutline(ctx context.Context, in ChaptersInput) (libricore.Outline, map[string]bool, bool, error) {
+	if len(in.Chapters) == 0 {
+		return libricore.Outline{}, nil, false, libricore.NewError(libricore.CodePlanNoChapters, "no chapters to assemble")
+	}
+	style := in.Style
+	if !style.Valid() {
+		style = libricore.StyleFlat
+	}
+
+	nodes := make([]libricore.Node, 0, len(in.Chapters))
+	var pureContainers map[string]bool
+	curLine := 0
+	var curByte int64
+
+	for i, ch := range in.Chapters {
+		if i%512 == 0 && ctx.Err() != nil {
+			return libricore.Outline{}, nil, false, libricore.WrapError(libricore.CodeCanceled, "chapter metadata planning canceled", ctx.Err())
+		}
+		if !ch.HasMetadata || ch.BodyBytes < 0 || (ch.BodyBytes > 0 && ch.BodyLines <= 0) {
+			return libricore.Outline{}, nil, false, nil
+		}
+
+		startLine := curLine
+		startByte := curByte
+		titleLine := -1
+		wroteLines := 0
+
+		if ch.HasTitleLine {
+			heading := sanitizeSingleLine(ch.HeadingLine)
+			if heading == "" {
+				heading = sanitizeSingleLine(ch.Title.Display)
+			}
+			titleLine = curLine
+			curLine++
+			curByte += int64(len(heading) + 1)
+			wroteLines++
+		}
+
+		if ch.BodyBytes > 0 {
+			curLine += ch.BodyLines
+			curByte += ch.BodyBytes + 1
+			wroteLines += ch.BodyLines
+		}
+
+		if wroteLines == 0 {
+			curLine++
+			curByte++
+		}
+
+		title := ch.Title
+		title.Line = titleLine
+		level := ch.Level
+		if (ch.Kind == libricore.NodeHeading || ch.Kind == libricore.NodeSpecial) && !level.Valid() {
+			level = libricore.LevelChapter
+		}
+
+		if ch.Kind == libricore.NodeHeading && (level == libricore.LevelPart || level == libricore.LevelVolume) {
+			isPure, resolved, probeErr := isMetadataChapterBodyBlank(ch)
+			if probeErr != nil {
+				return libricore.Outline{}, nil, false, probeErr
+			}
+			if !resolved {
+				return libricore.Outline{}, nil, false, nil
+			}
+			if isPure {
+				if pureContainers == nil {
+					pureContainers = make(map[string]bool)
+				}
+				pureContainers[ch.ID] = true
+			}
+		}
+
+		nodes = append(nodes, libricore.Node{
+			ID:          ch.ID,
+			Kind:        ch.Kind,
+			Title:       title,
+			Level:       level,
+			Range:       libricore.Range{StartLine: startLine, EndLine: curLine - 1, Start: startByte, End: curByte},
+			Runes:       ch.Runes,
+			RuleID:      ch.RuleID,
+			Confidence:  ch.Confidence,
+			Disposition: libricore.DispositionInclude,
+		})
+	}
+
+	out := libricore.Outline{
+		Content: libricore.Range{
+			StartLine: nodes[0].Range.StartLine,
+			EndLine:   nodes[len(nodes)-1].Range.EndLine,
+			Start:     nodes[0].Range.Start,
+			End:       nodes[len(nodes)-1].Range.End,
+		},
+		Nodes: nodes,
+		Style: style,
+	}
+	if err := out.Validate(); err != nil {
+		return libricore.Outline{}, nil, false, err
+	}
+	return out, pureContainers, true, nil
+}
+
+// isMetadataChapterBodyBlank 仅对极少量的部/卷标题节点探测正文是否全空白，确保纯容器判定与全文装配完全一致。
+func isMetadataChapterBodyBlank(ch ChapterInput) (isBlank bool, resolved bool, err error) {
+	if ch.BodyBytes == 0 {
+		return true, true, nil
+	}
+	if strings.TrimSpace(ch.BodyPath) == "" {
+		return strings.TrimSpace(ch.BodyText) == "", true, nil
+	}
+	info, statErr := os.Lstat(ch.BodyPath)
+	if statErr != nil {
+		return false, false, libricore.WrapError(libricore.CodeInputNotFound, "stat container body failed", statErr)
+	}
+	if !info.Mode().IsRegular() {
+		return false, false, libricore.NewError(libricore.CodeInputNotFound, "container body must be a regular file", "chapterId", ch.ID)
+	}
+	f, openErr := os.Open(ch.BodyPath)
+	if openErr != nil {
+		return false, false, libricore.WrapError(libricore.CodeInputNotFound, "open container body failed", openErr)
+	}
+	defer func() { _ = f.Close() }()
+
+	var probe [maxPureContainerProbeBytes]byte
+	n, readErr := io.ReadFull(f, probe[:])
+	if readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
+		return false, false, libricore.WrapError(libricore.CodeTextIODecodeFailed, "read container body failed", readErr)
+	}
+	if hasNonSpaceUTF8(probe[:n]) {
+		return false, true, nil
+	}
+	if info.Size() <= int64(n) {
+		return true, true, nil
+	}
+	return false, false, nil
+}
+
+func hasNonSpaceUTF8(data []byte) bool {
+	for len(data) > 0 {
+		r, size := utf8.DecodeRune(data)
+		if !unicode.IsSpace(r) {
+			return true
+		}
+		data = data[size:]
+	}
+	return false
 }
 
 func streamLinesToBuffer(ctx context.Context, r io.Reader, bw *bufio.Writer) (int, int, error) {

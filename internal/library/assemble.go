@@ -2,7 +2,6 @@ package library
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -45,13 +44,13 @@ func (m *Manager) FreezeChaptersInput(
 	if err != nil {
 		return pipeline.ChaptersInput{}, BookState{}, err
 	}
-	if err := os.MkdirAll(snapshotDir, 0o700); err != nil {
+	if err := storage.EnsurePrivateDir(snapshotDir); err != nil {
 		return pipeline.ChaptersInput{}, BookState{}, apperr.Wrap(apperr.CodeInternal, "prepare export snapshot dir", err)
 	}
 	ok := false
 	defer func() {
 		if !ok {
-			_ = os.RemoveAll(snapshotDir)
+			_ = storage.RemoveAllWithRetry(snapshotDir)
 		}
 	}()
 
@@ -61,8 +60,9 @@ func (m *Manager) FreezeChaptersInput(
 		}
 		src := input.Chapters[i].BodyPath
 		dst := filepath.Join(snapshotDir, input.Chapters[i].ID+".txt")
-		if err := copyEphemeralFile(ctx, src, dst); err != nil {
-			return pipeline.ChaptersInput{}, BookState{}, apperr.Wrap(apperr.CodeInternal, "copy chapter to export snapshot", err)
+		// 所有章节写入均采用临时文件原子替换（绝不原地覆盖），因此同卷硬链接即可安全冻结不可变快照，跨卷自动回退流式复制。
+		if err := storage.LinkOrCopyStagedContext(ctx, src, dst, 0o600); err != nil {
+			return pipeline.ChaptersInput{}, BookState{}, apperr.Wrap(apperr.CodeInternal, "freeze chapter to export snapshot", err)
 		}
 		input.Chapters[i].BodyPath = dst
 	}
@@ -107,6 +107,10 @@ func (m *Manager) buildChaptersInputLocked(bookID, fallbackOutputDir string) (pi
 			HasTitleLine: ch.HasTitleLine,
 			HeadingLine:  headingLine,
 			BodyPath:     chPath,
+			BodyBytes:    ch.Bytes,
+			BodyLines:    ch.Lines,
+			Runes:        ch.Runes,
+			HasMetadata:  true,
 			RuleID:       ch.RuleID,
 			Confidence:   ch.Confidence,
 		})
@@ -197,42 +201,4 @@ func canonicalizePath(p string) (string, error) {
 			return filepath.Clean(filepath.Join(parts...)), nil
 		}
 	}
-}
-
-func copyEphemeralFile(ctx context.Context, src, dst string) error {
-	in, _, err := storage.OpenRegularFileNoFollow(src)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = in.Close() }()
-
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	buf := make([]byte, 32*1024)
-	for {
-		if err := ctx.Err(); err != nil {
-			_ = out.Close()
-			_ = os.Remove(dst)
-			return err
-		}
-		n, rErr := in.Read(buf)
-		if n > 0 {
-			if _, wErr := out.Write(buf[:n]); wErr != nil {
-				_ = out.Close()
-				_ = os.Remove(dst)
-				return wErr
-			}
-		}
-		if rErr == io.EOF {
-			break
-		}
-		if rErr != nil {
-			_ = out.Close()
-			_ = os.Remove(dst)
-			return rErr
-		}
-	}
-	return out.Close()
 }

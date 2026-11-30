@@ -270,6 +270,16 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 		case wasPaused && isCanceledErr:
 			// 更新维护暂停中断的任务重新排回队头并落盘为 queued，供重启或取消更新后自动续跑。
 			shouldCleanSnapshot = false
+			if snapshotDirToClean != "" {
+				var execCopy *ExecutionSnapshot
+				if rec.execution != nil {
+					execCopy = cloneExecution(rec.execution)
+				} else {
+					execCopy = &ExecutionSnapshot{Rules: slices.Clone(extraRules)}
+				}
+				execCopy.BookSnapshotDir = snapshotDirToClean
+				rec.execution = execCopy
+			}
 			rec.Status = StatusQueued
 			rec.Stage = ""
 			rec.Progress = 0

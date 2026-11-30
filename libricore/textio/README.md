@@ -8,7 +8,7 @@
 - `detect.go`：四级编码检测（BOM → 流式严格 UTF-8 → 三段 64 KB 抽样 `chardet` → 混乱度复核与回退）。
 - `index.go`：16 字节 `lineEntry` 分块行索引与 UTF-8 单遍校验建索引实现。
 - `document.go`：`Document` 打开、自动/手动编码分派、区间元信息与生命周期清理。
-- `reader.go`：源文件变更校验、索引短读检测、按需有界读取与流式拷贝。
+- `reader.go`：源文件变更校验、索引短读检测、大缓冲顺序行读取、按需有界读取与流式拷贝。
 - `version.go`：普通源文件元信息版本快照的采集与变更校验。
 - `window.go`：整行对齐的双向窗口分页读取（`ReadWindow`）与零缓存前段快速预览（`PreviewHead`）。
 - `transcode.go`：非 UTF-8 源文件一次性流式转码与缓存建索引。

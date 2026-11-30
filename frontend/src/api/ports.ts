@@ -27,6 +27,7 @@ import type {
   BuiltinCleanDef,
   ChapterDiff,
   ChapterEditContent,
+  ChapterMutationResult,
   ChapterWindow,
   ImportPathsResult,
   MergeChaptersResult,
@@ -102,7 +103,7 @@ export interface WorkbenchPort {
     chapterId: string,
     title: string | null,
     body: string,
-  ): Promise<BookState>
+  ): Promise<ChapterMutationResult>
   diffChapter(bookId: string, chapterId: string): Promise<ChapterDiff>
   revertChapterHunk(
     bookId: string,
@@ -110,13 +111,13 @@ export interface WorkbenchPort {
     hunkIndex: number,
     expectedRevision: number,
   ): Promise<RevertChapterHunkResult>
-  revertChapter(bookId: string, chapterId: string): Promise<BookState>
+  revertChapter(bookId: string, chapterId: string): Promise<ChapterMutationResult>
   editChapterMeta(
     bookId: string,
     chapterId: string,
     title: string | null,
     level: HeadingLevel | null,
-  ): Promise<BookState>
+  ): Promise<ChapterMutationResult>
   splitChapter(
     bookId: string,
     chapterId: string,

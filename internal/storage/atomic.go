@@ -8,8 +8,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
-	"time"
 )
 
 // ErrFileTooLarge 表示常规文件大小超过调用方允许的最大字节上限。
@@ -20,6 +18,14 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 // StripUTF8BOM 去除跨平台复制或编辑可能引入的 UTF-8 BOM 前缀。
 func StripUTF8BOM(data []byte) []byte {
 	return bytes.TrimPrefix(data, utf8BOM)
+}
+
+// EnsurePrivateDir 确保私有目录存在，并将其收紧为仅当前用户可访问（Unix 0700，Windows 可继承 Protected DACL）。
+func EnsurePrivateDir(path string) error {
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return err
+	}
+	return RestrictPrivateDir(path)
 }
 
 // WriteFileAtomic 在目标目录内通过临时文件 + Sync + Rename 原子写入文件，并强制应用指定权限。
@@ -84,26 +90,12 @@ func writeFileAtomic(path string, perm os.FileMode, write func(io.Writer) error,
 			return err
 		}
 	}
-	if err := renameWithRetry(tmpPath, path); err != nil {
+	if err := RenameWithRetry(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
 		return err
 	}
+	_ = SyncDir(dir)
 	return nil
-}
-
-func renameWithRetry(src, dst string) error {
-	err := os.Rename(src, dst)
-	if err == nil || runtime.GOOS != "windows" {
-		return err
-	}
-	clearReadOnlyIfRegular(dst)
-	for range 3 {
-		time.Sleep(5 * time.Millisecond)
-		if err = os.Rename(src, dst); err == nil {
-			return nil
-		}
-	}
-	return err
 }
 
 // OpenRegularFileNoFollow 以不跟随符号链接与重解析点的方式原子只读打开常规文件，

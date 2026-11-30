@@ -202,4 +202,44 @@ describe('usePresetsStore', () => {
     await Promise.all([p1, p2, p3])
     expect(store.getById(target.id)?.enabled).toBe(!initialEnabled)
   })
+
+  it('deduplicates concurrent loadAll calls while allowing forced post-mutation reloads', async () => {
+    const store = usePresetsStore()
+    const firstDeferred = createDeferred<PresetItem[]>()
+    const listSpy = vi.spyOn(presetApi, 'list').mockReturnValueOnce(firstDeferred.promise)
+
+    const p1 = store.loadAll()
+    const p2 = store.loadAll()
+    expect(listSpy).toHaveBeenCalledTimes(1)
+
+    const initialItem: PresetItem = {
+      schema: 'librikit/preset',
+      version: 1,
+      kind: 'rule',
+      id: 'rule-1',
+      name: 'Rule 1',
+      enabled: true,
+    }
+    firstDeferred.resolve([initialItem])
+    await Promise.all([p1, p2])
+    expect(store.items).toEqual([initialItem])
+
+    // 强制刷新（例如删除/恢复默认后）必须发起新请求，且旧请求晚归不得覆盖新结果。
+    const slowDeferred = createDeferred<PresetItem[]>()
+    const freshDeferred = createDeferred<PresetItem[]>()
+    listSpy.mockReturnValueOnce(slowDeferred.promise).mockReturnValueOnce(freshDeferred.promise)
+
+    const slow = store.loadAll()
+    const fresh = store.loadAll(true)
+    expect(listSpy).toHaveBeenCalledTimes(3)
+
+    const freshItem: PresetItem = { ...initialItem, id: 'rule-2', name: 'Rule 2' }
+    freshDeferred.resolve([freshItem])
+    await fresh
+    expect(store.items).toEqual([freshItem])
+
+    slowDeferred.resolve([initialItem])
+    await slow
+    expect(store.items).toEqual([freshItem])
+  })
 })

@@ -77,12 +77,12 @@ func (a *WorkbenchAPI) ReadChapterForEdit(bookID, chapterID string) (library.Cha
 	return a.svc.ReadChapterForEdit(bookID, chapterID)
 }
 
-func (a *WorkbenchAPI) SaveChapterContent(bookID, chapterID string, title *string, body string) (library.BookState, error) {
-	state, err := a.svc.SaveChapterContent(bookID, chapterID, title, body)
+func (a *WorkbenchAPI) SaveChapterContent(bookID, chapterID string, title *string, body string) (library.ChapterMutationResult, error) {
+	res, err := a.svc.SaveChapterContent(bookID, chapterID, title, body)
 	if err == nil {
-		a.notify(state.Book.ID, state.Book.Revision, "chapter")
+		a.notify(res.Book.ID, res.Book.Revision, "chapter")
 	}
-	return state, err
+	return res, err
 }
 
 func (a *WorkbenchAPI) DiffChapter(bookID, chapterID string) (library.ChapterDiff, error) {
@@ -92,25 +92,25 @@ func (a *WorkbenchAPI) DiffChapter(bookID, chapterID string) (library.ChapterDif
 func (a *WorkbenchAPI) RevertChapterHunk(bookID, chapterID string, hunkIndex int, expectedRevision uint64) (service.RevertChapterHunkResult, error) {
 	res, err := a.svc.RevertChapterHunk(bookID, chapterID, hunkIndex, expectedRevision)
 	if err == nil {
-		a.notify(res.State.Book.ID, res.State.Book.Revision, "chapter")
+		a.notify(res.Book.ID, res.Book.Revision, "chapter")
 	}
 	return res, err
 }
 
-func (a *WorkbenchAPI) RevertChapter(bookID, chapterID string) (library.BookState, error) {
-	state, err := a.svc.RevertChapter(bookID, chapterID)
+func (a *WorkbenchAPI) RevertChapter(bookID, chapterID string) (library.ChapterMutationResult, error) {
+	res, err := a.svc.RevertChapter(bookID, chapterID)
 	if err == nil {
-		a.notify(state.Book.ID, state.Book.Revision, "chapter")
+		a.notify(res.Book.ID, res.Book.Revision, "chapter")
 	}
-	return state, err
+	return res, err
 }
 
-func (a *WorkbenchAPI) EditChapterMeta(bookID, chapterID string, title *string, level *libricore.Level) (library.BookState, error) {
-	state, err := a.svc.EditChapterMeta(bookID, chapterID, title, level)
+func (a *WorkbenchAPI) EditChapterMeta(bookID, chapterID string, title *string, level *libricore.Level) (library.ChapterMutationResult, error) {
+	res, err := a.svc.EditChapterMeta(bookID, chapterID, title, level)
 	if err == nil {
-		a.notify(state.Book.ID, state.Book.Revision, "outline")
+		a.notify(res.Book.ID, res.Book.Revision, "outline")
 	}
-	return state, err
+	return res, err
 }
 
 func (a *WorkbenchAPI) SplitChapter(bookID, chapterID string, splitLine int, newTitle string, level libricore.Level) (service.SplitChapterResult, error) {

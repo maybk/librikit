@@ -1,7 +1,9 @@
 package library
 
 import (
+	"bufio"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
@@ -57,7 +59,7 @@ func (m *Manager) ImportFile(
 	defer stage.cleanup()
 
 	origTarget := stage.path(rawDirName, originalFileName)
-	origSHA, origSize, err := storage.CopyFileContext(ctx, cleanedSrc, origTarget, 0o600)
+	origSHA, origSize, err := storage.CopyFileStagedContext(ctx, cleanedSrc, origTarget, 0o600)
 	if err != nil {
 		return BookState{}, mapCopyError(err)
 	}
@@ -180,7 +182,7 @@ func (m *Manager) ImportMerged(
 	defer stage.cleanup()
 
 	origTarget := stage.path(rawDirName, originalFileName)
-	origSHA, origSize, err := storage.CopyFileContext(ctx, mergedDoc.DataPath(), origTarget, 0o600)
+	origSHA, origSize, err := storage.CopyFileStagedContext(ctx, mergedDoc.DataPath(), origTarget, 0o600)
 	if err != nil {
 		return BookState{}, mapCopyError(err)
 	}
@@ -287,6 +289,11 @@ func (m *Manager) extractChaptersToDir(
 	}
 	defer func() { _ = docReader.Close() }()
 
+	sr := stream.Document.NewSequentialReader(docReader)
+	bw := bufio.NewWriterSize(nil, stagedWriteBufferBytes)
+	hash := sha256.New()
+	var scratch []byte
+
 	chapters := make([]ChapterEntry, 0, len(out.Nodes))
 	nodeIDMap := make(map[string]string, len(out.Nodes))
 	for _, node := range out.Nodes {
@@ -302,27 +309,14 @@ func (m *Manager) extractChaptersToDir(
 			bodyStartLine++
 		}
 
-		var bodyLines []string
-		if bodyStartLine <= node.Range.EndLine {
-			bodyLines = make([]string, 0, node.Range.EndLine-bodyStartLine+1)
-			for ln := bodyStartLine; ln <= node.Range.EndLine; ln++ {
-				if hasTitleLine && ln == node.Title.Line {
-					continue
-				}
-				lineText, readErr := stream.Document.ReadLineAt(docReader, ln)
-				if readErr != nil {
-					return extractedChaptersResult{}, readErr
-				}
-				bodyLines = append(bodyLines, lineText)
-			}
-		}
-
-		bodyStr := strings.Join(bodyLines, "\n")
-		bodyBytes := []byte(bodyStr)
 		chPath := filepath.Join(chaptersDir, chID+".txt")
-		if err := storage.WritePrivateFile(chPath, bodyBytes); err != nil {
-			return extractedChaptersResult{}, apperr.Wrap(apperr.CodeInternal, "write extracted chapter", err)
+		bodyLines, bodyBytes, bodyRunes, contentSHA, nextScratch, extractErr := streamExtractChapterFile(
+			ctx, sr, bw, hash, scratch, chPath, bodyStartLine, node.Range.EndLine, hasTitleLine, node.Title.Line,
+		)
+		if extractErr != nil {
+			return extractedChaptersResult{}, extractErr
 		}
+		scratch = nextScratch
 
 		displayTitle := strings.TrimSpace(node.Title.Display)
 		if displayTitle == "" {
@@ -332,7 +326,10 @@ func (m *Manager) extractChaptersToDir(
 		if (node.Kind == libricore.NodeHeading || node.Kind == libricore.NodeSpecial) && !level.Valid() {
 			level = libricore.LevelChapter
 		}
-		contentSHA := storage.SHA256Hex(bodyBytes)
+		totalRunes := bodyRunes
+		if hasTitleLine {
+			totalRunes += utf8.RuneCountInString(displayTitle)
+		}
 		chapters = append(chapters, ChapterEntry{
 			ID:              chID,
 			Kind:            node.Kind,
@@ -343,9 +340,9 @@ func (m *Manager) extractChaptersToDir(
 			OrdinalEnd:      cloneIntPtr(node.Title.OrdinalEnd),
 			Level:           level,
 			HasTitleLine:    hasTitleLine,
-			Runes:           countChapterRunes(displayTitle, hasTitleLine, bodyStr),
-			Lines:           len(bodyLines),
-			Bytes:           int64(len(bodyBytes)),
+			Runes:           totalRunes,
+			Lines:           bodyLines,
+			Bytes:           bodyBytes,
 			ContentSHA256:   contentSHA,
 			OriginalSHA256:  contentSHA,
 			RuleID:          node.RuleID,

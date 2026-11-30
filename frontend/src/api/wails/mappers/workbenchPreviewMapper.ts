@@ -12,6 +12,7 @@ import type {
   BookSessionSnapshot,
   BuiltinCleanDef,
   ChapterDiff,
+  ChapterMutationResult,
   DiffHunk,
   DiffLine,
   DiffOp,
@@ -25,6 +26,7 @@ import {
   normalizeBookManifest,
   normalizeBookOutline,
   normalizeBookState,
+  normalizeChapterEntry,
   normalizeDiagnostic,
 } from './workbenchMapper'
 
@@ -185,11 +187,21 @@ export function normalizeChapterDiff(src: libraryModels.ChapterDiff): ChapterDif
   }
 }
 
+export function normalizeChapterMutationResult(
+  src: libraryModels.ChapterMutationResult,
+): ChapterMutationResult {
+  return {
+    book: normalizeBookManifest(src.book),
+    chapter: normalizeChapterEntry(src.chapter),
+  }
+}
+
 export function normalizeRevertChapterHunkResult(
   src: serviceModels.RevertChapterHunkResult,
 ): RevertChapterHunkResult {
   return {
-    state: normalizeBookState(src.state),
+    book: normalizeBookManifest(src.book),
+    chapter: normalizeChapterEntry(src.chapter),
     diff: normalizeChapterDiff(src.diff),
   }
 }

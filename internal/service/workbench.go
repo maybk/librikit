@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"uuid"
@@ -18,6 +17,8 @@ import (
 	"librikit/libricore/merge"
 	"librikit/libricore/textio"
 )
+
+const taskSnapshotsDirName = "task-snapshots"
 
 // BatchSubmitRequest 描述批量处理页提交的多文件批处理参数。
 type BatchSubmitRequest struct {
@@ -157,7 +158,7 @@ func (s *Service) ExecuteBookExport(ctx context.Context, bookID string, recipe l
 }
 
 func (s *Service) freezeBookExportSnapshot(ctx context.Context, bookID string, recipe libricore.Recipe) (string, library.BookState, error) {
-	snapshotDir := filepath.Join(storage.CacheDir(s.rootDir), "task-snapshots", uuid.NewV7().String())
+	snapshotDir := filepath.Join(storage.CacheDir(s.rootDir), taskSnapshotsDirName, uuid.NewV7().String())
 	input, state, err := s.libraryMgr.FreezeChaptersInput(ctx, bookID, s.fallbackOutputDir(recipe), snapshotDir)
 	if err != nil {
 		return "", library.BookState{}, err
@@ -358,5 +359,5 @@ func removeDirQuietly(dir string) error {
 	if strings.TrimSpace(dir) == "" {
 		return nil
 	}
-	return os.RemoveAll(dir)
+	return storage.RemoveAllWithRetry(dir)
 }

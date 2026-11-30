@@ -38,6 +38,48 @@ func TestCopyFileContextAndHash(t *testing.T) {
 	if _, statErr := os.Stat(canceledDst); !os.IsNotExist(statErr) {
 		t.Fatalf("expected no target left after cancel, err = %v", statErr)
 	}
+
+	stagedDst := filepath.Join(dir, "staged.txt")
+	if err := LinkOrCopyStagedContext(context.Background(), src, stagedDst, 0o600); err != nil {
+		t.Fatalf("LinkOrCopyStagedContext: %v", err)
+	}
+	stagedHash, stagedSize, err := FileSHA256AndSize(stagedDst)
+	if err != nil || stagedHash != hash || stagedSize != size {
+		t.Fatalf("staged file = (%q, %d, %v), want (%q, %d, nil)", stagedHash, stagedSize, err, hash, size)
+	}
+
+	// 验证跨卷回退路径 copyFileStagedNoHash（含多块 >4 MiB 拷贝）内容逐字节一致。
+	largeSrc := filepath.Join(dir, "large.bin")
+	largePayload := make([]byte, kernelCopyChunkSizeBytes+4096)
+	for i := range largePayload {
+		largePayload[i] = byte((i*31 + 7) & 0xFF)
+	}
+	if err := os.WriteFile(largeSrc, largePayload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	largeDst := filepath.Join(dir, "large-copy.bin")
+	if err := copyFileStagedNoHash(context.Background(), largeSrc, largeDst, 0o600); err != nil {
+		t.Fatalf("copyFileStagedNoHash: %v", err)
+	}
+	gotLargeHash, gotLargeSize, err := FileSHA256AndSize(largeDst)
+	if err != nil || gotLargeSize != int64(len(largePayload)) || gotLargeHash != SHA256Hex(largePayload) {
+		t.Fatalf("copyFileStagedNoHash mismatch: size=%d hash=%q err=%v", gotLargeSize, gotLargeHash, err)
+	}
+
+	// 验证 RenameWithRetry 与 RemoveAllWithRetry 基本路径。
+	renamedDst := filepath.Join(dir, "large-renamed.bin")
+	if err := RenameWithRetry(largeDst, renamedDst); err != nil {
+		t.Fatalf("RenameWithRetry: %v", err)
+	}
+	if _, err := os.Stat(renamedDst); err != nil {
+		t.Fatalf("expected renamed file: %v", err)
+	}
+	if err := RemoveAllWithRetry(filepath.Join(dir, "sub")); err != nil {
+		t.Fatalf("RemoveAllWithRetry: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sub")); !os.IsNotExist(err) {
+		t.Fatalf("expected sub dir removed, err=%v", err)
+	}
 }
 
 func TestOutputDirsStore(t *testing.T) {

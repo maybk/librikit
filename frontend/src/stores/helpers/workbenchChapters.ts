@@ -115,9 +115,9 @@ export function createWorkbenchChaptersFlow(
     const bookId = state.bookState.value?.book.id
     if (!bookId) return false
     try {
-      const next = await workbenchApi.editChapterMeta(bookId, chapterId, title, level)
+      const mutated = await workbenchApi.editChapterMeta(bookId, chapterId, title, level)
       if (!state.isCurrent(bookId)) return false
-      state.acceptBookState(next)
+      state.acceptChapterMutation(mutated)
       if (title !== null && title.trim()) {
         editor.syncTitleFromOutline(chapterId, title.trim())
       }
@@ -147,6 +147,7 @@ export function createWorkbenchChaptersFlow(
       state.acceptBookState(res.state)
       state.highlightLine.value = null
       focusChapterAfterMutation(res.newChapterId)
+      preview.markCleanStale()
       await preview.recomputePlan()
       return true
     } catch (err) {
@@ -165,6 +166,7 @@ export function createWorkbenchChaptersFlow(
       state.acceptBookState(res.state)
       state.batchSelectMode.value = false
       focusChapterAfterMutation(res.hostChapterId)
+      preview.markCleanStale()
       await preview.recomputePlan()
       return true
     } catch (err) {
@@ -189,6 +191,7 @@ export function createWorkbenchChaptersFlow(
       if (!state.isCurrent(bookId)) return false
       state.acceptBookState(res.state)
       focusChapterAfterMutation(res.hostChapterId)
+      preview.markCleanStale()
       await preview.recomputePlan()
       return true
     } catch (err) {
@@ -268,6 +271,7 @@ export function createWorkbenchChaptersFlow(
           },
         )
       }
+      preview.markCleanStale()
       await preview.recomputePlan()
       return true
     } catch (err) {
@@ -287,6 +291,7 @@ export function createWorkbenchChaptersFlow(
         selectChapter(chapterIds[0]!)
       }
       notices.onSuccess(t('workbench.outline.restoredNotice'))
+      preview.markCleanStale()
       await preview.recomputePlan()
       return true
     } catch (err) {

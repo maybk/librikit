@@ -14,6 +14,7 @@ import type {
   BuiltinCleanDef,
   ChapterDiff,
   ChapterEditContent,
+  ChapterMutationResult,
   ChapterWindow,
   ImportPathsResult,
   MergeChaptersResult,
@@ -181,11 +182,11 @@ export const workbenchApi: WorkbenchPort = {
     chapterId: string,
     title: string | null,
     body: string,
-  ): Promise<BookState> {
+  ): Promise<ChapterMutationResult> {
     const rec = requireBook(bookId)
     const res = savePreviewChapterContent(rec, chapterId, title, body)
     if (res.changed) emitUpdated(rec, 'chapter')
-    return res.state
+    return res.result
   },
 
   async diffChapter(bookId: string, chapterId: string): Promise<ChapterDiff> {
@@ -204,11 +205,11 @@ export const workbenchApi: WorkbenchPort = {
     return res
   },
 
-  async revertChapter(bookId: string, chapterId: string): Promise<BookState> {
+  async revertChapter(bookId: string, chapterId: string): Promise<ChapterMutationResult> {
     const rec = requireBook(bookId)
     const res = revertPreviewChapter(rec, chapterId)
     if (res.changed) emitUpdated(rec, 'chapter')
-    return res.state
+    return res.result
   },
 
   async editChapterMeta(
@@ -216,11 +217,11 @@ export const workbenchApi: WorkbenchPort = {
     chapterId: string,
     title: string | null,
     level: HeadingLevel | null,
-  ): Promise<BookState> {
+  ): Promise<ChapterMutationResult> {
     const rec = requireBook(bookId)
-    const state = editPreviewChapterMeta(rec, chapterId, title, level)
+    const res = editPreviewChapterMeta(rec, chapterId, title, level)
     emitUpdated(rec, 'outline')
-    return state
+    return res
   },
 
   async splitChapter(

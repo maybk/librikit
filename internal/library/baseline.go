@@ -87,83 +87,83 @@ func (m *Manager) DiffChapter(bookID, chapterID string) (ChapterDiff, error) {
 	return computeChapterDiffLocked(dir, state, state.Outline.Chapters[idx])
 }
 
-// RevertChapterHunk 在修订号校验保护下，将指定差异块原子还原为基线内容并返回最新书籍状态与剩余差异。
+// RevertChapterHunk 在修订号校验保护下，将指定差异块原子还原为基线内容并返回增量章节状态与剩余差异。
 func (m *Manager) RevertChapterHunk(
 	bookID, chapterID string,
 	hunkIndex int,
 	expectedRevision uint64,
-) (BookState, ChapterDiff, error) {
+) (ChapterMutationResult, ChapterDiff, error) {
 	unlock, err := m.lockBook(bookID)
 	if err != nil {
-		return BookState{}, ChapterDiff{}, err
+		return ChapterMutationResult{}, ChapterDiff{}, err
 	}
 	defer unlock()
 
 	dir, err := m.bookDir(bookID)
 	if err != nil {
-		return BookState{}, ChapterDiff{}, err
+		return ChapterMutationResult{}, ChapterDiff{}, err
 	}
 	state, err := m.loadStateLocked(bookID)
 	if err != nil {
-		return BookState{}, ChapterDiff{}, err
+		return ChapterMutationResult{}, ChapterDiff{}, err
 	}
 	if expectedRevision != 0 && state.Book.Revision != expectedRevision {
-		return BookState{}, ChapterDiff{}, apperr.New(apperr.CodeBookRevisionConflict, "book revision mismatch")
+		return ChapterMutationResult{}, ChapterDiff{}, apperr.New(apperr.CodeBookRevisionConflict, "book revision mismatch")
 	}
 	idx := findChapterIndex(state.Outline.Chapters, chapterID)
 	if idx < 0 {
-		return BookState{}, ChapterDiff{}, apperr.New(apperr.CodeNotFound, "chapter not found").WithParam("chapterId", chapterID)
+		return ChapterMutationResult{}, ChapterDiff{}, apperr.New(apperr.CodeNotFound, "chapter not found").WithParam("chapterId", chapterID)
 	}
 	ch := &state.Outline.Chapters[idx]
 
 	baseText, curText, err := readBaselineAndCurrent(dir, chapterID)
 	if err != nil {
-		return BookState{}, ChapterDiff{}, err
+		return ChapterMutationResult{}, ChapterDiff{}, err
 	}
 	nextBody, err := diff.RevertHunk(baseText, curText, hunkIndex, diff.Options{})
 	if err != nil {
 		if errors.Is(err, diff.ErrInvalidHunkIndex) {
-			return BookState{}, ChapterDiff{}, apperr.New(apperr.CodeInvalidConfig, "invalid diff hunk index")
+			return ChapterMutationResult{}, ChapterDiff{}, apperr.New(apperr.CodeInvalidConfig, "invalid diff hunk index")
 		}
-		return BookState{}, ChapterDiff{}, apperr.Wrap(apperr.CodeInternal, "revert diff hunk", err)
+		return ChapterMutationResult{}, ChapterDiff{}, apperr.Wrap(apperr.CodeInternal, "revert diff hunk", err)
 	}
 
 	if err := commitChapterBodyLocked(dir, &state, ch, nextBody, m.nowRFC3339()); err != nil {
-		return BookState{}, ChapterDiff{}, err
+		return ChapterMutationResult{}, ChapterDiff{}, err
 	}
 	updatedDiff, err := computeChapterDiffLocked(dir, state, *ch)
 	if err != nil {
-		return BookState{}, ChapterDiff{}, err
+		return ChapterMutationResult{}, ChapterDiff{}, err
 	}
-	return state, updatedDiff, nil
+	return ChapterMutationResult{Book: state.Book, Chapter: *ch}, updatedDiff, nil
 }
 
 // RevertChapter 将单章标题与正文完整还原回基线，并清除基线文件与编辑蓝点。
-func (m *Manager) RevertChapter(bookID, chapterID string) (BookState, error) {
+func (m *Manager) RevertChapter(bookID, chapterID string) (ChapterMutationResult, error) {
 	unlock, err := m.lockBook(bookID)
 	if err != nil {
-		return BookState{}, err
+		return ChapterMutationResult{}, err
 	}
 	defer unlock()
 
 	dir, err := m.bookDir(bookID)
 	if err != nil {
-		return BookState{}, err
+		return ChapterMutationResult{}, err
 	}
 	state, err := m.loadStateLocked(bookID)
 	if err != nil {
-		return BookState{}, err
+		return ChapterMutationResult{}, err
 	}
 	idx := findChapterIndex(state.Outline.Chapters, chapterID)
 	if idx < 0 {
-		return BookState{}, apperr.New(apperr.CodeNotFound, "chapter not found").WithParam("chapterId", chapterID)
+		return ChapterMutationResult{}, apperr.New(apperr.CodeNotFound, "chapter not found").WithParam("chapterId", chapterID)
 	}
 	ch := &state.Outline.Chapters[idx]
 
 	bodyChanged := ch.OriginalSHA256 != "" && ch.ContentSHA256 != ch.OriginalSHA256
 	titleChanged := ch.HasTitleLine && ch.OriginalDisplay != "" && ch.Title != ch.OriginalDisplay
 	if !bodyChanged && !titleChanged {
-		return state, nil
+		return ChapterMutationResult{Book: state.Book, Chapter: *ch}, nil
 	}
 
 	now := m.nowRFC3339()
@@ -174,12 +174,12 @@ func (m *Manager) RevertChapter(bookID, chapterID string) (BookState, error) {
 	if bodyChanged {
 		baseText, _, err := readBaselineAndCurrent(dir, chapterID)
 		if err != nil {
-			return BookState{}, err
+			return ChapterMutationResult{}, err
 		}
 		if err := commitChapterBodyLocked(dir, &state, ch, baseText, now); err != nil {
-			return BookState{}, err
+			return ChapterMutationResult{}, err
 		}
-		return state, nil
+		return ChapterMutationResult{Book: state.Book, Chapter: *ch}, nil
 	}
 
 	// 仅标题变动时无需重写正文文件，直接更新标题字数差与元数据即可。
@@ -187,9 +187,9 @@ func (m *Manager) RevertChapter(bookID, chapterID string) (BookState, error) {
 	ch.Edited = isChapterModified(*ch)
 	ch.UpdatedAt = now
 	if err := persistBookMetadataLocked(dir, &state, now); err != nil {
-		return BookState{}, err
+		return ChapterMutationResult{}, err
 	}
-	return state, nil
+	return ChapterMutationResult{Book: state.Book, Chapter: *ch}, nil
 }
 
 func computeChapterDiffLocked(dir string, state BookState, ch ChapterEntry) (ChapterDiff, error) {

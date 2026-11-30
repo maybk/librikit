@@ -38,10 +38,11 @@ type ApplyCleanResult struct {
 	Report library.BookCleanReport `json:"report"`
 }
 
-// RevertChapterHunkResult 返回撤回单个差异块后的最新书籍状态与剩余章节差异。
+// RevertChapterHunkResult 返回撤回单个差异块后的增量章节状态与剩余章节差异。
 type RevertChapterHunkResult struct {
-	State library.BookState   `json:"state"`
-	Diff  library.ChapterDiff `json:"diff"`
+	Book    library.BookManifest `json:"book"`
+	Chapter library.ChapterEntry `json:"chapter"`
+	Diff    library.ChapterDiff  `json:"diff"`
 }
 
 // --- 受管书库管理 ---
@@ -135,12 +136,12 @@ func (s *Service) SaveChapterContent(
 	bookID, chapterID string,
 	title *string,
 	body string,
-) (library.BookState, error) {
-	state, err := s.libraryMgr.SaveChapterContent(bookID, chapterID, title, body)
+) (library.ChapterMutationResult, error) {
+	res, err := s.libraryMgr.SaveChapterContent(bookID, chapterID, title, body)
 	if err == nil {
 		s.sessionMgr.InvalidateBook(bookID)
 	}
-	return state, err
+	return res, err
 }
 
 func (s *Service) DiffChapter(bookID, chapterID string) (library.ChapterDiff, error) {
@@ -152,32 +153,32 @@ func (s *Service) RevertChapterHunk(
 	hunkIndex int,
 	expectedRevision uint64,
 ) (RevertChapterHunkResult, error) {
-	state, chDiff, err := s.libraryMgr.RevertChapterHunk(bookID, chapterID, hunkIndex, expectedRevision)
+	mut, chDiff, err := s.libraryMgr.RevertChapterHunk(bookID, chapterID, hunkIndex, expectedRevision)
 	if err != nil {
 		return RevertChapterHunkResult{}, err
 	}
 	s.sessionMgr.InvalidateBook(bookID)
-	return RevertChapterHunkResult{State: state, Diff: chDiff}, nil
+	return RevertChapterHunkResult{Book: mut.Book, Chapter: mut.Chapter, Diff: chDiff}, nil
 }
 
-func (s *Service) RevertChapter(bookID, chapterID string) (library.BookState, error) {
-	state, err := s.libraryMgr.RevertChapter(bookID, chapterID)
+func (s *Service) RevertChapter(bookID, chapterID string) (library.ChapterMutationResult, error) {
+	res, err := s.libraryMgr.RevertChapter(bookID, chapterID)
 	if err == nil {
 		s.sessionMgr.InvalidateBook(bookID)
 	}
-	return state, err
+	return res, err
 }
 
 func (s *Service) EditChapterMeta(
 	bookID, chapterID string,
 	title *string,
 	level *libricore.Level,
-) (library.BookState, error) {
-	state, err := s.libraryMgr.EditChapterMeta(bookID, chapterID, title, level)
+) (library.ChapterMutationResult, error) {
+	res, err := s.libraryMgr.EditChapterMeta(bookID, chapterID, title, level)
 	if err == nil {
 		s.sessionMgr.InvalidateBook(bookID)
 	}
-	return state, err
+	return res, err
 }
 
 func (s *Service) SplitChapter(

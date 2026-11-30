@@ -5,7 +5,7 @@
 ## 文件索引
 
 - `model.go`：`Status`、`Kind`、`Record`（含 `BookID`）、`SubmitRequest`、`ExecutionSnapshot` 与 `ProgressEvent`。
-- `queue.go`：`Manager` 提交、取消、重试、列表查询、按书统计活跃任务、历史清理与可重试有序退出。
+- `queue.go`：`Manager` 提交、取消、重试、列表查询、活跃任务与快照目录查询、历史清理与可重试有序退出。
 - `book_snapshot.go`：受管书籍导出快照目录加载与终态临时快照清理。
 - `pause.go`：面向更新安装的可逆任务队列暂停与恢复门控（取消运行中 worker 并将未完成任务回退至 `queued` 持久化）。
 - `worker.go`：后台调度循环、暂停重排处理、执行快照校验与持久化失败退避重试。

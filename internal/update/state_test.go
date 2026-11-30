@@ -61,11 +61,9 @@ func TestCheckerStateMachineSingleFlightAndNoReleasePrecedence(t *testing.T) {
 	errs := make([]error, 2)
 	infos := make([]ReleaseInfo, 2)
 	for i := range 2 {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			infos[idx], errs[idx] = checker.Check(context.Background())
-		}(i)
+		wg.Go(func() {
+			infos[i], errs[i] = checker.Check(context.Background())
+		})
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for checker.State().Phase != PhaseChecking && time.Now().Before(deadline) {

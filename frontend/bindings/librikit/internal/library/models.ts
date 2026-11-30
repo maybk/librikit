@@ -194,6 +194,15 @@ export interface ChapterEntry {
 }
 
 /**
+ * ChapterMutationResult 返回单章正文保存、改名调级或整章还原后的增量状态，
+ * 避免数千章大书编辑保存时经 IPC 重复传输整份全书目录数组。
+ */
+export interface ChapterMutationResult {
+    "book": BookManifest;
+    "chapter": ChapterEntry;
+}
+
+/**
  * ChapterWindow 返回按行分页读取的单章正文窗口（行号为章内 0-based 闭区间）。
  */
 export interface ChapterWindow {

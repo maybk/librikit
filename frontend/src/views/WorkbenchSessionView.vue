@@ -171,7 +171,7 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :naming-presets="presetsStore.naming"
         :builtin-clean-defs="workbenchStore.builtinCleanDefs"
         :busy="isSlowBusy"
-        @update:active-step="workbenchStore.activeStep = $event"
+        @update:active-step="workbenchStore.setActiveStep($event)"
         @update:recipe="workbenchStore.recipe = $event"
         @recognition-change="
           requestReRecognize(workbenchStore.activeBook.source.encoding.charset, $event)

@@ -44,6 +44,8 @@ export const usePresetsStore = defineStore('presets', () => {
   const rollbackSnapshotByKind: Partial<Record<PresetKind, PresetItem[]>> = {}
   const toggleSeqById = new Map<string, number>()
   let reorderQueue: Promise<void> = Promise.resolve()
+  let inFlightLoad: Promise<void> | null = null
+  let loadSeq = 0
 
   const invalidateKindReorder = (kind: PresetKind) => {
     stateSeqByKind[kind] += 1
@@ -82,19 +84,32 @@ export const usePresetsStore = defineStore('presets', () => {
     items.value = [...others, ...nextKindItems]
   }
 
-  const loadAll = async (): Promise<void> => {
+  const loadAll = async (force = false): Promise<void> => {
+    if (!force && inFlightLoad) return inFlightLoad
+    const seq = ++loadSeq
     const showInitialLoading = !loaded.value
     if (showInitialLoading) loading.value = true
-    try {
-      items.value = await presetApi.list('')
-      toggleSeqById.clear()
-      bumpAllReorderSeq()
-      loaded.value = true
-    } catch (err) {
-      noticeStore.showError(err, t('presets.notices.loadFailed'))
-    } finally {
-      if (showInitialLoading) loading.value = false
-    }
+    const run = (async () => {
+      try {
+        const list = await presetApi.list('')
+        if (seq !== loadSeq) return
+        items.value = list
+        toggleSeqById.clear()
+        bumpAllReorderSeq()
+        loaded.value = true
+      } catch (err) {
+        if (seq === loadSeq) {
+          noticeStore.showError(err, t('presets.notices.loadFailed'))
+        }
+      } finally {
+        if (seq === loadSeq) {
+          if (showInitialLoading) loading.value = false
+          inFlightLoad = null
+        }
+      }
+    })()
+    inFlightLoad = run
+    return run
   }
 
   const upsertLocal = (saved: PresetItem) => {
@@ -185,7 +200,7 @@ export const usePresetsStore = defineStore('presets', () => {
           if (rollback) {
             replaceKindItems(kind, rollback)
           }
-          await loadAll()
+          await loadAll(true)
         }
       } finally {
         pendingByKind[kind] = Math.max(0, pendingByKind[kind] - 1)
@@ -228,7 +243,7 @@ export const usePresetsStore = defineStore('presets', () => {
       await presetApi.delete(id)
       toggleSeqById.delete(id)
       items.value = items.value.filter((i) => i.id !== id)
-      await loadAll()
+      await loadAll(true)
       noticeStore.showSuccess(t('presets.notices.deleted'))
       return true
     } catch (err) {
@@ -240,7 +255,7 @@ export const usePresetsStore = defineStore('presets', () => {
   const restoreDefaults = async (): Promise<boolean> => {
     try {
       await presetApi.restoreDefaults()
-      await loadAll()
+      await loadAll(true)
       noticeStore.showSuccess(t('presets.notices.restoredDefaults'))
       return true
     } catch (err) {
@@ -277,7 +292,7 @@ export const usePresetsStore = defineStore('presets', () => {
   ): Promise<ImportResult | null> => {
     try {
       const res = await presetApi.confirmImport(rawJson, onConflict)
-      await loadAll()
+      await loadAll(true)
       noticeStore.showSuccess(
         t('presets.notices.importedCount', {
           imported: String(res.imported.length),

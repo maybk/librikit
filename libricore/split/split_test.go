@@ -323,3 +323,168 @@ func TestSplitMultiVolumeResetChaptersFrontMatterAndEveryN(t *testing.T) {
 		t.Fatalf("expected vol2 chunk covering 1-3, got %+v", enPlan.Segments[3])
 	}
 }
+
+func TestSplitNonUTF8ByteAccuracyAcrossModes(t *testing.T) {
+	text, _ := libritest.GenerateBook(libritest.BookOptions{
+		Style:    libritest.StyleCNChapter,
+		Chapters: 18,
+		Volumes:  2,
+	})
+	dir := t.TempDir()
+	p := filepath.Join(dir, "book.txt")
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := textio.Open(context.Background(), p, textio.OpenOptions{CacheDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = doc.Close() }()
+
+	out, err := outline.Recognize(context.Background(), doc, libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, outline.RecognizeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	units, err := outline.Compile(out, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	combos := []struct {
+		name       string
+		encoding   string
+		lineEnding string
+		spec       libricore.SplitSpec
+	}{
+		{"gb18030_per_chapter_lf", textio.CharsetGB18030, libricore.LineEndingLF, libricore.SplitSpec{Mode: libricore.SplitModePerChapter, Level: libricore.LevelChapter}},
+		{"gb18030_size_crlf", textio.CharsetGB18030, libricore.LineEndingCRLF, libricore.SplitSpec{Mode: libricore.SplitModeSize, MaxBytes: 1500}},
+		{"gb18030_smart_lf", textio.CharsetGB18030, libricore.LineEndingLF, libricore.SplitSpec{Mode: libricore.SplitModeSmart, MaxBytes: 3000}},
+		{"utf16le_per_chapter_crlf", textio.CharsetUTF16LE, libricore.LineEndingCRLF, libricore.SplitSpec{Mode: libricore.SplitModePerChapter, Level: libricore.LevelChapter}},
+		{"utf16le_size_lf", textio.CharsetUTF16LE, libricore.LineEndingLF, libricore.SplitSpec{Mode: libricore.SplitModeSize, MaxBytes: 1600}},
+	}
+
+	for _, tc := range combos {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := split.Build(context.Background(), doc, units, tc.spec, split.Options{
+				Encoding:   tc.encoding,
+				LineEnding: tc.lineEnding,
+			})
+			if err != nil {
+				t.Fatalf("Build(%s): %v", tc.name, err)
+			}
+			enc, bom, _, err := textio.OutputEncoderFor(tc.encoding)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, seg := range plan.Segments {
+				var utf8Buf bytes.Buffer
+				for _, r := range seg.Ranges {
+					if _, err := doc.CopyRange(context.Background(), &utf8Buf, r, tc.lineEnding); err != nil {
+						t.Fatal(err)
+					}
+				}
+				encoded, err := enc.NewEncoder().Bytes(utf8Buf.Bytes())
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantLen := int64(len(bom) + len(encoded))
+				if seg.EstimatedLen != wantLen {
+					t.Fatalf("%s seg %d EstimatedLen=%d != actual encoded=%d", tc.name, seg.Index, seg.EstimatedLen, wantLen)
+				}
+				if (tc.spec.Mode == libricore.SplitModeSize || tc.spec.Mode == libricore.SplitModeSmart) && wantLen > tc.spec.MaxBytes {
+					t.Fatalf("%s seg %d actual len=%d > MaxBytes=%d", tc.name, seg.Index, wantLen, tc.spec.MaxBytes)
+				}
+			}
+		})
+	}
+}
+
+func TestSplitOverlongSingleLineUTF16LECRLF(t *testing.T) {
+	dir := t.TempDir()
+	// 100 个汉字 + 换行，UTF-16LE 下每字 2 字节、CRLF 4 字节、BOM 2 字节。
+	line := strings.Repeat("星", 100) + "\n"
+	p := filepath.Join(dir, "long_utf16.txt")
+	if err := os.WriteFile(p, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := textio.Open(context.Background(), p, textio.OpenOptions{CacheDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = doc.Close() }()
+
+	units := []libricore.CompiledUnit{{
+		NodeID: "n0001",
+		Kind:   libricore.NodeFullText,
+		Ranges: []libricore.Range{doc.ContentRange()},
+	}}
+
+	// MaxBytes=102 => BOM(2) + budget(100) => 前 50 字(100B) + 后 50 字(100B) 刚好不含 CRLF(4B)，
+	// 再单独产出一个含 CRLF(4B)+BOM(2B)=6B 的尾片；验证实际编码字节长度逐片精确一致。
+	plan, err := split.Build(context.Background(), doc, units, libricore.SplitSpec{
+		Mode:     libricore.SplitModeSize,
+		MaxBytes: 102,
+	}, split.Options{Encoding: textio.CharsetUTF16LE, LineEnding: libricore.LineEndingCRLF})
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, bom, _, err := textio.OutputEncoderFor(textio.CharsetUTF16LE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, seg := range plan.Segments {
+		var utf8Buf bytes.Buffer
+		for _, r := range seg.Ranges {
+			if _, err := doc.CopyRange(context.Background(), &utf8Buf, r, libricore.LineEndingCRLF); err != nil {
+				t.Fatal(err)
+			}
+		}
+		encoded, err := enc.NewEncoder().Bytes(utf8Buf.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantLen := int64(len(bom) + len(encoded))
+		if seg.EstimatedLen != wantLen {
+			t.Fatalf("seg %d EstimatedLen=%d != actual UTF-16LE CRLF len=%d", seg.Index, seg.EstimatedLen, wantLen)
+		}
+		if wantLen > 102 {
+			t.Fatalf("seg %d len=%d > 102", seg.Index, wantLen)
+		}
+	}
+}
+
+func BenchmarkSplitPerChapterGB18030(b *testing.B) {
+	text, _ := libritest.GenerateBook(libritest.BookOptions{
+		Style:    libritest.StyleCNChapter,
+		Chapters: 500,
+	})
+	dir := b.TempDir()
+	p := filepath.Join(dir, "bench.txt")
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	doc, err := textio.Open(context.Background(), p, textio.OpenOptions{CacheDir: dir})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() { _ = doc.Close() }()
+
+	out, err := outline.Recognize(context.Background(), doc, libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, outline.RecognizeOptions{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	units, err := outline.Compile(out, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	spec := libricore.SplitSpec{Mode: libricore.SplitModePerChapter, Level: libricore.LevelChapter}
+	opts := split.Options{Encoding: textio.CharsetGB18030, LineEnding: libricore.LineEndingLF}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if _, err := split.Build(context.Background(), doc, units, spec, opts); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

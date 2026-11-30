@@ -128,4 +128,53 @@ func TestWindowsProtectedDACLAndBroadPermissionDetection(t *testing.T) {
 	if HasBroadPermissions(target) {
 		t.Fatal("expected re-saved private file ACL to be tightened back to trusted SIDs only")
 	}
+
+	// 4. 验证 EnsurePrivateDir 为目录应用可继承 Protected DACL，内部新建文件天然私有且无需逐文件 SetSecurityInfo。
+	privDir := filepath.Join(dir, "private-books")
+	if err := EnsurePrivateDir(privDir); err != nil {
+		t.Fatalf("EnsurePrivateDir failed: %v", err)
+	}
+	if err := RestrictPrivateDir(target); !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("RestrictPrivateDir(file) err = %v, want os.ErrInvalid", err)
+	}
+	child := filepath.Join(privDir, "chapter.txt")
+	if err := os.WriteFile(child, []byte("inherited private chapter\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile inside EnsurePrivateDir: %v", err)
+	}
+	if HasBroadPermissions(child) {
+		t.Fatal("expected file created inside EnsurePrivateDir to inherit non-broad Windows ACL")
+	}
+
+	// 5. 验证目录具备 FILE_ATTRIBUTE_NOT_CONTENT_INDEXED 且二次调用 RestrictPrivateDir 命中幂等快路径。
+	pDir, err := windows.UTF16PtrFromString(privDir)
+	if err != nil {
+		t.Fatalf("UTF16PtrFromString: %v", err)
+	}
+	attrs, err := windows.GetFileAttributes(pDir)
+	if err != nil {
+		t.Fatalf("GetFileAttributes: %v", err)
+	}
+	if attrs&windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED == 0 {
+		t.Fatal("expected FILE_ATTRIBUTE_NOT_CONTENT_INDEXED on EnsurePrivateDir directory")
+	}
+	dh, err := openRegularDirHandleNoFollow(privDir, windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL)
+	if err != nil {
+		t.Fatalf("openRegularDirHandleNoFollow: %v", err)
+	}
+	trusted, err := trustedPrivateSIDs()
+	if err != nil {
+		_ = windows.CloseHandle(dh)
+		t.Fatalf("trustedPrivateSIDs: %v", err)
+	}
+	alreadyPrivate := isPrivateProtectedDir(dh, trusted)
+	_ = windows.CloseHandle(dh)
+	if !alreadyPrivate {
+		t.Fatal("expected isPrivateProtectedDir=true after EnsurePrivateDir")
+	}
+	if err := RestrictPrivateDir(privDir); err != nil {
+		t.Fatalf("second RestrictPrivateDir failed: %v", err)
+	}
+	if err := MarkDataDirNoIndex(privDir); err != nil {
+		t.Fatalf("MarkDataDirNoIndex failed: %v", err)
+	}
 }

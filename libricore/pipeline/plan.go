@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -80,6 +81,69 @@ func (s *Session) PreviewPlan(
 	}
 	defer prep.close()
 	return prep.preview, nil
+}
+
+// PreviewPlanFromChapters 在受管章节元数据齐全且配方不需要读取正文内容（非正文过滤、非按大小切分、UTF-8 输出编码）时，
+// 零磁盘装配地计算与 InspectChapters + PreviewPlan 字节级一致的输出文件预览。
+// 返回 handled=false 时表示该配方需要正文内容（例如正文过滤、非 UTF-8 编码或智能切分遇到超长单章），调用方应回退到 InspectChapters。
+func PreviewPlanFromChapters(
+	ctx context.Context,
+	in ChaptersInput,
+	recipe libricore.Recipe,
+) (PlanPreview, bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if len(in.Chapters) == 0 {
+		return PlanPreview{}, true, libricore.NewError(libricore.CodePlanNoChapters, "no chapters to assemble")
+	}
+	if err := recipe.Validate(); err != nil {
+		return PlanPreview{}, true, err
+	}
+	writer, ok := codec.LookupWriter(recipe.Output.Format)
+	if !ok {
+		return PlanPreview{}, true, libricore.NewError(libricore.CodeRecipeInvalid, "no codec writer registered", "format", string(recipe.Output.Format))
+	}
+	if filter.NeedsDocument(recipe.Filter) || recipe.Split.Mode == libricore.SplitModeSize {
+		return PlanPreview{}, false, nil
+	}
+	enc, _, _, err := textio.OutputEncoderFor(recipe.Output.Encoding)
+	if err != nil {
+		return PlanPreview{}, true, err
+	}
+	if enc != nil {
+		return PlanPreview{}, false, nil
+	}
+
+	workOutline, pureContainers, metaOK, err := buildMetadataOutline(ctx, in)
+	if err != nil {
+		return PlanPreview{}, true, err
+	}
+	if !metaOK {
+		return PlanPreview{}, false, nil
+	}
+
+	format := in.Format
+	if !format.Valid() {
+		format = libricore.FormatTXT
+	}
+	prep, err := buildPlanResult(ctx, planBuildParams{
+		workOutline:      workOutline,
+		recipe:           recipe,
+		writer:           writer,
+		bookName:         strings.TrimSpace(in.Name),
+		sourceFormat:     format,
+		inputPaths:       in.ProtectedInputPaths,
+		outputBaseDir:    strings.TrimSpace(in.OutputBaseDir),
+		pureContainerIDs: pureContainers,
+	})
+	if err != nil {
+		if errors.Is(err, split.ErrDocumentRequired) {
+			return PlanPreview{}, false, nil
+		}
+		return PlanPreview{}, true, err
+	}
+	return prep.preview, true, nil
 }
 
 // prepareExecution 统一构建第 3–7 步执行计划，保证 PreviewPlan 与 Execute 所见即所得。
@@ -164,54 +228,89 @@ func (s *Session) prepareExecution(
 		emit(StagePlan, 55)
 	}
 
-	// 第 5 步：校对处置编译。
-	units, err := outline.Compile(workOutline, edits)
-	if err != nil {
-		return fail(err)
-	}
-
-	// 第 6 步：过滤。
-	units, err = filter.Evaluate(ctx, workDoc, units, recipe.Filter)
-	if err != nil {
-		return fail(err)
-	}
-	var matchedNodeIDs []string
-	if recipe.Filter != nil {
-		matchedNodeIDs = collectMatchedNodeIDs(units)
-	}
-
-	// 第 7 步：切分规划。
-	sp, err := split.Build(ctx, workDoc, units, recipe.Split, split.Options{
-		Encoding:   recipe.Output.Encoding,
-		LineEnding: recipe.Output.LineEnding,
+	prep, err := buildPlanResult(ctx, planBuildParams{
+		doc:           workDoc,
+		workOutline:   workOutline,
+		edits:         edits,
+		recipe:        recipe,
+		writer:        writer,
+		bookName:      workDoc.Source().Name,
+		sourceFormat:  workDoc.Source().Format,
+		inputPaths:    inputPaths,
+		outputBaseDir: outputBaseDir,
 	})
 	if err != nil {
 		return fail(err)
 	}
+	prep.doc = workDoc
+	prep.checkInputs = checkInputs
+	prep.inputPaths = inputPaths
+	prep.release = release
+	return prep, nil
+}
+
+type planBuildParams struct {
+	doc              *textio.Document
+	workOutline      libricore.Outline
+	edits            libricore.Dispositions
+	recipe           libricore.Recipe
+	writer           codec.Writer
+	bookName         string
+	sourceFormat     libricore.Format
+	inputPaths       []string
+	outputBaseDir    string
+	pureContainerIDs map[string]bool
+}
+
+func buildPlanResult(ctx context.Context, p planBuildParams) (*preparedPlan, error) {
+	// 第 5 步：校对处置编译。
+	units, err := outline.Compile(p.workOutline, p.edits)
+	if err != nil {
+		return nil, err
+	}
+
+	// 第 6 步：过滤。
+	units, err = filter.Evaluate(ctx, p.doc, units, p.recipe.Filter)
+	if err != nil {
+		return nil, err
+	}
+	var matchedNodeIDs []string
+	if p.recipe.Filter != nil {
+		matchedNodeIDs = collectMatchedNodeIDs(units)
+	}
+
+	// 第 7 步：切分规划。
+	sp, err := split.Build(ctx, p.doc, units, p.recipe.Split, split.Options{
+		Encoding:         p.recipe.Output.Encoding,
+		LineEnding:       p.recipe.Output.LineEnding,
+		PureContainerIDs: p.pureContainerIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	// 计算输出文件名、按卷子目录与输出根目录。
-	bookName := workDoc.Source().Name
 	dateStr := time.Now().Format("20060102")
-	ext := writer.Extension()
-	resolvedPaths, usesVolumeSubdirs, err := buildNamingBatch(recipe, bookName, ext, dateStr, sp)
+	ext := p.writer.Extension()
+	resolvedPaths, usesVolumeSubdirs, err := buildNamingBatch(p.recipe, p.bookName, ext, dateStr, sp)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 	relPaths := make([]string, len(resolvedPaths))
 	for i, rp := range resolvedPaths {
 		relPaths[i] = rp.RelPath
 	}
 
-	outputRoot, subdir, err := resolveOutputLocation(recipe, bookName, inputPaths, outputBaseDir, len(sp.Segments), usesVolumeSubdirs)
+	outputRoot, subdir, err := resolveOutputLocation(p.recipe, p.bookName, p.inputPaths, p.outputBaseDir, len(sp.Segments), usesVolumeSubdirs)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 	outputDir := outputRoot
 	if subdir != "" {
 		outputDir = filepath.Join(outputRoot, subdir)
 	}
 
-	conflict := recipe.Output.Conflict
+	conflict := p.recipe.Output.Conflict
 	if conflict == "" {
 		conflict = libricore.ConflictRename
 	}
@@ -219,13 +318,13 @@ func (s *Session) prepareExecution(
 	// 汇总全书实际层级（用于 Markdown 动态层级映射）。
 	presentLevels := collectPresentLevels(units)
 	bookMeta := codec.BookMeta{
-		Title:         bookName,
-		SourceFormat:  workDoc.Source().Format,
-		Style:         workOutline.Style,
+		Title:         p.bookName,
+		SourceFormat:  p.sourceFormat,
+		Style:         p.workOutline.Style,
 		PresentLevels: presentLevels,
 	}
 
-	frontMatterLabel := defaultFrontMatterLabel(bookName, sp.Segments)
+	frontMatterLabel := defaultFrontMatterLabel(p.bookName, sp.Segments)
 	segInputs := make([]codec.SegmentInput, len(sp.Segments))
 	plannedFiles := make([]PlannedFile, 0, len(sp.Segments)+1)
 	var totalBytes int64
@@ -268,9 +367,9 @@ func (s *Session) prepareExecution(
 
 	// Markdown 独立目录文件（<书名>_目录.md）。
 	var separateTOC, tocFileName string
-	if recipe.Output.Format == libricore.FormatMarkdown && recipe.Output.Markdown != nil && recipe.Output.Markdown.SeparateTOC {
-		separateTOC = md.RenderSeparateTOC(bookMeta, segInputs, recipe.Output)
-		tocFileName = naming.SafeStem(bookName+"_目录", 190) + ".md"
+	if p.recipe.Output.Format == libricore.FormatMarkdown && p.recipe.Output.Markdown != nil && p.recipe.Output.Markdown.SeparateTOC {
+		separateTOC = md.RenderSeparateTOC(bookMeta, segInputs, p.recipe.Output)
+		tocFileName = naming.SafeStem(p.bookName+"_目录", 190) + ".md"
 		used := make(map[string]int, len(resolvedPaths))
 		for _, rp := range resolvedPaths {
 			if rp.Subdir == "" {
@@ -289,17 +388,13 @@ func (s *Session) prepareExecution(
 		totalBytes += tocLen
 	}
 
-	if err := publish.CheckSameAsInput(outputDir, relPaths, inputPaths, conflict); err != nil {
-		return fail(err)
+	if err := publish.CheckSameAsInput(outputDir, relPaths, p.inputPaths, conflict); err != nil {
+		return nil, err
 	}
 
 	return &preparedPlan{
-		doc:         workDoc,
-		checkInputs: checkInputs,
-		inputPaths:  inputPaths,
-		release:     release,
 		bookMeta:    bookMeta,
-		writer:      writer,
+		writer:      p.writer,
 		segInputs:   segInputs,
 		segPaths:    resolvedPaths,
 		separateTOC: separateTOC,
@@ -307,7 +402,7 @@ func (s *Session) prepareExecution(
 		outputRoot:  outputRoot,
 		subdir:      subdir,
 		conflict:    conflict,
-		recipe:      recipe,
+		recipe:      p.recipe,
 		preview: PlanPreview{
 			OutputRoot:     outputRoot,
 			Subdir:         subdir,

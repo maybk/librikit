@@ -6,7 +6,6 @@ import (
 	"unicode/utf8"
 
 	"librikit/libricore"
-	"librikit/libricore/textio"
 )
 
 // ancestorContext 追踪当前遍历到的部/卷祖先上下文，用于多卷重置章号场景下的归属标注。
@@ -40,16 +39,23 @@ func (a *ancestorContext) stampSegment(seg *Segment, attachVolume bool) {
 }
 
 // isPureContainerUnit 判断部/卷标题单元是否除标题行与空行外不含正文内容。
-func isPureContainerUnit(doc *textio.Document, u libricore.CompiledUnit) bool {
+func isPureContainerUnit(sizer *byteSizer, u libricore.CompiledUnit) bool {
 	if u.Kind != libricore.NodeHeading || (u.Level != libricore.LevelPart && u.Level != libricore.LevelVolume) {
 		return false
+	}
+	if sizer.doc == nil {
+		if sizer.pureContainerIDs != nil {
+			return sizer.pureContainerIDs[u.NodeID]
+		}
+		return u.Title.Line >= 0 && len(u.Ranges) == 1 &&
+			u.Ranges[0].StartLine == u.Title.Line && u.Ranges[0].EndLine == u.Title.Line
 	}
 	for _, r := range u.Ranges {
 		for lineNo := r.StartLine; lineNo <= r.EndLine; lineNo++ {
 			if lineNo == u.Title.Line {
 				continue
 			}
-			ln, ok := doc.Line(lineNo)
+			ln, ok := sizer.doc.Line(lineNo)
 			if !ok {
 				break
 			}

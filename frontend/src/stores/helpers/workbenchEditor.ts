@@ -7,6 +7,21 @@ import type { ChapterEditorStatus, ContentViewMode } from '@/types/workbench'
 
 const AUTOSAVE_DEBOUNCE_MS = 600
 
+type BookEditorCacheEvictor = (bookId: string) => void
+
+let evictBookCacheHandler: BookEditorCacheEvictor | null = null
+
+/** 由按需加载的编辑器引擎注册按书缓存回收回调，避免主包静态引入 CodeMirror。 */
+export function registerChapterEditorCacheEvictor(handler: BookEditorCacheEvictor): void {
+  evictBookCacheHandler = handler
+}
+
+/** 释放指定书籍关联的编辑器撤销历史缓存（未加载编辑器引擎时为零成本空操作）。 */
+export function evictChapterEditorCacheForBook(bookId: string): void {
+  if (!bookId) return
+  evictBookCacheHandler?.(bookId)
+}
+
 export function createChapterEditorFlow(
   state: WorkbenchRuntimeState,
   preview: ChapterPreviewFlow,
@@ -85,14 +100,14 @@ export function createChapterEditorFlow(
 
     const run = (async () => {
       try {
-        const nextState = await workbenchApi.saveChapterContent(
+        const mutated = await workbenchApi.saveChapterContent(
           bookId,
           chapterId,
           titleArg,
           bodySnapshot,
         )
         if (!state.isCurrent(bookId)) return true
-        state.acceptBookState(nextState)
+        state.acceptChapterMutation(mutated)
         if (editorChapterId.value === chapterId) {
           savedBody.value = bodySnapshot
           if (titleArg) savedTitle.value = titleArg
@@ -103,6 +118,7 @@ export function createChapterEditorFlow(
             editorStatus.value = 'saved'
           }
         }
+        preview.markCleanStale()
         void preview.recomputePlan()
         return true
       } catch (err) {

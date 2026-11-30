@@ -284,6 +284,7 @@ func readLinesForClean(ctx context.Context, doc *textio.Document, sampled bool) 
 	}
 	defer func() { _ = reader.Close() }()
 
+	sr := doc.NewSequentialReader(reader)
 	if !sampled || total <= previewSampleLines {
 		lines := make([]string, total)
 		nums := make([]int, total)
@@ -293,7 +294,7 @@ func readLinesForClean(ctx context.Context, doc *textio.Document, sampled bool) 
 					return nil, nil, libricore.WrapError(libricore.CodeCanceled, "clean read canceled", err)
 				}
 			}
-			s, rErr := doc.ReadLineAt(reader, i)
+			s, rErr := sr.ReadLine(i)
 			if rErr != nil {
 				return nil, nil, rErr
 			}
@@ -308,7 +309,7 @@ func readLinesForClean(ctx context.Context, doc *textio.Document, sampled bool) 
 	nums := make([]int, 0, previewSampleLines)
 	for k := range previewSampleLines {
 		idx := min(int(float64(k)*step), total-1)
-		s, rErr := doc.ReadLineAt(reader, idx)
+		s, rErr := sr.ReadLine(idx)
 		if rErr != nil {
 			return nil, nil, rErr
 		}

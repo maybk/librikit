@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"librikit/internal/apperr"
+	"librikit/internal/storage"
 )
 
 // DeleteChapters 将一个或多个章节从目录移出并放入书内回收站，强制保护至少保留 1 章。
@@ -52,7 +53,7 @@ func (m *Manager) DeleteChapters(bookID string, chapterIDs []string) (BookState,
 	moved := make([]movedPair, 0, len(targetSet))
 	rollbackMoves := func() {
 		for _, pair := range slices.Backward(moved) {
-			_ = os.Rename(pair.dst, pair.src)
+			_ = storage.RenameWithRetry(pair.dst, pair.src)
 		}
 	}
 
@@ -75,7 +76,7 @@ func (m *Manager) DeleteChapters(bookID string, chapterIDs []string) (BookState,
 			rollbackMoves()
 			return BookState{}, err
 		}
-		if err := os.Rename(srcPath, dstPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := storage.RenameWithRetry(srcPath, dstPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			rollbackMoves()
 			return BookState{}, apperr.Wrap(apperr.CodeInternal, "move chapter to trash", err)
 		}
@@ -157,7 +158,7 @@ func (m *Manager) RestoreChapters(bookID string, chapterIDs []string) (BookState
 	moved := make([]movedPair, 0, len(toRestore))
 	rollbackMoves := func() {
 		for _, pair := range slices.Backward(moved) {
-			_ = os.Rename(pair.dst, pair.src)
+			_ = storage.RenameWithRetry(pair.dst, pair.src)
 		}
 	}
 
@@ -173,7 +174,7 @@ func (m *Manager) RestoreChapters(bookID string, chapterIDs []string) (BookState
 			rollbackMoves()
 			return BookState{}, err
 		}
-		if err := os.Rename(srcPath, dstPath); err != nil {
+		if err := storage.RenameWithRetry(srcPath, dstPath); err != nil {
 			rollbackMoves()
 			return BookState{}, apperr.Wrap(apperr.CodeInternal, "restore chapter from trash", err)
 		}

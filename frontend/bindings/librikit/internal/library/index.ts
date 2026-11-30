@@ -15,6 +15,7 @@ export type {
     ChapterDiff,
     ChapterEditContent,
     ChapterEntry,
+    ChapterMutationResult,
     ChapterWindow,
     ImportPathFailure,
     ImportPathsResult,

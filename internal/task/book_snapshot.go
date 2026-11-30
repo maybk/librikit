@@ -2,7 +2,6 @@ package task
 
 import (
 	"encoding/json/v2"
-	"os"
 	"path/filepath"
 
 	"librikit/internal/apperr"
@@ -44,5 +43,5 @@ func cleanupBookSnapshotDir(dir string) {
 	if dir == "" {
 		return
 	}
-	_ = os.RemoveAll(dir)
+	_ = storage.RemoveAllWithRetry(dir)
 }

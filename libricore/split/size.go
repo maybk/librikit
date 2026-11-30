@@ -24,17 +24,14 @@ func partitionRanges(
 	if maxBytes <= 0 {
 		return nil, libricore.NewError(libricore.CodeRecipeInvalid, "maxBytes must be > 0")
 	}
+	if sizer.doc == nil {
+		return nil, ErrDocumentRequired
+	}
 
 	budget := maxBytes - sizer.bomLen
 	if budget <= 0 {
 		budget = maxBytes
 	}
-
-	reader, err := sizer.doc.OpenReader()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = reader.Close() }()
 
 	var (
 		chunks    []sizedChunk
@@ -89,7 +86,11 @@ func partitionRanges(
 				continue
 			}
 			if curBytes == 0 && oneSize > budget {
-				// 单行本身超过上限：在 UTF-8 字符边界切开（绝不截断多字节字符）。
+				// 单行本身超过上限：按需复用文档句柄，在 UTF-8 字符边界切开（绝不截断多字节字符）。
+				reader, _, err := sizer.ensureReader()
+				if err != nil {
+					return nil, err
+				}
 				splitEnd, actualSize, err := splitSingleOverlongLine(sizer, reader, ln, lineStart, lineEnd, budget)
 				if err != nil {
 					return nil, err
@@ -154,23 +155,21 @@ func splitSingleOverlongLine(
 		return splitAt, size, nil
 	}
 
-	// 非 UTF-8 输出编码：按 UTF-8 字符逐步编码累计字节直至逼近 budget。
+	// 非 UTF-8 输出编码：复用编码器按 UTF-8 字符逐步编码累计字节直至逼近 budget。
 	raw := make([]byte, contentEnd-start)
 	if err := textio.ReadIndexedAt(reader, raw, start); err != nil {
 		return 0, 0, err
 	}
-	enc := sizer.enc.NewEncoder()
 	var (
 		consumed int64
 		outBytes int64
 	)
 	for pos := 0; pos < len(raw); {
 		_, rSize := utf8.DecodeRune(raw[pos:])
-		encoded, err := enc.Bytes(raw[pos : pos+rSize])
+		stepOut, err := sizer.encodeBytes(raw[pos : pos+rSize])
 		if err != nil {
 			return 0, 0, err
 		}
-		stepOut := int64(len(encoded))
 		if consumed > 0 && outBytes+stepOut > budget {
 			break
 		}
@@ -182,6 +181,9 @@ func splitSingleOverlongLine(
 		consumed = int64(len(raw))
 	}
 	splitAt := start + consumed
+	if splitAt == contentEnd && end > contentEnd && outBytes+sizer.eolLen() <= budget {
+		return end, outBytes + sizer.eolLen(), nil
+	}
 	return splitAt, outBytes, nil
 }
 

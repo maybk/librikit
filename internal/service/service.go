@@ -174,8 +174,13 @@ func (s *Service) Bootstrap(ctx context.Context) {
 		if strings.TrimSpace(dir) == "" {
 			continue
 		}
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := storage.EnsurePrivateDir(dir); err != nil {
 			s.logger.Warn("prepare data directory failed", "component", "service", "error", err)
+		}
+	}
+	if strings.TrimSpace(s.rootDir) != "" {
+		if err := storage.MarkDataDirNoIndex(s.rootDir); err != nil {
+			s.logger.Warn("mark data directory no-index failed", "component", "service", "error", err)
 		}
 	}
 	if err := s.libraryMgr.BootstrapRecover(ctx); err != nil {
@@ -202,12 +207,46 @@ func (s *Service) cleanupStaleCache(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
+		name := entry.Name()
+		if name == taskSnapshotsDirName {
+			// 任务快照容器目录本身长期保留，仅逐项回收已过期且未被活跃任务引用的孤儿快照子目录。
+			s.cleanupStaleTaskSnapshots(ctx, filepath.Join(cacheDir, name), now)
+			continue
+		}
 		info, statErr := entry.Info()
 		if statErr != nil {
 			continue
 		}
 		if now.Sub(info.ModTime()) > cacheMaxAge {
-			_ = os.RemoveAll(filepath.Join(cacheDir, entry.Name()))
+			_ = storage.RemoveAllWithRetry(filepath.Join(cacheDir, name))
+		}
+	}
+}
+
+func (s *Service) cleanupStaleTaskSnapshots(ctx context.Context, snapshotsDir string, now time.Time) {
+	entries, err := os.ReadDir(snapshotsDir)
+	if err != nil {
+		return
+	}
+	active := s.taskMgr.ActiveBookSnapshotDirs()
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return
+		}
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		target := filepath.Clean(filepath.Join(snapshotsDir, name))
+		if _, inUse := active[target]; inUse {
+			continue
+		}
+		info, statErr := entry.Info()
+		if statErr != nil {
+			continue
+		}
+		if now.Sub(info.ModTime()) > cacheMaxAge {
+			_ = storage.RemoveAllWithRetry(target)
 		}
 	}
 }

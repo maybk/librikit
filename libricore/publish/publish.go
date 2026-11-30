@@ -147,6 +147,7 @@ func executeWithHooks(ctx context.Context, req Request, hooks faultHooks) (Resul
 	}
 	defer cleanupTmp()
 
+	syncPerFile := len(req.Artifacts) <= maxPerFileSyncArtifacts
 	staged := make([]stagedFile, len(req.Artifacts))
 	totalSteps := len(req.Artifacts) * 2
 	for i, art := range req.Artifacts {
@@ -154,7 +155,7 @@ func executeWithHooks(ctx context.Context, req Request, hooks faultHooks) (Resul
 		if art.WriteAfter != nil {
 			continue
 		}
-		size, err := stageArtifact(ctx, targetRoot, staged[i].path, art.Write)
+		size, err := stageArtifact(ctx, targetRoot, staged[i].path, syncPerFile, art.Write)
 		if err != nil {
 			return Result{}, err
 		}
@@ -190,7 +191,7 @@ func executeWithHooks(ctx context.Context, req Request, hooks faultHooks) (Resul
 		}
 		sf := staged[i]
 		if art.WriteAfter != nil {
-			size, err := stageArtifact(ctx, targetRoot, sf.path, func(ctx context.Context, w io.Writer) error {
+			size, err := stageArtifact(ctx, targetRoot, sf.path, syncPerFile, func(ctx context.Context, w io.Writer) error {
 				return art.WriteAfter(ctx, w, slices.Clone(result.Files))
 			})
 			if err != nil {
@@ -286,12 +287,17 @@ func joinDisplayRelPath(subdir, fileName string) string {
 	return subdir + "/" + fileName
 }
 
+// maxPerFileSyncArtifacts 控制逐文件 fsync 的产物数量阈值：
+// 小批量导出严格逐文件 Sync 保障落盘持久性；大批量分章导出（如数千章）跳过逐文件 FlushFileBuffers，
+// 避免在 Windows NTFS 上触发数千次同步刷盘屏障导致系统卡顿。
+const maxPerFileSyncArtifacts = 16
+
 type stagedFile struct {
 	path string
 	size int64
 }
 
-func stageArtifact(ctx context.Context, root *os.Root, path string, write func(context.Context, io.Writer) error) (int64, error) {
+func stageArtifact(ctx context.Context, root *os.Root, path string, syncFile bool, write func(context.Context, io.Writer) error) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, libricore.WrapError(libricore.CodeCanceled, "publish canceled before staging", err)
 	}
@@ -303,8 +309,10 @@ func stageArtifact(ctx context.Context, root *os.Root, path string, write func(c
 	if err := write(ctx, f); err != nil {
 		return 0, err
 	}
-	if err := f.Sync(); err != nil {
-		return 0, classifyWriteError("sync staged file failed", err)
+	if syncFile {
+		if err := f.Sync(); err != nil {
+			return 0, classifyWriteError("sync staged file failed", err)
+		}
 	}
 	info, err := f.Stat()
 	if err != nil {

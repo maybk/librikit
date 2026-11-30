@@ -157,6 +157,13 @@ type ChapterEditContent struct {
 	BookRevision uint64       `json:"bookRevision"`
 }
 
+// ChapterMutationResult 返回单章正文保存、改名调级或整章还原后的增量状态，
+// 避免数千章大书编辑保存时经 IPC 重复传输整份全书目录数组。
+type ChapterMutationResult struct {
+	Book    BookManifest `json:"book"`
+	Chapter ChapterEntry `json:"chapter"`
+}
+
 // ChapterDiff 描述单章相对基线（导入/重识别/最近全书清洗或结构调整）的标题与正文差异。
 type ChapterDiff struct {
 	BookID        string      `json:"bookId"`

@@ -40,7 +40,7 @@ func (m *Manager) loadAndRecoverLocked() error {
 			suffix = ".oversize-"
 		}
 		backup := path + suffix + time.Now().Format("20060102-150405")
-		if renameErr := os.Rename(path, backup); renameErr != nil {
+		if renameErr := storage.RenameWithRetry(path, backup); renameErr != nil {
 			return apperr.Wrap(apperr.CodeTaskStorage, "back up unreadable task history", errors.Join(err, renameErr))
 		}
 		m.corruptPath = backup
@@ -50,6 +50,7 @@ func (m *Manager) loadAndRecoverLocked() error {
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	dirty := false
+	var orphanedSnapshots []string
 	for _, item := range list {
 		rec := item.Record
 		rec.execution = item.Execution
@@ -61,6 +62,12 @@ func (m *Manager) loadAndRecoverLocked() error {
 			rec.Revision++
 			rec.UpdatedAt = now
 			rec.FinishedAt = now
+			if rec.execution != nil && rec.execution.BookSnapshotDir != "" {
+				orphanedSnapshots = append(orphanedSnapshots, rec.execution.BookSnapshotDir)
+				execCopy := cloneExecution(rec.execution)
+				execCopy.BookSnapshotDir = ""
+				rec.execution = execCopy
+			}
 			dirty = true
 		case StatusQueued:
 			m.queue = append(m.queue, rec.ID)
@@ -74,6 +81,9 @@ func (m *Manager) loadAndRecoverLocked() error {
 			m.pendingPersist = true
 			slog.Warn("cannot persist recovered task history", "component", "task", "error", err)
 		}
+	}
+	for _, dir := range orphanedSnapshots {
+		cleanupBookSnapshotDir(dir)
 	}
 	return nil
 }

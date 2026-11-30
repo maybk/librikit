@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,13 +30,18 @@ const (
 	staleStagingAge  = 1 * time.Hour
 )
 
+type bookLockEntry struct {
+	mu   sync.RWMutex
+	refs int
+}
+
 // Manager 负责受管书库的线程安全读写、每书串行化锁、启动恢复与目录生命周期管理。
 type Manager struct {
 	rootDir   string
 	booksDir  string
 	cacheDir  string
 	mu        sync.Mutex
-	bookLocks map[string]*sync.RWMutex
+	bookLocks map[string]*bookLockEntry
 	nowFn     func() time.Time
 }
 
@@ -45,7 +51,7 @@ func NewManager(rootDir string) *Manager {
 		rootDir:   rootDir,
 		booksDir:  storage.BooksDir(rootDir),
 		cacheDir:  storage.CacheDir(rootDir),
-		bookLocks: make(map[string]*sync.RWMutex),
+		bookLocks: make(map[string]*bookLockEntry),
 		nowFn:     time.Now,
 	}
 }
@@ -60,7 +66,7 @@ func (m *Manager) BootstrapRecover(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if err := os.MkdirAll(m.booksDir, 0o700); err != nil {
+	if err := storage.EnsurePrivateDir(m.booksDir); err != nil {
 		return err
 	}
 	if err := storage.RecoverAllDirectoryReplacements(m.booksDir); err != nil {
@@ -83,7 +89,7 @@ func (m *Manager) BootstrapRecover(ctx context.Context) error {
 		if infoErr == nil && now.Sub(info.ModTime()) < staleStagingAge {
 			continue
 		}
-		_ = os.RemoveAll(filepath.Join(m.booksDir, name))
+		_ = storage.RemoveAllWithRetry(filepath.Join(m.booksDir, name))
 	}
 	return nil
 }
@@ -213,12 +219,9 @@ func (m *Manager) DeleteBook(bookID string) error {
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return apperr.New(apperr.CodeInvalidConfig, "book path is not a regular directory")
 	}
-	if err := os.RemoveAll(dir); err != nil {
+	if err := storage.RemoveAllWithRetry(dir); err != nil {
 		return apperr.Wrap(apperr.CodeInternal, "delete book directory", err)
 	}
-	m.mu.Lock()
-	delete(m.bookLocks, id)
-	m.mu.Unlock()
 	return nil
 }
 
@@ -273,37 +276,53 @@ func (m *Manager) SaveBookRecipe(bookID string, recipe libricore.Recipe) error {
 	return writeJSONPrivate(filepath.Join(dir, recipeFileName), recipe)
 }
 
-func (m *Manager) getBookMutex(bookID string) (*sync.RWMutex, error) {
+func (m *Manager) acquireBookLock(bookID string) (string, *bookLockEntry, error) {
 	id, err := validateID(bookID, "bookId")
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	m.mu.Lock()
-	lk := m.bookLocks[id]
-	if lk == nil {
-		lk = &sync.RWMutex{}
-		m.bookLocks[id] = lk
+	entry := m.bookLocks[id]
+	if entry == nil {
+		entry = &bookLockEntry{}
+		m.bookLocks[id] = entry
+	}
+	entry.refs++
+	m.mu.Unlock()
+	return id, entry, nil
+}
+
+func (m *Manager) releaseBookLock(id string, entry *bookLockEntry) {
+	m.mu.Lock()
+	entry.refs--
+	if entry.refs == 0 && m.bookLocks[id] == entry {
+		delete(m.bookLocks, id)
 	}
 	m.mu.Unlock()
-	return lk, nil
 }
 
 func (m *Manager) lockBook(bookID string) (func(), error) {
-	lk, err := m.getBookMutex(bookID)
+	id, entry, err := m.acquireBookLock(bookID)
 	if err != nil {
 		return nil, err
 	}
-	lk.Lock()
-	return lk.Unlock, nil
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		m.releaseBookLock(id, entry)
+	}, nil
 }
 
 func (m *Manager) rlockBook(bookID string) (func(), error) {
-	lk, err := m.getBookMutex(bookID)
+	id, entry, err := m.acquireBookLock(bookID)
 	if err != nil {
 		return nil, err
 	}
-	lk.RLock()
-	return lk.RUnlock, nil
+	entry.mu.RLock()
+	return func() {
+		entry.mu.RUnlock()
+		m.releaseBookLock(id, entry)
+	}, nil
 }
 
 func (m *Manager) bookDir(bookID string) (string, error) {
@@ -431,11 +450,13 @@ func ensureBookSubdirs(dir string) error {
 }
 
 func writeJSONPrivate(path string, value any) error {
-	raw, err := json.Marshal(value)
-	if err != nil {
+	return storage.WritePrivateFileFrom(path, func(w io.Writer) error {
+		if err := json.MarshalWrite(w, value); err != nil {
+			return err
+		}
+		_, err := w.Write(stagedLF)
 		return err
-	}
-	return storage.WritePrivateFile(path, append(raw, '\n'))
+	})
 }
 
 func recomputeBookStats(outline BookOutline, cleanAppliedCount int, structureModified bool) BookStats {

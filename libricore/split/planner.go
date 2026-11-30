@@ -19,20 +19,21 @@ func Build(
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if doc == nil {
-		return Plan{}, libricore.NewError(libricore.CodeInputEmpty, "nil document")
-	}
 	if len(units) == 0 {
 		return Plan{}, libricore.NewError(libricore.CodePlanNoChapters, "no chapter units to split")
 	}
 	if err := spec.Validate(); err != nil {
 		return Plan{}, err
 	}
+	if doc == nil && spec.Mode == libricore.SplitModeSize {
+		return Plan{}, ErrDocumentRequired
+	}
 
 	sizer, err := newByteSizer(doc, opts)
 	if err != nil {
 		return Plan{}, err
 	}
+	defer sizer.close()
 
 	var segments []Segment
 	switch spec.Mode {
@@ -178,7 +179,7 @@ func planSmart(ctx context.Context, sizer *byteSizer, doc *textio.Document, unit
 	var bundles []smartBundle
 	var pending []libricore.CompiledUnit
 	for _, u := range units {
-		if isPureContainerUnit(doc, u) {
+		if isPureContainerUnit(sizer, u) {
 			pending = append(pending, u)
 			continue
 		}
@@ -302,7 +303,7 @@ func unitHeading(doc *textio.Document, u libricore.CompiledUnit) (Heading, bool)
 		return Heading{}, false
 	}
 	var tr libricore.Range
-	if u.Title.Line >= 0 {
+	if doc != nil && u.Title.Line >= 0 {
 		if ln, ok := doc.Line(u.Title.Line); ok {
 			tr = libricore.Range{
 				StartLine: ln.Index,

@@ -29,12 +29,13 @@ type PlanResult struct {
 
 type bookCacheEntry struct {
 	bookID            string
-	mu                sync.Mutex // 保护 pipe/revision/lastUsed 字段
+	mu                sync.Mutex // 保护 pipe/revision/lastUsed/inUse 字段
 	pipeMu            sync.Mutex // 串行化装配与消费 pipe 的预览计算
 	pipe              *pipeline.Session
 	bookRevision      uint64
 	fallbackOutputDir string
 	lastUsed          time.Time
+	inUse             int
 
 	cancelMu   sync.Mutex
 	closed     bool
@@ -124,11 +125,16 @@ func (e *bookCacheEntry) closePipe() {
 
 // Manager 维护受管书籍的按需计算会话池（最多 3 本 LRU，15 分钟空闲自动淘汰）。
 type Manager struct {
-	mu       sync.Mutex
-	lib      *library.Manager
-	cacheDir string
-	entries  map[string]*bookCacheEntry
-	nowFn    func() time.Time
+	mu         sync.Mutex
+	lib        *library.Manager
+	cacheDir   string
+	entries    map[string]*bookCacheEntry
+	nowFn      func() time.Time
+	idleTTL    time.Duration
+	sweepTimer *time.Timer
+	sweepAt    time.Time
+	sweepGen   uint64
+	closed     bool
 }
 
 // NewManager 创建受管书籍计算缓存管理器。
@@ -138,6 +144,7 @@ func NewManager(lib *library.Manager, cacheDir string) *Manager {
 		cacheDir: cacheDir,
 		entries:  make(map[string]*bookCacheEntry),
 		nowFn:    time.Now,
+		idleTTL:  sessionIdleTTL,
 	}
 }
 
@@ -149,7 +156,8 @@ func (m *Manager) PreviewPlan(
 	extraRules []builtin.RuleDef,
 	fallbackOutputDir string,
 ) (PlanResult, error) {
-	e := m.getOrCreate(bookID)
+	e := m.acquireEntry(bookID)
+	defer m.releaseEntry(e)
 	workCtx, seq, done := e.beginWork("plan", ctx)
 	defer done()
 
@@ -157,6 +165,29 @@ func (m *Manager) PreviewPlan(
 	defer e.pipeMu.Unlock()
 	if workCtx.Err() != nil || !e.isLatestWork("plan", seq) {
 		return PlanResult{}, libricore.WrapError(libricore.CodeCanceled, "plan preview canceled", workCtx.Err())
+	}
+
+	input, state, err := m.lib.BuildChaptersInput(bookID, fallbackOutputDir)
+	if err != nil {
+		return PlanResult{}, err
+	}
+	if plan, handled, planErr := pipeline.PreviewPlanFromChapters(workCtx, input, recipe); handled {
+		if workCtx.Err() != nil || !e.isLatestWork("plan", seq) {
+			return PlanResult{}, libricore.WrapError(libricore.CodeCanceled, "plan preview superseded", workCtx.Err())
+		}
+		e.mu.Lock()
+		e.lastUsed = m.nowFn()
+		e.mu.Unlock()
+		res := PlanResult{
+			BookID:       bookID,
+			BookRevision: state.Book.Revision,
+		}
+		if planErr != nil {
+			res.PlanError = string(apperr.CodeOf(planErr))
+		} else {
+			res.Plan = &plan
+		}
+		return res, planErr
 	}
 
 	pipe, rev, err := m.ensurePipeLocked(workCtx, e, fallbackOutputDir)
@@ -191,7 +222,8 @@ func (m *Manager) PreviewOutput(
 	isTOC bool,
 	maxBytes int,
 ) (pipeline.OutputPreviewResult, error) {
-	e := m.getOrCreate(bookID)
+	e := m.acquireEntry(bookID)
+	defer m.releaseEntry(e)
 	workCtx, seq, done := e.beginWork("output_preview", ctx)
 	defer done()
 
@@ -223,9 +255,18 @@ func (m *Manager) PreflightExport(
 	extraRules []builtin.RuleDef,
 	fallbackOutputDir string,
 ) error {
-	e := m.getOrCreate(bookID)
+	e := m.acquireEntry(bookID)
+	defer m.releaseEntry(e)
 	e.pipeMu.Lock()
 	defer e.pipeMu.Unlock()
+
+	input, _, err := m.lib.BuildChaptersInput(bookID, fallbackOutputDir)
+	if err != nil {
+		return err
+	}
+	if _, handled, planErr := pipeline.PreviewPlanFromChapters(ctx, input, recipe); handled {
+		return planErr
+	}
 
 	pipe, _, err := m.ensurePipeLocked(ctx, e, fallbackOutputDir)
 	if err != nil {
@@ -253,6 +294,7 @@ func (m *Manager) CloseBook(bookID string) {
 	e, ok := m.entries[bookID]
 	if ok {
 		delete(m.entries, bookID)
+		m.scheduleSweepLocked()
 	}
 	m.mu.Unlock()
 	if !ok {
@@ -265,6 +307,8 @@ func (m *Manager) CloseBook(bookID string) {
 // CloseAll 释放所有活跃计算缓存与临时文件（应用退出时调用）。
 func (m *Manager) CloseAll() {
 	m.mu.Lock()
+	m.closed = true
+	m.stopSweepTimerLocked()
 	all := make([]*bookCacheEntry, 0, len(m.entries))
 	for id, e := range m.entries {
 		all = append(all, e)

@@ -1,30 +1,20 @@
 import { ref } from 'vue'
 import { workbenchApi } from '@/api/workbench'
-import { readUserError } from '@/domain/error'
+import { createWorkbenchPlanFlow, type OutputPreviewTarget } from '@/stores/helpers/workbenchPlan'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
-import type { Recipe } from '@/types/recipe'
-import type {
-  ChapterEntry,
-  ChapterWindow,
-  OutputPreviewResult,
-  PreviewViewMode,
-} from '@/types/workbench'
-import { validateRecipeDraft } from '@/validate/recipe'
+import type { ChapterEntry, ChapterWindow, PreviewViewMode } from '@/types/workbench'
+
+export type { OutputPreviewTarget }
 
 const PREVIEW_WINDOW_LINES = 400
 const PREVIEW_WINDOW_BYTES = 256 * 1024
 const MAX_ACCUMULATED_LINES = 4000
 const MAX_PREVIEW_CACHE_ENTRIES = 24
-const OUTPUT_PREVIEW_BYTES = 128 * 1024
-
-export interface OutputPreviewTarget {
-  fileIndex: number
-  isToc: boolean
-}
 
 export function createChapterPreviewFlow(
   state: WorkbenchRuntimeState,
   onError: (err: unknown) => void,
+  isCleanStepActive: () => boolean = () => false,
 ) {
   const previewMode = ref<PreviewViewMode>('source')
 
@@ -39,14 +29,9 @@ export function createChapterPreviewFlow(
   const previewLoading = ref(false)
   const previewLoadingMore = ref(false)
 
-  const activeOutputTarget = ref<OutputPreviewTarget | null>(null)
-  const outputPreview = ref<OutputPreviewResult | null>(null)
-  const outputPreviewLoading = ref(false)
+  const planFlow = createWorkbenchPlanFlow(state, previewMode, onError, isCleanStepActive)
 
   let previewSeq = 0
-  let outputSeq = 0
-  let planSeq = 0
-  let cleanSeq = 0
   let pendingPreviewKey: string | null = null
   const windowCache = new Map<string, ChapterWindow>()
 
@@ -105,18 +90,13 @@ export function createChapterPreviewFlow(
 
   const clearPreview = () => {
     previewSeq += 1
-    outputSeq += 1
-    planSeq += 1
-    cleanSeq += 1
     pendingPreviewKey = null
     windowCache.clear()
     previewMode.value = 'source'
     resetWindow()
     previewLoading.value = false
     previewLoadingMore.value = false
-    activeOutputTarget.value = null
-    outputPreview.value = null
-    outputPreviewLoading.value = false
+    planFlow.clearPlanState()
   }
 
   const loadChapterPreview = async (
@@ -269,93 +249,6 @@ export function createChapterPreviewFlow(
     }
   }
 
-  const resolveOutputTarget = (
-    requested?: OutputPreviewTarget | null,
-  ): OutputPreviewTarget | null => {
-    const files = state.plan.value?.files ?? []
-    if (files.length === 0) return null
-    const candidate = requested ?? activeOutputTarget.value
-    if (candidate) {
-      const match = files.find(
-        (f) => Boolean(f.isToc) === candidate.isToc && f.index === candidate.fileIndex,
-      )
-      if (match) return { fileIndex: match.index, isToc: Boolean(match.isToc) }
-    }
-    const first = files[0]!
-    return { fileIndex: first.index, isToc: Boolean(first.isToc) }
-  }
-
-  const loadOutputPreview = async (
-    recipe: Recipe,
-    requested?: OutputPreviewTarget | null,
-  ): Promise<void> => {
-    const current = state.bookState.value
-    if (!current) return
-    const target = resolveOutputTarget(requested)
-    if (!target) {
-      outputSeq += 1
-      outputPreviewLoading.value = false
-      activeOutputTarget.value = null
-      outputPreview.value = null
-      return
-    }
-    activeOutputTarget.value = target
-    const reqId = ++outputSeq
-    outputPreviewLoading.value = true
-    try {
-      const res = await workbenchApi.previewOutput(
-        current.book.id,
-        recipe,
-        target.fileIndex,
-        target.isToc,
-        OUTPUT_PREVIEW_BYTES,
-      )
-      if (reqId !== outputSeq || !state.isCurrent(current.book.id)) return
-      outputPreview.value = res
-    } catch (err) {
-      if (reqId === outputSeq && readUserError(err)?.code !== 'canceled') {
-        outputPreview.value = null
-        onError(err)
-      }
-    } finally {
-      if (reqId === outputSeq) outputPreviewLoading.value = false
-    }
-  }
-
-  const recomputePlan = async (): Promise<void> => {
-    const bookId = state.bookState.value?.book.id
-    if (!bookId || validateRecipeDraft(state.recipe.value)) return
-    const req = ++planSeq
-    try {
-      const res = await workbenchApi.previewPlan(bookId, state.recipe.value)
-      if (req !== planSeq || !state.isCurrent(bookId)) return
-      state.plan.value = res.plan
-      state.planError.value = res.planError || null
-      if (previewMode.value === 'output') {
-        void loadOutputPreview(state.recipe.value)
-      }
-    } catch (err) {
-      if (req === planSeq && state.isCurrent(bookId) && readUserError(err)?.code !== 'canceled') {
-        onError(err)
-      }
-    }
-  }
-
-  const previewClean = async (): Promise<void> => {
-    const bookId = state.bookState.value?.book.id
-    if (!bookId) return
-    const req = ++cleanSeq
-    try {
-      const report = await workbenchApi.previewClean(bookId, state.recipe.value.clean)
-      if (req !== cleanSeq || !state.isCurrent(bookId)) return
-      state.cleanReport.value = report
-    } catch (err) {
-      if (req === cleanSeq && state.isCurrent(bookId) && readUserError(err)?.code !== 'canceled') {
-        onError(err)
-      }
-    }
-  }
-
   return {
     previewMode,
     previewChapterId,
@@ -367,17 +260,20 @@ export function createChapterPreviewFlow(
     previewTruncated,
     previewLoading,
     previewLoadingMore,
-    activeOutputTarget,
-    outputPreview,
-    outputPreviewLoading,
+    activeOutputTarget: planFlow.activeOutputTarget,
+    outputPreview: planFlow.outputPreview,
+    outputPreviewLoading: planFlow.outputPreviewLoading,
     invalidateCache,
     clearPreview,
     loadChapterPreview,
     loadMorePreview,
     loadPrevPreview,
-    loadOutputPreview,
-    recomputePlan,
-    previewClean,
+    loadOutputPreview: planFlow.loadOutputPreview,
+    recomputePlan: planFlow.recomputePlan,
+    previewClean: planFlow.previewClean,
+    acceptCleanReport: planFlow.acceptCleanReport,
+    markCleanStale: planFlow.markCleanStale,
+    ensureCleanPreview: planFlow.ensureCleanPreview,
   }
 }
 

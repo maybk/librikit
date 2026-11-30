@@ -51,7 +51,7 @@ func planPerLevel(ctx context.Context, sizer *byteSizer, doc *textio.Document, u
 		}
 
 		// 高于目标切分层级的纯容器（例如按卷切分时遇到纯 "第一部"）仅更新祖先上下文，不吐 1 行空壳文件。
-		if u.Kind == libricore.NodeHeading && u.Level < level && isPureContainerUnit(doc, u) && hasDescendantContent(units, i, u.Level) {
+		if u.Kind == libricore.NodeHeading && u.Level < level && isPureContainerUnit(sizer, u) && hasDescendantContent(units, i, u.Level) {
 			if err := flush(); err != nil {
 				return nil, err
 			}
@@ -95,7 +95,7 @@ func planPerChapter(ctx context.Context, sizer *byteSizer, doc *textio.Document,
 
 		if u.Kind == libricore.NodeHeading && u.Level == libricore.LevelPart {
 			anc.enterPart(u.Title.Display)
-			if isPureContainerUnit(doc, u) && hasDescendantContent(units, i, libricore.LevelPart) {
+			if isPureContainerUnit(sizer, u) && hasDescendantContent(units, i, libricore.LevelPart) {
 				continue
 			}
 			seg, err := buildSingleSegment(ctx, sizer, doc, []libricore.CompiledUnit{u}, false)
@@ -109,7 +109,7 @@ func planPerChapter(ctx context.Context, sizer *byteSizer, doc *textio.Document,
 
 		if u.Kind == libricore.NodeHeading && u.Level == libricore.LevelVolume {
 			anc.enterVolume(u.Title.Display)
-			if isPureContainerUnit(doc, u) && hasDescendantContent(units, i, libricore.LevelVolume) {
+			if isPureContainerUnit(sizer, u) && hasDescendantContent(units, i, libricore.LevelVolume) {
 				continue
 			}
 			seg, err := buildSingleSegment(ctx, sizer, doc, []libricore.CompiledUnit{u}, false)
@@ -183,7 +183,7 @@ func planEveryN(ctx context.Context, sizer *byteSizer, doc *textio.Document, uni
 			} else {
 				anc.enterVolume(u.Title.Display)
 			}
-			if isPureContainerUnit(doc, u) {
+			if isPureContainerUnit(sizer, u) {
 				pendingContainers = append(pendingContainers, u)
 				continue
 			}
