@@ -24,6 +24,7 @@ const (
 	rawDirName       = "raw"
 	originalFileName = "original"
 	chaptersDirName  = "chapters"
+	baselinesDirName = "baselines"
 	trashDirName     = "trash"
 	staleStagingAge  = 1 * time.Hour
 )
@@ -412,6 +413,14 @@ func trashFilePath(bookDir, chapterID string) (string, error) {
 	return filepath.Join(bookDir, trashDirName, id+".txt"), nil
 }
 
+func baselineFilePath(bookDir, chapterID string) (string, error) {
+	id, err := validateID(chapterID, "chapterId")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(bookDir, baselinesDirName, id+".txt"), nil
+}
+
 func ensureBookSubdirs(dir string) error {
 	for _, sub := range []string{rawDirName, chaptersDirName, trashDirName} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
@@ -429,11 +438,12 @@ func writeJSONPrivate(path string, value any) error {
 	return storage.WritePrivateFile(path, append(raw, '\n'))
 }
 
-func recomputeBookStats(outline BookOutline, cleanAppliedCount int) BookStats {
+func recomputeBookStats(outline BookOutline, cleanAppliedCount int, structureModified bool) BookStats {
 	stats := BookStats{
 		Chapters:          len(outline.Chapters),
 		TrashedChapters:   len(outline.Trash),
 		CleanAppliedCount: cleanAppliedCount,
+		StructureModified: structureModified,
 	}
 	for _, ch := range outline.Chapters {
 		stats.Runes += ch.Runes

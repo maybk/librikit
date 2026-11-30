@@ -3,18 +3,14 @@ import { computed, ref, toRef, useTemplateRef } from 'vue'
 import { useVirtualizer, type VirtualItem } from '@tanstack/vue-virtual'
 import AppContextMenu from '@/components/base/AppContextMenu.vue'
 import AppContextMenuTrigger from '@/components/base/AppContextMenuTrigger.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import OutlineContextMenu from '@/components/workbench/OutlineContextMenu.vue'
+import OutlineDialogs from '@/components/workbench/OutlineDialogs.vue'
 import OutlineFooterBar from '@/components/workbench/OutlineFooterBar.vue'
 import OutlineHeaderBar from '@/components/workbench/OutlineHeaderBar.vue'
 import OutlineRow from '@/components/workbench/OutlineRow.vue'
 import { useOutlineContextMenu } from '@/components/workbench/outlineContextMenu'
-import {
-  dispatchOutlineKeyAction,
-  readOutlineSelectId,
-  resolveOutlineKeyAction,
-  useOutlineFocus,
-} from '@/components/workbench/outlineFocus'
+import { useOutlineDialogs } from '@/components/workbench/outlineDialogs'
+import { createOutlineKeydownHandler, useOutlineFocus } from '@/components/workbench/outlineFocus'
 import {
   buildChapterSeverityMap,
   buildSplitBoundaryMap,
@@ -22,6 +18,7 @@ import {
   computeOutlineSummary,
 } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
+import { formatChapterTitle } from '@/presentation/format'
 import type { HeadingLevel } from '@/types/recipe'
 import type {
   AttachDirection,
@@ -60,6 +57,8 @@ const emit = defineEmits<{
   'toggle-batch-select': []
   'merge-selected': []
   'edit-chapter': [chapterId: string, title: string | null, level: HeadingLevel | null]
+  'view-diff': [chapterId: string]
+  'revert-chapter': [chapterId: string]
   'attach-chapter': [chapterId: string, direction: AttachDirection]
   'delete-chapters': [chapterIds: string[]]
   'restore-chapters': [chapterIds: string[]]
@@ -68,15 +67,15 @@ const emit = defineEmits<{
 
 const query = ref('')
 const editingChapterId = ref<string | null>(null)
-const batchDeleteConfirmOpen = ref(false)
-const pendingBatchDeleteIds = ref<string[]>([])
 const scrollRef = useTemplateRef<HTMLElement>('scrollRef')
 
 const severityByChapter = computed(() => buildChapterSeverityMap(props.diagnostics))
 const indexById = computed(() => new Map(props.chapters.map((ch, idx) => [ch.id, idx])))
 const filteredChapters = computed(() => {
   const q = query.value.trim().toLowerCase()
-  return q ? props.chapters.filter((ch) => ch.title.toLowerCase().includes(q)) : props.chapters
+  return q
+    ? props.chapters.filter((ch) => formatChapterTitle(ch).toLowerCase().includes(q))
+    : props.chapters
 })
 const summary = computed(() => computeOutlineSummary(props.chapters))
 const splitBoundaryMap = computed(() => buildSplitBoundaryMap(props.plan))
@@ -84,23 +83,11 @@ const mergeCheck = computed(() => checkMergeSelection(props.chapters, props.sele
 const showBatchBar = computed(() => props.batchSelectMode || props.selectedChapterIds.length > 1)
 const selectedIdSet = computed(() => new Set(props.selectedChapterIds))
 
-const requestDelete = (targets: readonly string[]) => {
-  const unique = Array.from(new Set(targets))
-  if (unique.length === 0 || unique.length >= props.chapters.length) return
-  if (unique.length === 1) {
-    emit('delete-chapters', unique)
-    return
-  }
-  pendingBatchDeleteIds.value = unique
-  batchDeleteConfirmOpen.value = true
-}
-
-const confirmBatchDelete = () => {
-  const targets = [...pendingBatchDeleteIds.value]
-  pendingBatchDeleteIds.value = []
-  batchDeleteConfirmOpen.value = false
-  if (targets.length > 0) emit('delete-chapters', targets)
-}
+const dialogs = useOutlineDialogs({
+  chapters: toRef(props, 'chapters'),
+  onDelete: (targets) => emit('delete-chapters', targets),
+  onRevert: (id) => emit('revert-chapter', id),
+})
 
 const commitEdit = (chapterId: string, nextTitle: string) => {
   editingChapterId.value = null
@@ -113,10 +100,12 @@ const ctxMenu = useOutlineContextMenu({
   onRename: (id) => {
     editingChapterId.value = id
   },
+  onViewDiff: (id) => emit('view-diff', id),
+  onRevert: dialogs.requestRevert,
   onAttach: (id, dir) => emit('attach-chapter', id, dir),
   onSetLevel: (id, level) => emit('edit-chapter', id, null, level),
   onMerge: () => emit('merge-selected'),
-  onDelete: requestDelete,
+  onDelete: dialogs.requestDelete,
 })
 
 const rowVirtualizer = useVirtualizer(
@@ -144,13 +133,10 @@ const { focusRow, selectAndFocus } = useOutlineFocus(
   (id) => emit('select', id),
 )
 
-const handleKeydown = (ev: KeyboardEvent) => {
-  if (editingChapterId.value) return
-  const target = ev.target instanceof HTMLElement ? ev.target : null
-  const buttonChapterId = readOutlineSelectId(target)
-  if (target !== scrollRef.value && !buttonChapterId) return
-
-  const action = resolveOutlineKeyAction(ev, {
+const handleKeydown = createOutlineKeydownHandler({
+  scrollRef,
+  isEditing: () => Boolean(editingChapterId.value),
+  getContext: (buttonChapterId) => ({
     allChapters: props.chapters,
     visibleChapters: filteredChapters.value,
     diagnostics: props.diagnostics,
@@ -159,11 +145,8 @@ const handleKeydown = (ev: KeyboardEvent) => {
     selectedChapterIds: props.selectedChapterIds,
     batchSelectMode: props.batchSelectMode,
     showBatchBar: showBatchBar.value,
-  })
-  if (!action) return
-
-  ev.preventDefault()
-  dispatchOutlineKeyAction(action, ev.repeat, {
+  }),
+  handlers: {
     selectAndFocus,
     focusRow,
     rangeSelect: (id) => emit('range-select', id),
@@ -173,9 +156,9 @@ const handleKeydown = (ev: KeyboardEvent) => {
       if (id !== props.selectedChapterId) emit('select', id)
       editingChapterId.value = id
     },
-    requestDelete,
-  })
-}
+    requestDelete: dialogs.requestDelete,
+  },
+})
 </script>
 
 <template>
@@ -192,7 +175,7 @@ const handleKeydown = (ev: KeyboardEvent) => {
       @toggle-batch-select="emit('toggle-batch-select')"
       @clear-multi="emit('clear-multi')"
       @merge-selected="emit('merge-selected')"
-      @delete-selected="requestDelete(selectedChapterIds)"
+      @delete-selected="dialogs.requestDelete(selectedChapterIds)"
     />
 
     <div
@@ -241,10 +224,12 @@ const handleKeydown = (ev: KeyboardEvent) => {
                 @select="emit('select', chapter.id)"
                 @toggle-multi="emit('toggle-multi', chapter.id)"
                 @range-select="emit('range-select', chapter.id)"
+                @view-diff="emit('view-diff', chapter.id)"
+                @revert="dialogs.requestRevert(chapter.id)"
                 @attach-previous="emit('attach-chapter', chapter.id, 'previous')"
                 @attach-next="emit('attach-chapter', chapter.id, 'next')"
                 @set-level="emit('edit-chapter', chapter.id, null, $event)"
-                @delete="requestDelete([chapter.id])"
+                @delete="dialogs.requestDelete([chapter.id])"
                 @start-edit="editingChapterId = chapter.id"
                 @commit-edit="commitEdit(chapter.id, $event)"
                 @cancel-edit="editingChapterId = null"
@@ -264,6 +249,8 @@ const handleKeydown = (ev: KeyboardEvent) => {
           :target-count="ctxMenu.contextMenu.value.targetIds.length"
           :can-merge="mergeCheck.canMerge"
           @rename="ctxMenu.handleRename"
+          @view-diff="ctxMenu.handleViewDiff"
+          @revert="ctxMenu.handleRevert"
           @attach-previous="ctxMenu.handleAttach('previous')"
           @attach-next="ctxMenu.handleAttach('next')"
           @set-level="ctxMenu.handleSetLevel"
@@ -281,18 +268,13 @@ const handleKeydown = (ev: KeyboardEvent) => {
       @empty-trash="emit('empty-trash')"
     />
 
-    <ConfirmDialog
-      v-model:open="batchDeleteConfirmOpen"
-      :title="
-        t('workbench.outline.deleteBatchConfirmTitle', {
-          count: String(pendingBatchDeleteIds.length),
-        })
-      "
-      :description="t('workbench.outline.deleteBatchConfirmDesc')"
-      :confirm-text="t('workbench.outline.deleteSelectedBtn')"
-      variant="destructive"
-      confirm-test-id="outline-delete-batch-confirm-btn"
-      @confirm="confirmBatchDelete"
+    <OutlineDialogs
+      v-model:batch-delete-open="dialogs.batchDeleteOpen.value"
+      v-model:revert-open="dialogs.revertOpen.value"
+      :batch-delete-count="dialogs.pendingDeleteIds.value.length"
+      :revert-title="formatChapterTitle(dialogs.pendingRevertChapter.value)"
+      @confirm-batch-delete="dialogs.confirmBatchDelete"
+      @confirm-revert="dialogs.confirmRevert"
     />
   </aside>
 </template>

@@ -4,6 +4,7 @@ package library
 
 import (
 	"librikit/libricore"
+	"librikit/libricore/diff"
 )
 
 const (
@@ -48,6 +49,7 @@ type BookStats struct {
 	Bytes             int64 `json:"bytes"`
 	EditedChapters    int   `json:"editedChapters,omitempty"`
 	CleanAppliedCount int   `json:"cleanAppliedCount,omitempty"`
+	StructureModified bool  `json:"structureModified,omitempty"`
 }
 
 // BookManifest 是 books/<book-id>/book.json 的持久化契约。
@@ -108,6 +110,7 @@ type ChapterEntry struct {
 	Lines           int                `json:"lines"`
 	Bytes           int64              `json:"bytes"`
 	ContentSHA256   string             `json:"contentSha256"`
+	OriginalSHA256  string             `json:"originalSha256,omitempty"`
 	RuleID          string             `json:"ruleId,omitempty"`
 	Confidence      float64            `json:"confidence,omitempty"`
 	Edited          bool               `json:"edited,omitempty"`
@@ -152,6 +155,22 @@ type ChapterEditContent struct {
 	Chapter      ChapterEntry `json:"chapter"`
 	Text         string       `json:"text"`
 	BookRevision uint64       `json:"bookRevision"`
+}
+
+// ChapterDiff 描述单章相对基线（导入/重识别/最近全书清洗或结构调整）的标题与正文差异。
+type ChapterDiff struct {
+	BookID        string      `json:"bookId"`
+	BookRevision  uint64      `json:"bookRevision"`
+	ChapterID     string      `json:"chapterId"`
+	CanRevert     bool        `json:"canRevert"`
+	TitleChanged  bool        `json:"titleChanged,omitempty"`
+	OriginalTitle string      `json:"originalTitle,omitempty"`
+	CurrentTitle  string      `json:"currentTitle,omitempty"`
+	BodyChanged   bool        `json:"bodyChanged,omitempty"`
+	AddedLines    int         `json:"addedLines,omitempty"`
+	DeletedLines  int         `json:"deletedLines,omitempty"`
+	Truncated     bool        `json:"truncated,omitempty"`
+	Hunks         []diff.Hunk `json:"hunks"`
 }
 
 // ReRecognizeImpact 描述全书重新识别或切换编码前会重置的既有修改影响摘要。

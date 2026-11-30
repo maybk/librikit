@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { BookOpen, ChevronLeft, ChevronRight, Pencil, Pilcrow } from '@lucide/vue'
+import { BookOpen, ChevronLeft, ChevronRight, GitCompareArrows, Pencil, Pilcrow } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import { t } from '@/lib/i18n'
-import { formatCount } from '@/presentation/format'
+import { formatChapterTitle, formatCount } from '@/presentation/format'
 import type {
   ChapterEditorStatus,
   ChapterEntry,
@@ -19,11 +19,13 @@ const props = withDefaults(
     previewMode: PreviewViewMode
     contentMode: ContentViewMode
     editorStatus?: ChapterEditorStatus
+    chapterDiffOpen?: boolean
     canPrevChapter?: boolean
     canNextChapter?: boolean
   }>(),
   {
     editorStatus: 'idle',
+    chapterDiffOpen: false,
     canPrevChapter: false,
     canNextChapter: false,
   },
@@ -32,6 +34,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:previewMode': [mode: PreviewViewMode]
   'update:contentMode': [mode: ContentViewMode]
+  'toggle-chapter-diff': []
   'prev-chapter': []
   'next-chapter': []
 }>()
@@ -72,13 +75,7 @@ const contentOptions = computed(() => [
   },
 ])
 
-const headingLabel = computed(() => {
-  if (!props.chapter) return ''
-  if (props.chapter.title) return props.chapter.title
-  if (props.chapter.kind === 'front_matter') return t('workbench.outline.frontMatter')
-  if (props.chapter.kind === 'full_text') return t('workbench.outline.fullText')
-  return ''
-})
+const headingLabel = computed(() => (props.chapter ? formatChapterTitle(props.chapter) : ''))
 
 const lineCountLabel = computed(() =>
   props.chapter
@@ -175,6 +172,20 @@ const editorBadge = computed(() => {
     </div>
 
     <div class="flex shrink-0 items-center gap-1.5">
+      <AppButton
+        v-if="previewMode === 'source' && (chapter?.edited || chapterDiffOpen)"
+        type="button"
+        size="xs"
+        :variant="chapterDiffOpen ? 'secondary' : 'ghost'"
+        :aria-pressed="chapterDiffOpen"
+        data-testid="preview-toggle-chapter-diff"
+        class="h-7 px-2 text-micro"
+        @click="emit('toggle-chapter-diff')"
+      >
+        <GitCompareArrows class="size-3.5" aria-hidden="true" />
+        <span class="hidden @[520px]:inline">{{ t('workbench.diff.toggleBtn') }}</span>
+      </AppButton>
+
       <SegmentedControl
         v-if="previewMode === 'source'"
         size="xs"

@@ -190,3 +190,22 @@ export function useOutlineFocus(
 
   return { focusRow, selectAndFocus }
 }
+
+/** 创建目录树容器的键盘事件处理器，集中封装编辑态短路、目标校验与动作派发。 */
+export function createOutlineKeydownHandler(opts: {
+  scrollRef: Readonly<Ref<HTMLElement | null>>
+  isEditing: () => boolean
+  getContext: (buttonChapterId: string | null) => OutlineKeyContext
+  handlers: OutlineKeyHandlers
+}) {
+  return (ev: KeyboardEvent) => {
+    if (opts.isEditing()) return
+    const target = ev.target instanceof HTMLElement ? ev.target : null
+    const buttonChapterId = readOutlineSelectId(target)
+    if (target !== opts.scrollRef.value && !buttonChapterId) return
+    const action = resolveOutlineKeyAction(ev, opts.getContext(buttonChapterId))
+    if (!action) return
+    ev.preventDefault()
+    dispatchOutlineKeyAction(action, ev.repeat, opts.handlers)
+  }
+}

@@ -257,4 +257,104 @@ describe('OutlineTree virtualization, right-click delete, trash, and keyboard in
     expect(wrapper.emitted('edit-chapter')).toEqual([['ch-1', 'Renamed Chapter 1', null]])
     expect(document.activeElement?.getAttribute(OUTLINE_SELECT_ATTR)).toBe('ch-1')
   })
+
+  it('hides inline F2 shortcut text in header and offers diff/revert actions on edited chapters', async () => {
+    const chapters: ChapterEntry[] = [{ ...makeChapter(1), edited: true }, makeChapter(2)]
+    const wrapper = await mountTree({ chapters })
+
+    expect(wrapper.text()).not.toContain('F2')
+
+    // Unedited row context menu hides view-diff and revert.
+    await wrapper
+      .find('[data-testid="outline-row-ch-2"]')
+      .trigger('contextmenu', { clientX: 80, clientY: 120 })
+    await flushPromises()
+    let menu = document.body.querySelector('[data-testid="outline-context-menu"]')
+    expect(menu?.querySelector('[data-testid="outline-ctx-view-diff"]')).toBeNull()
+    expect(menu?.querySelector('[data-testid="outline-ctx-revert"]')).toBeNull()
+    menu!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+
+    // Edited row context menu offers view-diff and confirmed revert.
+    await wrapper
+      .find('[data-testid="outline-row-ch-1"]')
+      .trigger('contextmenu', { clientX: 80, clientY: 80 })
+    await flushPromises()
+    menu = document.body.querySelector('[data-testid="outline-context-menu"]')
+    const viewDiffItem = menu!.querySelector<HTMLElement>('[data-testid="outline-ctx-view-diff"]')
+    expect(viewDiffItem).not.toBeNull()
+    viewDiffItem!.click()
+    await flushPromises()
+    expect(wrapper.emitted('view-diff')).toEqual([['ch-1']])
+
+    await wrapper
+      .find('[data-testid="outline-row-ch-1"]')
+      .trigger('contextmenu', { clientX: 80, clientY: 80 })
+    await flushPromises()
+    menu = document.body.querySelector('[data-testid="outline-context-menu"]')
+    menu!.querySelector<HTMLElement>('[data-testid="outline-ctx-revert"]')!.click()
+    await flushPromises()
+
+    const confirmBtn = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="outline-revert-confirm-btn"]',
+    )
+    expect(confirmBtn).not.toBeNull()
+    confirmBtn!.click()
+    await flushPromises()
+    expect(wrapper.emitted('revert-chapter')).toEqual([['ch-1']])
+  })
+
+  it('never leaks raw chapter UUIDs for untitled front_matter in context menu, revert dialog, trash, or search', async () => {
+    const rawId = '01a22cc5-d85e-7306-9339-c158538c4570'
+    const trashedRawId = '01a22cc5-d85e-7306-9339-ffffffffffff'
+    const frontChapter: ChapterEntry = {
+      ...makeChapter(1),
+      id: rawId,
+      kind: 'front_matter',
+      title: '',
+      hasTitleLine: false,
+      edited: true,
+    }
+    const trashedFront: TrashedChapter = {
+      ...makeChapter(2),
+      id: trashedRawId,
+      kind: 'full_text',
+      title: '',
+      hasTitleLine: false,
+      deletedAt: new Date(Date.now() - 30_000).toISOString(),
+      originalIndex: 0,
+    }
+    const wrapper = await mountTree({
+      chapters: [frontChapter, makeChapter(3)],
+      trashedChapters: [trashedFront],
+      selectedChapterId: rawId,
+      selectedChapterIds: [rawId],
+    })
+
+    // Right-click menu header and revert confirm dialog display localized "前言", never the raw UUID.
+    await wrapper
+      .find(`[data-testid="outline-row-${rawId}"]`)
+      .trigger('contextmenu', { clientX: 80, clientY: 80 })
+    await flushPromises()
+    const menu = document.body.querySelector('[data-testid="outline-context-menu"]')
+    expect(menu?.textContent).not.toContain(rawId)
+    expect(menu?.textContent).toContain('前言')
+
+    menu!.querySelector<HTMLElement>('[data-testid="outline-ctx-revert"]')!.click()
+    await flushPromises()
+    const dialog = document.body.querySelector('[role="alertdialog"]')
+    expect(dialog?.textContent).not.toContain(rawId)
+    expect(dialog?.textContent).toContain('前言')
+    document.body
+      .querySelector<HTMLButtonElement>('[data-testid="outline-revert-confirm-btn"]')!
+      .click()
+    await flushPromises()
+
+    // Trash dialog displays localized "全文", never the raw UUID.
+    await wrapper.find('[data-testid="outline-trash-btn"]').trigger('click')
+    await flushPromises()
+    const trashDialog = document.body.querySelector('[data-testid="outline-trash-dialog"]')
+    expect(trashDialog?.textContent).not.toContain(trashedRawId)
+    expect(trashDialog?.textContent).toContain('全文')
+  })
 })

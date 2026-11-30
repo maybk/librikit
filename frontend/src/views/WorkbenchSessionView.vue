@@ -26,9 +26,12 @@ const {
   canPrevChapter,
   canNextChapter,
   editorViewState,
+  chapterDiffViewState,
   reRecognizeDialogOpen,
+  reRecognizeDialogMode,
   reRecognizeImpact,
   requestReRecognize,
+  requestResetBook,
   handleConfirmReRecognize,
   handleCancelReRecognize,
   handleJumpChapter,
@@ -62,9 +65,11 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
       :selected-recipe-id="workbenchStore.selectedRecipeId"
       :diagnostics-count="activeDiagnosticsCount"
       :diagnostics-open="workbenchStore.diagnosticsOpen"
+      :busy="isSlowBusy"
       @change-encoding="requestReRecognize($event, workbenchStore.recipe.recognition)"
       @select-recipe="workbenchStore.applyPresetRecipe($event)"
       @toggle-diagnostics="workbenchStore.diagnosticsOpen = !workbenchStore.diagnosticsOpen"
+      @reset-book="requestResetBook"
     />
 
     <CollapseSection :open="workbenchStore.diagnosticsOpen">
@@ -97,6 +102,8 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         @toggle-batch-select="workbenchStore.batchSelectMode = !workbenchStore.batchSelectMode"
         @merge-selected="workbenchStore.mergeSelectedChapters()"
         @edit-chapter="(id, title, level) => workbenchStore.editChapterMeta(id, title, level)"
+        @view-diff="workbenchStore.openChapterDiff($event)"
+        @revert-chapter="workbenchStore.revertChapter($event)"
         @attach-chapter="(id, dir) => workbenchStore.attachChapter(id, dir)"
         @delete-chapters="workbenchStore.deleteChapters($event)"
         @restore-chapters="workbenchStore.restoreChapters($event)"
@@ -104,6 +111,8 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
       />
 
       <SourcePreview
+        :book-id="workbenchStore.activeBook.id"
+        :chapters="workbenchStore.chapters"
         :chapter="workbenchStore.selectedChapter"
         :content-chapter="workbenchStore.previewChapter"
         :lines="workbenchStore.previewLines"
@@ -116,7 +125,7 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :preview-mode="workbenchStore.previewMode"
         :content-mode="workbenchStore.contentMode"
         :editor="editorViewState"
-        :platform="desktopWindowStore.platform"
+        :chapter-diff="chapterDiffViewState"
         :highlight-line="workbenchStore.highlightLine"
         :can-prev-chapter="canPrevChapter"
         :can-next-chapter="canNextChapter"
@@ -132,6 +141,9 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         @update:draft-title="workbenchStore.updateDraft({ title: $event })"
         @update:draft-body="workbenchStore.updateDraft({ body: $event })"
         @save-edit="workbenchStore.flushPendingEdit()"
+        @toggle-chapter-diff="workbenchStore.toggleChapterDiff()"
+        @revert-hunk="workbenchStore.revertChapterHunk($event)"
+        @revert-chapter="workbenchStore.revertChapter()"
         @load-more="workbenchStore.loadMorePreview()"
         @load-prev="workbenchStore.loadPrevPreview()"
         @jump-hit="(hit) => workbenchStore.jumpToChapterLine(hit.chapterId, hit.line)"
@@ -187,6 +199,7 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
 
     <ReRecognizeImpactDialog
       v-model:open="reRecognizeDialogOpen"
+      :mode="reRecognizeDialogMode"
       :impact="reRecognizeImpact"
       :busy="workbenchStore.isBusy"
       @confirm="handleConfirmReRecognize"

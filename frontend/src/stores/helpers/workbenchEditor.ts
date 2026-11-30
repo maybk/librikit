@@ -223,6 +223,7 @@ export function createChapterEditorFlow(
     editorOversize,
     editorError,
     isEditorDirty,
+    cancelPendingAutosave: clearAutosaveTimer,
     clearEditor,
     loadChapterForEdit,
     updateDraft,

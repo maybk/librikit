@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import { AlertTriangle, BookOpen, FileText, Pencil, Trash2 } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
 import { useRelativeNow } from '@/composables/useRelativeNow'
 import { t } from '@/lib/i18n'
 import {
@@ -14,6 +13,17 @@ import {
 } from '@/presentation/format'
 import { formatDurationSince } from '@/presentation/time'
 import type { BookSummary } from '@/types/workbench'
+
+type CardStatusTone = 'brand' | 'danger' | 'warning' | 'info' | 'neutral' | 'success'
+
+interface CardStatusItem {
+  key: string
+  label: string
+  tone: CardStatusTone
+  dot?: boolean
+  warn?: boolean
+  testId?: string
+}
 
 const props = withDefaults(
   defineProps<{
@@ -45,13 +55,69 @@ const hasMetrics = computed(
   () => props.book.chapters > 0 || props.book.runes > 0 || props.book.bytes > 0,
 )
 
-const healthLabel = computed(() =>
-  props.book.diagnosticsCount === 0
-    ? t('workbench.stats.noDiagnostics')
-    : t('workbench.stats.diagnosticsCount', {
+const statusItems = computed<CardStatusItem[]>(() => {
+  const items: CardStatusItem[] = []
+  if (props.active) {
+    items.push({
+      key: 'active',
+      label: t('workbench.hub.activeBadge'),
+      tone: 'brand',
+      dot: true,
+      testId: 'book-active-badge',
+    })
+  }
+  if (props.book.diagnosticsCount > 0) {
+    items.push({
+      key: 'diagnostics',
+      label: t('workbench.stats.diagnosticsCount', {
         count: formatCount(props.book.diagnosticsCount),
       }),
-)
+      tone: props.book.hasErrors ? 'danger' : 'warning',
+      warn: true,
+    })
+  }
+  if (props.book.editedChapters > 0) {
+    items.push({
+      key: 'edited',
+      label: t('workbench.hub.editedBadge', { count: formatCount(props.book.editedChapters) }),
+      tone: 'info',
+    })
+  }
+  if (props.book.trashedChapters > 0) {
+    items.push({
+      key: 'trash',
+      label: t('workbench.hub.trashedBadge', { count: formatCount(props.book.trashedChapters) }),
+      tone: 'neutral',
+    })
+  }
+  if (items.length === 0) {
+    items.push({
+      key: 'healthy',
+      label: t('workbench.stats.noDiagnostics'),
+      tone: 'success',
+    })
+  }
+  return items
+})
+
+const statusSummaryTooltip = computed(() => statusItems.value.map((item) => item.label).join(' · '))
+
+const statusColor = (tone: CardStatusTone): string => {
+  switch (tone) {
+    case 'brand':
+      return 'text-tone-brand-fg'
+    case 'danger':
+      return 'text-tone-danger-fg'
+    case 'warning':
+      return 'text-tone-warning-fg'
+    case 'info':
+      return 'text-tone-info-fg'
+    case 'success':
+      return 'text-tone-success-fg'
+    default:
+      return 'text-muted-foreground'
+  }
+}
 
 const openedRelativeLabel = computed(() => formatDurationSince(props.book.lastOpenedAt, now.value))
 const openedExactLabel = computed(() => formatDateTime(props.book.lastOpenedAt))
@@ -67,7 +133,7 @@ const openedExactLabel = computed(() => formatDateTime(props.book.lastOpenedAt))
     ]"
   >
     <div
-      class="absolute top-2.5 right-2.5 z-10 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-75"
+      class="absolute top-2.5 right-2.5 z-10 flex items-center gap-0.5 rounded-md bg-card/95 pl-1 opacity-0 backdrop-blur-xs transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-85"
     >
       <AppButton
         type="button"
@@ -106,29 +172,17 @@ const openedExactLabel = computed(() => formatDateTime(props.book.lastOpenedAt))
       @click="emit('open', book.id)"
     >
       <div class="px-4 pt-4 pb-3.5">
-        <div class="flex min-w-0 items-center gap-2 pr-14">
-          <h3 class="min-w-0 truncate text-body font-semibold text-foreground" :title="book.name">
-            {{ book.name }}
-          </h3>
-          <StatusBadge
-            v-if="active"
-            tone="brand"
-            variant="soft"
-            size="xs"
-            dot
-            data-testid="book-active-badge"
-          >
-            {{ t('workbench.hub.activeBadge') }}
-          </StatusBadge>
-        </div>
+        <h3 class="truncate text-body font-semibold text-foreground" :title="book.name">
+          {{ book.name }}
+        </h3>
 
-        <p v-if="subtitle" class="mt-1 truncate pr-14 text-caption text-muted-foreground">
+        <p v-if="subtitle" class="mt-1 truncate text-caption text-muted-foreground">
           {{ subtitle }}
         </p>
 
         <div
           v-if="hasMetrics"
-          class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-caption text-muted-foreground tabular-nums"
+          class="mt-3 flex items-center gap-4 text-caption text-muted-foreground tabular-nums"
         >
           <span v-if="book.chapters > 0" class="inline-flex items-center gap-1.5">
             <BookOpen class="size-3.5 shrink-0" aria-hidden="true" />
@@ -144,32 +198,37 @@ const openedExactLabel = computed(() => formatDateTime(props.book.lastOpenedAt))
             <FileText class="size-3.5 shrink-0" aria-hidden="true" />
             <span>{{ formatBytes(book.bytes) }}</span>
           </span>
-          <StatusBadge v-if="book.editedChapters > 0" tone="info" variant="soft" size="xs">
-            {{ t('workbench.hub.editedBadge', { count: formatCount(book.editedChapters) }) }}
-          </StatusBadge>
-          <StatusBadge v-if="book.trashedChapters > 0" tone="neutral" variant="soft" size="xs">
-            {{ t('workbench.hub.trashedBadge', { count: formatCount(book.trashedChapters) }) }}
-          </StatusBadge>
         </div>
       </div>
 
       <div
         class="flex items-center justify-between gap-3 border-t border-border-subtle px-4 py-2.5 text-micro"
       >
-        <div class="min-w-0 truncate">
-          <span v-if="book.diagnosticsCount === 0" class="font-medium text-tone-success-fg">
-            {{ healthLabel }}
-          </span>
-          <span
-            v-else
-            :class="[
-              'inline-flex items-center gap-1 font-medium tabular-nums',
-              book.hasErrors ? 'text-tone-danger-fg' : 'text-tone-warning-fg',
-            ]"
-          >
-            <AlertTriangle class="size-3 shrink-0" aria-hidden="true" />
-            <span>{{ healthLabel }}</span>
-          </span>
+        <div
+          class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden tabular-nums"
+          :title="statusSummaryTooltip"
+        >
+          <template v-for="(item, idx) in statusItems" :key="item.key">
+            <span v-if="idx > 0" aria-hidden="true" class="shrink-0 text-muted-foreground/45">
+              ·
+            </span>
+            <span
+              :data-testid="item.testId"
+              :class="[
+                'inline-flex items-center gap-1 font-medium',
+                idx === statusItems.length - 1 ? 'min-w-0 truncate' : 'shrink-0',
+                statusColor(item.tone),
+              ]"
+            >
+              <span
+                v-if="item.dot"
+                class="size-1.5 shrink-0 rounded-full bg-current"
+                aria-hidden="true"
+              />
+              <AlertTriangle v-else-if="item.warn" class="size-3 shrink-0" aria-hidden="true" />
+              <span class="truncate">{{ item.label }}</span>
+            </span>
+          </template>
         </div>
 
         <span class="shrink-0 text-muted-foreground tabular-nums" :title="openedExactLabel">

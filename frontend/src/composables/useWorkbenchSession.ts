@@ -7,7 +7,11 @@ import { usePresetsStore } from '@/stores/usePresetsStore'
 import { useSystemStore } from '@/stores/useSystemStore'
 import { useWorkbenchStore } from '@/stores/useWorkbenchStore'
 import type { HeadingLevel, RecognitionSpec } from '@/types/recipe'
-import type { ChapterEditorViewState, ReRecognizeImpact } from '@/types/workbench'
+import type {
+  ChapterDiffViewState,
+  ChapterEditorViewState,
+  ReRecognizeImpact,
+} from '@/types/workbench'
 
 /** 编排单书工作台页面的路由同步、离开保存、重切影响确认与批处理动作。 */
 export function useWorkbenchSession() {
@@ -22,6 +26,7 @@ export function useWorkbenchSession() {
   const routeBookId = computed(() => String(route.params.bookId ?? '').trim())
 
   const reRecognizeDialogOpen = ref(false)
+  const reRecognizeDialogMode = ref<'re-recognize' | 'reset'>('re-recognize')
   const reRecognizeImpact = ref<ReRecognizeImpact | null>(null)
   const pendingReRecognize = ref<{ encoding: string; spec: RecognitionSpec } | null>(null)
 
@@ -102,10 +107,18 @@ export function useWorkbenchSession() {
     error: workbenchStore.editorError,
   }))
 
+  const chapterDiffViewState = computed<ChapterDiffViewState>(() => ({
+    open: workbenchStore.chapterDiffOpen,
+    data: workbenchStore.chapterDiff,
+    loading: workbenchStore.chapterDiffLoading,
+    reverting: workbenchStore.chapterDiffReverting,
+  }))
+
   const requestReRecognize = async (encoding: string, spec: RecognitionSpec) => {
     const impact = await workbenchStore.inspectReRecognizeImpact()
     if (!impact) return
     if (impact.editedChapters > 0 || impact.trashedChapters > 0 || impact.cleanAppliedCount > 0) {
+      reRecognizeDialogMode.value = 're-recognize'
       pendingReRecognize.value = { encoding, spec }
       reRecognizeImpact.value = impact
       reRecognizeDialogOpen.value = true
@@ -114,10 +127,26 @@ export function useWorkbenchSession() {
     await workbenchStore.reRecognize(encoding, spec, false)
   }
 
+  const requestResetBook = async () => {
+    const book = workbenchStore.activeBook
+    if (!book) return
+    const impact = await workbenchStore.inspectReRecognizeImpact()
+    if (!impact) return
+    reRecognizeDialogMode.value = 'reset'
+    pendingReRecognize.value = {
+      encoding: book.source.encoding.charset,
+      spec: { mode: 'auto' },
+    }
+    reRecognizeImpact.value = impact
+    reRecognizeDialogOpen.value = true
+  }
+
   const handleConfirmReRecognize = async () => {
     const pending = pendingReRecognize.value
     if (!pending) return
-    const ok = await workbenchStore.reRecognize(pending.encoding, pending.spec, true)
+    const notice =
+      reRecognizeDialogMode.value === 'reset' ? t('workbench.notices.bookRestored') : undefined
+    const ok = await workbenchStore.reRecognize(pending.encoding, pending.spec, true, notice)
     if (ok) {
       reRecognizeDialogOpen.value = false
       pendingReRecognize.value = null
@@ -126,12 +155,6 @@ export function useWorkbenchSession() {
   }
 
   const handleCancelReRecognize = () => {
-    if (workbenchStore.activeBook) {
-      workbenchStore.recipe = {
-        ...workbenchStore.recipe,
-        recognition: { ...workbenchStore.activeBook.recognition },
-      }
-    }
     pendingReRecognize.value = null
     reRecognizeImpact.value = null
   }
@@ -196,9 +219,12 @@ export function useWorkbenchSession() {
     canPrevChapter,
     canNextChapter,
     editorViewState,
+    chapterDiffViewState,
     reRecognizeDialogOpen,
+    reRecognizeDialogMode,
     reRecognizeImpact,
     requestReRecognize,
+    requestResetBook,
     handleConfirmReRecognize,
     handleCancelReRecognize,
     handleJumpChapter,

@@ -277,12 +277,12 @@ const handlePickDir = async (onPicked: (path: string) => void) => {
 
     <ConfirmDialog
       :open="Boolean(deleteTarget)"
-      :title="
-        t('presets.deleteConfirm.title', {
+      :title="t('presets.deleteConfirm.title')"
+      :description="
+        t('presets.deleteConfirm.description', {
           name: deleteTarget ? getPresetDisplayName(deleteTarget) : '',
         })
       "
-      :description="t('presets.deleteConfirm.description')"
       variant="destructive"
       @update:open="!$event && (deleteTarget = null)"
       @confirm="handleConfirmDelete"

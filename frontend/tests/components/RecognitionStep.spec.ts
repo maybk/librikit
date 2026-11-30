@@ -174,4 +174,47 @@ describe('RecognitionStep', () => {
       custom: null,
     })
   })
+
+  it('buffers edits locally in showApplyAction mode and only emits apply on explicit button click', async () => {
+    const wrapper = mount(RecognitionStep, {
+      props: {
+        modelValue: { mode: 'auto', markdownHeadings: 'use_source' },
+        availableRules: sampleRules,
+        ruleSummary: winnerSummary('builtin:cn-hui'),
+        showApplyAction: true,
+      },
+    })
+
+    // Switching to manual does not trigger immediate re-recognition or mutate modelValue.
+    await wrapper.get('[data-testid="rec-mode-manual"]').trigger('click')
+    expect(wrapper.emitted('change')).toBeUndefined()
+    expect(wrapper.emitted('apply')).toBeUndefined()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.find('[data-testid="rec-apply-btn"]').exists()).toBe(true)
+
+    // Empty custom pattern disables the apply button instead of triggering errors.
+    await wrapper.get('[data-testid="rec-custom-toggle"]').trigger('click')
+    expect(
+      (wrapper.get('[data-testid="rec-apply-btn"]').element as HTMLButtonElement).disabled,
+    ).toBe(true)
+
+    // Typing a valid pattern enables apply and emits only when clicking Re-recognize.
+    await wrapper.get('[data-testid="rec-custom-pattern"]').setValue('第*节')
+    expect(wrapper.emitted('apply')).toBeUndefined()
+    await wrapper.get('[data-testid="rec-apply-btn"]').trigger('click')
+    expect(wrapper.emitted('apply')).toEqual([
+      [
+        {
+          mode: 'manual',
+          markdownHeadings: 'use_source',
+          rules: undefined,
+          custom: { syntax: 'template', pattern: '第*节', level: 3 },
+        },
+      ],
+    ])
+
+    // Clicking Cancel discards the unapplied draft and hides the action bar.
+    await wrapper.get('[data-testid="rec-reset-btn"]').trigger('click')
+    expect(wrapper.find('[data-testid="rec-apply-btn"]').exists()).toBe(false)
+  })
 })

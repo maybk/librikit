@@ -2,6 +2,8 @@ import { ref } from 'vue'
 import { workbenchApi } from '@/api/workbench'
 import { checkMergeSelection } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
+import { formatChapterTitle } from '@/presentation/format'
+import type { ChapterDiffFlow } from '@/stores/helpers/workbenchDiff'
 import type { ChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
 import type { ChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
@@ -18,6 +20,7 @@ export function createWorkbenchChaptersFlow(
   state: WorkbenchRuntimeState,
   preview: ChapterPreviewFlow,
   editor: ChapterEditorFlow,
+  diff: ChapterDiffFlow,
   notices: ChapterFlowNotices,
 ) {
   const selectionAnchorId = ref<string | null>(null)
@@ -44,6 +47,7 @@ export function createWorkbenchChaptersFlow(
     state.selectedChapterIds.value = [chapterId]
     selectionAnchorId.value = chapterId
     state.highlightLine.value = lineToHighlight
+    diff.closeChapterDiff()
     syncAfterChapterSelect(chapterId, lineToHighlight)
   }
 
@@ -99,6 +103,7 @@ export function createWorkbenchChaptersFlow(
     state.selectedChapterId.value = chapterId
     state.selectedChapterIds.value = [chapterId]
     selectionAnchorId.value = chapterId
+    diff.closeChapterDiff()
     syncAfterChapterSelect(chapterId, null, true)
   }
 
@@ -115,6 +120,9 @@ export function createWorkbenchChaptersFlow(
       state.acceptBookState(next)
       if (title !== null && title.trim()) {
         editor.syncTitleFromOutline(chapterId, title.trim())
+      }
+      if (diff.chapterDiffOpen.value && diff.chapterDiff.value?.chapterId === chapterId) {
+        void diff.openChapterDiff(chapterId)
       }
       await preview.recomputePlan()
       return true
@@ -216,6 +224,9 @@ export function createWorkbenchChaptersFlow(
       if (!state.isCurrent(bookId)) return false
       state.acceptBookState(next)
       if (editingTarget) editor.clearEditor()
+      if (diff.chapterDiff.value && targetSet.has(diff.chapterDiff.value.chapterId)) {
+        diff.closeChapterDiff()
+      }
 
       if (selectedWasDeleted) {
         const remaining = next.outline.chapters
@@ -237,12 +248,15 @@ export function createWorkbenchChaptersFlow(
 
       if (deletedEntries.length === 1) {
         const deleted = deletedEntries[0]!
-        notices.onInfo(t('workbench.outline.deletedChapterToast', { title: deleted.title }), {
-          actionLabel: t('common.undo'),
-          onAction: () => {
-            void restoreChapters([deleted.id])
+        notices.onInfo(
+          t('workbench.outline.deletedChapterToast', { title: formatChapterTitle(deleted) }),
+          {
+            actionLabel: t('common.undo'),
+            onAction: () => {
+              void restoreChapters([deleted.id])
+            },
           },
-        })
+        )
       } else {
         notices.onInfo(
           t('workbench.outline.deletedChaptersToast', { count: String(deletedEntries.length) }),

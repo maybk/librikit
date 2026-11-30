@@ -14,6 +14,8 @@ export function useOutlineContextMenu(opts: {
   chapters: Readonly<Ref<readonly ChapterEntry[]>>
   selectedChapterIds: Readonly<Ref<readonly string[]>>
   onRename: (chapterId: string) => void
+  onViewDiff: (chapterId: string) => void
+  onRevert: (chapterId: string) => void
   onAttach: (chapterId: string, dir: AttachDirection) => void
   onSetLevel: (chapterId: string, level: HeadingLevel) => void
   onMerge: () => void
@@ -64,6 +66,18 @@ export function useOutlineContextMenu(opts: {
     if (id) opts.onRename(id)
   }
 
+  const handleViewDiff = () => {
+    const id = contextMenu.value.chapterId
+    closeContextMenu()
+    if (id) opts.onViewDiff(id)
+  }
+
+  const handleRevert = () => {
+    const id = contextMenu.value.chapterId
+    closeContextMenu()
+    if (id) opts.onRevert(id)
+  }
+
   const handleAttach = (dir: AttachDirection) => {
     const id = contextMenu.value.chapterId
     closeContextMenu()
@@ -94,6 +108,8 @@ export function useOutlineContextMenu(opts: {
     prepareChapterContextMenu,
     handleContextMenuOpenChange,
     handleRename,
+    handleViewDiff,
+    handleRevert,
     handleAttach,
     handleSetLevel,
     handleMerge,

@@ -1,15 +1,26 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import { t } from '@/lib/i18n'
-import type { BookCleanDiffSample } from '@/types/workbench'
+import { formatChapterTitle } from '@/presentation/format'
+import type { BookCleanDiffSample, ChapterEntry } from '@/types/workbench'
 
-defineProps<{
-  samples: readonly BookCleanDiffSample[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    samples: readonly BookCleanDiffSample[]
+    chapters?: readonly ChapterEntry[]
+  }>(),
+  { chapters: () => [] },
+)
 
 const emit = defineEmits<{
   'jump-hit': [payload: { chapterId: string; line: number }]
 }>()
+
+const chapterById = computed(() => new Map(props.chapters.map((ch) => [ch.id, ch])))
+
+const sampleChapterLabel = (sample: BookCleanDiffSample) =>
+  formatChapterTitle(chapterById.value.get(sample.chapterId), sample.chapterTitle)
 
 const CLEAN_KEY_MAP: Record<string, string> = {
   'builtin:zero-width': 'clean.builtin.zeroWidth',
@@ -60,7 +71,7 @@ const ruleLabel = (ruleId: string) => {
           >
             {{
               t('workbench.preview.diffChapterLine', {
-                chapter: sample.chapterTitle || sample.chapterId,
+                chapter: sampleChapterLabel(sample),
                 line: String(sample.line + 1),
               })
             }}

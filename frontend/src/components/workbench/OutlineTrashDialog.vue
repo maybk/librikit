@@ -6,7 +6,7 @@ import AppDialog from '@/components/common/AppDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { useRelativeNow } from '@/composables/useRelativeNow'
 import { t } from '@/lib/i18n'
-import { formatCount } from '@/presentation/format'
+import { formatChapterTitle, formatCount } from '@/presentation/format'
 import { formatDurationSince } from '@/presentation/time'
 import type { TrashedChapter } from '@/types/workbench'
 
@@ -60,7 +60,7 @@ const handleConfirmEmpty = () => {
       >
         <div class="min-w-0 flex-1">
           <div class="truncate text-caption font-medium text-foreground">
-            {{ item.title || item.id }}
+            {{ formatChapterTitle(item) }}
           </div>
           <div class="mt-0.5 flex items-center gap-2 text-micro text-muted-foreground tabular-nums">
             <span>{{ t('workbench.stats.runesCount', { count: formatCount(item.runes) }) }}</span>

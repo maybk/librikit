@@ -35,9 +35,6 @@ const { containerAttrs } = useSortableList(listRef, {
 
 <template>
   <div data-testid="merge-input-list" class="flex min-h-0 flex-1 flex-col overflow-hidden">
-    <div class="border-b border-border-subtle px-4 py-2 text-micro text-muted-foreground">
-      {{ t('merge.dragHint') }}
-    </div>
     <div class="min-h-0 flex-1 overflow-y-auto p-2.5">
       <div ref="listRef" v-bind="containerAttrs" class="space-y-1.5">
         <ListItem

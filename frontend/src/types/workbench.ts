@@ -53,6 +53,7 @@ export interface BookStats {
   bytes: number
   editedChapters: number
   cleanAppliedCount: number
+  structureModified?: boolean
 }
 
 export interface BookManifest {
@@ -110,6 +111,7 @@ export interface ChapterEntry {
   lines: number
   bytes: number
   contentSha256: string
+  originalSha256?: string
   ruleId?: string
   confidence: number
   edited?: boolean
@@ -154,6 +156,54 @@ export interface ChapterEditContent {
   chapter: ChapterEntry
   text: string
   bookRevision: number
+}
+
+export type DiffOp = 'equal' | 'delete' | 'insert'
+
+export interface DiffInlineSpan {
+  op: DiffOp
+  text: string
+}
+
+export interface DiffLine {
+  op: DiffOp
+  /** 0-based line index in baseline text, or -1 for inserted lines. */
+  oldLine: number
+  /** 0-based line index in current text, or -1 for deleted lines. */
+  newLine: number
+  text: string
+  spans?: DiffInlineSpan[]
+}
+
+export interface DiffHunk {
+  index: number
+  /** 0-based starting line index in baseline text. */
+  oldStart: number
+  oldLines: number
+  /** 0-based starting line index in current text. */
+  newStart: number
+  newLines: number
+  lines: DiffLine[]
+}
+
+export interface ChapterDiff {
+  bookId: string
+  bookRevision: number
+  chapterId: string
+  canRevert: boolean
+  titleChanged?: boolean
+  originalTitle?: string
+  currentTitle?: string
+  bodyChanged?: boolean
+  addedLines?: number
+  deletedLines?: number
+  truncated?: boolean
+  hunks: DiffHunk[]
+}
+
+export interface RevertChapterHunkResult {
+  state: BookState
+  diff: ChapterDiff
 }
 
 export interface ReRecognizeImpact {
@@ -291,6 +341,13 @@ export interface ChapterEditorViewState {
   loading: boolean
   oversize: boolean
   error: string
+}
+
+export interface ChapterDiffViewState {
+  open: boolean
+  data: ChapterDiff | null
+  loading: boolean
+  reverting: boolean
 }
 
 export interface BookUpdatedEvent {

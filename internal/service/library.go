@@ -38,6 +38,12 @@ type ApplyCleanResult struct {
 	Report library.BookCleanReport `json:"report"`
 }
 
+// RevertChapterHunkResult 返回撤回单个差异块后的最新书籍状态与剩余章节差异。
+type RevertChapterHunkResult struct {
+	State library.BookState   `json:"state"`
+	Diff  library.ChapterDiff `json:"diff"`
+}
+
 // --- 受管书库管理 ---
 
 func (s *Service) ListBooks() ([]library.BookSummary, error) {
@@ -131,6 +137,31 @@ func (s *Service) SaveChapterContent(
 	body string,
 ) (library.BookState, error) {
 	state, err := s.libraryMgr.SaveChapterContent(bookID, chapterID, title, body)
+	if err == nil {
+		s.sessionMgr.InvalidateBook(bookID)
+	}
+	return state, err
+}
+
+func (s *Service) DiffChapter(bookID, chapterID string) (library.ChapterDiff, error) {
+	return s.libraryMgr.DiffChapter(bookID, chapterID)
+}
+
+func (s *Service) RevertChapterHunk(
+	bookID, chapterID string,
+	hunkIndex int,
+	expectedRevision uint64,
+) (RevertChapterHunkResult, error) {
+	state, chDiff, err := s.libraryMgr.RevertChapterHunk(bookID, chapterID, hunkIndex, expectedRevision)
+	if err != nil {
+		return RevertChapterHunkResult{}, err
+	}
+	s.sessionMgr.InvalidateBook(bookID)
+	return RevertChapterHunkResult{State: state, Diff: chDiff}, nil
+}
+
+func (s *Service) RevertChapter(bookID, chapterID string) (library.BookState, error) {
+	state, err := s.libraryMgr.RevertChapter(bookID, chapterID)
 	if err == nil {
 		s.sessionMgr.InvalidateBook(bookID)
 	}

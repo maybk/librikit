@@ -1,18 +1,29 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { AlertTriangle, Check, Loader2, Save } from '@lucide/vue'
+import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+import { AlertTriangle, Check, Loader2, Save, Search } from '@lucide/vue'
 import AppInput from '@/components/base/AppInput.vue'
-import AppTextarea from '@/components/base/AppTextarea.vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import type { ChapterEditorEngine } from '@/components/workbench/chapterEditorEngine'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
-import { t } from '@/lib/i18n'
+import { resolvedLocale, t } from '@/lib/i18n'
 import { formatCount } from '@/presentation/format'
-import type { DesktopPlatform } from '@/types/desktop'
 import type { ChapterEditorStatus, ChapterEntry } from '@/types/workbench'
+
+let engineModulePromise: Promise<
+  typeof import('@/components/workbench/chapterEditorEngine')
+> | null = null
+
+function loadEngineModule() {
+  if (!engineModulePromise) {
+    engineModulePromise = import('@/components/workbench/chapterEditorEngine')
+  }
+  return engineModulePromise
+}
 
 const props = withDefaults(
   defineProps<{
+    bookId?: string
     chapter: ChapterEntry | null
     hasTitleLine: boolean
     title: string
@@ -21,9 +32,8 @@ const props = withDefaults(
     loading: boolean
     oversize: boolean
     error: string
-    platform?: DesktopPlatform
   }>(),
-  { platform: 'macos' },
+  { bookId: '' },
 )
 
 const emit = defineEmits<{
@@ -33,22 +43,94 @@ const emit = defineEmits<{
   'switch-to-raw': []
 }>()
 
+const editorHost = useTemplateRef<HTMLDivElement>('editorHost')
 const showSlowLoading = useDelayedLoading(() => props.loading)
+let engine: ChapterEditorEngine | null = null
+let mountSeq = 0
+
+const chapterKey = computed(() =>
+  props.chapter ? `${resolvedLocale.value}:${props.bookId}:${props.chapter.id}` : '',
+)
+
+const canMountEditor = computed(() => Boolean(props.chapter) && !props.loading && !props.oversize)
 
 const lineCount = computed(() => {
-  if (!props.body) return 0
-  return props.body.split('\n').length
+  const s = props.body
+  if (!s) return 0
+  let count = 1
+  for (let i = 0; i < s.length; i += 1) {
+    if (s.charCodeAt(i) === 10) count += 1
+  }
+  return count
 })
 
-const runeCount = computed(() => Array.from(props.body).length)
+const runeCount = computed(() => {
+  let count = 0
+  for (const _ of props.body) count += 1
+  return count
+})
 
-const shortcutHint = computed(() => (props.platform === 'macos' ? '⌘S' : 'Ctrl+S'))
+const destroyEngine = () => {
+  mountSeq += 1
+  engine?.destroy()
+  engine = null
+}
 
-const handleShortcutSave = (ev: KeyboardEvent) => {
+const mountEngine = async () => {
+  if (!canMountEditor.value || !editorHost.value || engine) return
+  const req = ++mountSeq
+  const mod = await loadEngineModule()
+  if (req !== mountSeq || !canMountEditor.value || !editorHost.value || engine) return
+  engine = mod.createChapterEditorEngine({
+    parent: editorHost.value,
+    chapterKey: chapterKey.value,
+    initialDoc: props.body,
+    onDocChange: (nextDoc) => emit('update:body', nextDoc),
+    onSave: () => emit('save-now'),
+    onBlur: () => emit('save-now'),
+  })
+}
+
+onMounted(() => {
+  void mountEngine()
+})
+
+onBeforeUnmount(() => {
+  destroyEngine()
+})
+
+watch(
+  [canMountEditor, editorHost],
+  ([ready, host]) => {
+    if (!ready || !host) {
+      destroyEngine()
+      return
+    }
+    if (!engine) {
+      void mountEngine()
+    }
+  },
+  { flush: 'post' },
+)
+
+watch([chapterKey, () => props.body], ([nextKey, nextBody], [prevKey]) => {
+  if (!engine || !nextKey) return
+  if (nextKey !== prevKey) {
+    engine.switchChapter(nextKey, nextBody)
+  } else {
+    engine.syncExternalDoc(nextBody)
+  }
+})
+
+const handleTitleShortcutSave = (ev: KeyboardEvent) => {
   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 's') {
     ev.preventDefault()
     emit('save-now')
   }
+}
+
+const handleOpenSearch = () => {
+  engine?.openSearch()
 }
 </script>
 
@@ -106,30 +188,12 @@ const handleShortcutSave = (ev: KeyboardEvent) => {
           :placeholder="t('workbench.editor.titlePlaceholder')"
           data-testid="chapter-editor-title"
           @update:model-value="emit('update:title', String($event))"
-          @keydown="handleShortcutSave"
+          @keydown="handleTitleShortcutSave"
           @blur="emit('save-now')"
         />
       </div>
 
-      <div class="flex min-h-0 flex-1 flex-col space-y-1">
-        <label
-          for="chapter-editor-body-input"
-          class="block shrink-0 text-micro font-medium text-muted-foreground"
-        >
-          {{ t('workbench.editor.bodyLabel') }}
-        </label>
-        <AppTextarea
-          id="chapter-editor-body-input"
-          :model-value="body"
-          resize="none"
-          :placeholder="t('workbench.editor.bodyPlaceholder')"
-          data-testid="chapter-editor-body"
-          class="h-full min-h-0 flex-1 px-3.5 py-3 text-body leading-7"
-          @update:model-value="emit('update:body', String($event))"
-          @keydown="handleShortcutSave"
-          @blur="emit('save-now')"
-        />
-      </div>
+      <div ref="editorHost" class="flex min-h-0 flex-1 flex-col overflow-hidden" />
     </div>
 
     <div
@@ -176,6 +240,19 @@ const handleShortcutSave = (ev: KeyboardEvent) => {
         </span>
 
         <AppButton
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          :aria-label="t('workbench.editor.findBtn')"
+          :title="t('workbench.editor.findBtn')"
+          data-testid="chapter-editor-find-btn"
+          class="size-6 text-muted-foreground hover:text-foreground"
+          @click="handleOpenSearch"
+        >
+          <Search class="size-3.5" aria-hidden="true" />
+        </AppButton>
+
+        <AppButton
           v-if="status === 'dirty' || status === 'error'"
           type="button"
           size="xs"
@@ -189,7 +266,7 @@ const handleShortcutSave = (ev: KeyboardEvent) => {
             {{
               status === 'error'
                 ? t('workbench.editor.retrySave')
-                : `${t('workbench.editor.saveNowBtn')} (${shortcutHint})`
+                : t('workbench.editor.saveNowBtn')
             }}
           </span>
         </AppButton>

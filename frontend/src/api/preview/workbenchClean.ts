@@ -1,6 +1,19 @@
 import type { CleanRuleSpec, CleanSpec } from '@/types/recipe'
-import type { BookCleanDiffSample, BookCleanReport, BookCleanRuleReport } from '@/types/workbench'
-import type { PreviewBookRecord } from './fixtures/bookFixture'
+import type {
+  ApplyCleanResult,
+  BookCleanDiffSample,
+  BookCleanReport,
+  BookCleanRuleReport,
+} from '@/types/workbench'
+import { deepClone } from '@/utils/clone'
+import {
+  byteLength,
+  countLines,
+  countRunes,
+  recomputeStats,
+  simpleHash,
+  type PreviewBookRecord,
+} from './fixtures/bookFixture'
 
 const AD_PATTERN = /(最新章节|免费阅读|www\.|http:\/\/|https:\/\/|求月票)/i
 
@@ -124,6 +137,43 @@ export function runPreviewClean(
       samples,
       diagnostics: [],
     },
+  }
+}
+
+export function applyPreviewClean(
+  rec: PreviewBookRecord,
+  spec: CleanSpec,
+): { result: ApplyCleanResult; changed: boolean } {
+  const { report, cleanedBodies } = runPreviewClean(rec, spec)
+  if (report.changed) {
+    const now = new Date().toISOString()
+    for (const ch of rec.outline.chapters) {
+      const nextBody = cleanedBodies.get(ch.id)
+      if (nextBody !== undefined) {
+        rec.bodies.set(ch.id, nextBody)
+        ch.lines = countLines(nextBody)
+        ch.bytes = byteLength(nextBody)
+        ch.runes = countRunes(nextBody) + (ch.hasTitleLine ? countRunes(ch.title) : 0)
+        ch.contentSha256 = simpleHash(nextBody)
+        ch.cleaned = true
+        ch.updatedAt = now
+      }
+      ch.originalSha256 = ch.contentSha256
+      ch.originalDisplay = ch.title
+      ch.edited = false
+      rec.baselines.delete(ch.id)
+    }
+    rec.book.stats = recomputeStats(
+      rec.outline,
+      rec.book.stats.cleanAppliedCount + 1,
+      Boolean(rec.book.stats.structureModified),
+    )
+    rec.book.revision += 1
+    rec.book.updatedAt = now
+  }
+  return {
+    result: { state: deepClone({ book: rec.book, outline: rec.outline }), report },
+    changed: report.changed,
   }
 }
 

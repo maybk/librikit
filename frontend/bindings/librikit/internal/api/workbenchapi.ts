@@ -56,6 +56,10 @@ export function DeleteChapters(bookID: string, chapterIDs: string[] | null): $Ca
     return $Call.ByID(963522298, bookID, chapterIDs);
 }
 
+export function DiffChapter(bookID: string, chapterID: string): $CancellablePromise<library$0.ChapterDiff> {
+    return $Call.ByID(748279437, bookID, chapterID);
+}
+
 export function EditChapterMeta(bookID: string, chapterID: string, title: string | null, level: libricore$0.Level | null): $CancellablePromise<library$0.BookState> {
     return $Call.ByID(2531909941, bookID, chapterID, title, level);
 }
@@ -122,6 +126,14 @@ export function ReadChapterWindow(bookID: string, chapterID: string, fromLine: n
 
 export function RestoreChapters(bookID: string, chapterIDs: string[] | null): $CancellablePromise<library$0.BookState> {
     return $Call.ByID(1450271917, bookID, chapterIDs);
+}
+
+export function RevertChapter(bookID: string, chapterID: string): $CancellablePromise<library$0.BookState> {
+    return $Call.ByID(1651823378, bookID, chapterID);
+}
+
+export function RevertChapterHunk(bookID: string, chapterID: string, hunkIndex: number, expectedRevision: number): $CancellablePromise<service$0.RevertChapterHunkResult> {
+    return $Call.ByID(3097327010, bookID, chapterID, hunkIndex, expectedRevision);
 }
 
 export function SaveChapterContent(bookID: string, chapterID: string, title: string | null, body: string): $CancellablePromise<library$0.BookState> {

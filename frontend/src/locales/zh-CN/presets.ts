@@ -60,8 +60,8 @@ export const presets = {
     confirmBtn: '恢复默认',
   },
   deleteConfirm: {
-    title: '删除预设「{name}」？',
-    description: '删除后无法撤销；若有配方引用了该预设，对应配方将标记引用缺失。',
+    title: '删除预设？',
+    description: '将永久删除「{name}」且无法撤销；若有配方引用了该预设，对应配方将标记引用缺失。',
   },
   builtin: {
     cleanDefault: '标准基础清洗',

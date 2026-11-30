@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { Check, CornerLeftDown, CornerLeftUp, MoreHorizontal, Pencil, Trash2 } from '@lucide/vue'
+import {
+  Check,
+  CornerLeftDown,
+  CornerLeftUp,
+  GitCompareArrows,
+  MoreHorizontal,
+  Pencil,
+  RotateCcw,
+  Trash2,
+} from '@lucide/vue'
 import AppDropdownMenu from '@/components/base/AppDropdownMenu.vue'
 import AppDropdownMenuContent from '@/components/base/AppDropdownMenuContent.vue'
 import AppDropdownMenuItem from '@/components/base/AppDropdownMenuItem.vue'
@@ -12,6 +21,7 @@ import type { HeadingLevel } from '@/types/recipe'
 withDefaults(
   defineProps<{
     level?: HeadingLevel
+    edited?: boolean
     allowLevelEdit?: boolean
     canAttachPrevious?: boolean
     canAttachNext?: boolean
@@ -19,6 +29,7 @@ withDefaults(
   }>(),
   {
     level: 3,
+    edited: false,
     allowLevelEdit: false,
     canAttachPrevious: false,
     canAttachNext: false,
@@ -28,6 +39,8 @@ withDefaults(
 
 const emit = defineEmits<{
   rename: []
+  'view-diff': []
+  revert: []
   'attach-previous': []
   'attach-next': []
   'set-level': [value: HeadingLevel]
@@ -63,6 +76,16 @@ const LEVELS: readonly { value: HeadingLevel; key: string }[] = [
         <Pencil class="size-3.5" aria-hidden="true" />
         <span class="flex-1">{{ t('workbench.outline.renameChapter') }}</span>
       </AppDropdownMenuItem>
+      <template v-if="edited">
+        <AppDropdownMenuItem data-testid="chapter-action-view-diff" @select="emit('view-diff')">
+          <GitCompareArrows class="size-3.5" aria-hidden="true" />
+          <span class="flex-1">{{ t('workbench.outline.viewChanges') }}</span>
+        </AppDropdownMenuItem>
+        <AppDropdownMenuItem data-testid="chapter-action-revert" @select="emit('revert')">
+          <RotateCcw class="size-3.5" aria-hidden="true" />
+          <span class="flex-1">{{ t('workbench.outline.revertChapter') }}</span>
+        </AppDropdownMenuItem>
+      </template>
       <AppDropdownMenuItem
         :disabled="!canAttachPrevious"
         data-testid="chapter-action-attach-prev"

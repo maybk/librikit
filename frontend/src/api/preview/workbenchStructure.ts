@@ -1,5 +1,5 @@
 import { MANUAL_SPLIT_RULE_ID } from '@/domain/workbench'
-import type { HeadingLevel } from '@/types/recipe'
+import type { HeadingLevel, RecognitionSpec } from '@/types/recipe'
 import type {
   AttachDirection,
   BookState,
@@ -9,6 +9,7 @@ import type {
   TrashedChapter,
 } from '@/types/workbench'
 import { deepClone } from '@/utils/clone'
+import { validateRecognitionSpec } from '@/validate/recipe'
 import {
   byteLength,
   countLines,
@@ -18,9 +19,13 @@ import {
   type PreviewBookRecord,
 } from './fixtures/bookFixture'
 
-function bumpRecord(rec: PreviewBookRecord): string {
+function bumpRecord(rec: PreviewBookRecord, markStructureModified = false): string {
   const now = new Date().toISOString()
-  rec.book.stats = recomputeStats(rec.outline, rec.book.stats.cleanAppliedCount)
+  rec.book.stats = recomputeStats(
+    rec.outline,
+    rec.book.stats.cleanAppliedCount,
+    Boolean(rec.book.stats.structureModified) || markStructureModified,
+  )
   rec.book.revision += 1
   rec.book.updatedAt = now
   return now
@@ -56,12 +61,17 @@ export function splitPreviewChapter(
   rec.bodies.set(newId, rightBody)
 
   const now = new Date().toISOString()
+  rec.baselines.delete(orig.id)
   orig.lines = leftLines.length
   orig.bytes = byteLength(leftBody)
   orig.runes = countRunes(leftBody) + (orig.hasTitleLine ? countRunes(orig.title) : 0)
   orig.contentSha256 = simpleHash(leftBody)
+  orig.originalSha256 = orig.contentSha256
+  orig.originalDisplay = orig.title
+  orig.edited = false
   orig.updatedAt = now
 
+  const rightSha = simpleHash(rightBody)
   const rightEntry: ChapterEntry = {
     id: newId,
     kind: 'heading',
@@ -73,15 +83,16 @@ export function splitPreviewChapter(
     runes: countRunes(rightBody) + countRunes(rightTitle),
     lines: rightLines.length,
     bytes: byteLength(rightBody),
-    contentSha256: simpleHash(rightBody),
+    contentSha256: rightSha,
+    originalSha256: rightSha,
     ruleId: MANUAL_SPLIT_RULE_ID,
     confidence: 1,
-    edited: orig.edited,
+    edited: false,
     cleaned: orig.cleaned,
     updatedAt: now,
   }
   rec.outline.chapters.splice(idx + 1, 0, rightEntry)
-  bumpRecord(rec)
+  bumpRecord(rec, true)
   return {
     state: deepClone({ book: rec.book, outline: rec.outline }),
     newChapterId: newId,
@@ -126,10 +137,8 @@ export function mergePreviewChapters(
   }
   const host = rec.outline.chapters[indices[hostOffset]!]!
   const parts: string[] = []
-  let anyEdited = false
   for (let offset = 0; offset < indices.length; offset += 1) {
     const ch = rec.outline.chapters[indices[offset]!]!
-    if (ch.edited) anyEdited = true
     let body = rec.bodies.get(ch.id) ?? ''
     if (offset !== hostOffset && ch.hasTitleLine) {
       const heading = ch.title.trim()
@@ -140,6 +149,7 @@ export function mergePreviewChapters(
   const mergedBody = parts.join('\n')
   rec.bodies.set(host.id, mergedBody)
   for (const id of chapterIds) {
+    rec.baselines.delete(id)
     if (id !== host.id) rec.bodies.delete(id)
   }
   host.title = title.trim() || host.title
@@ -147,11 +157,13 @@ export function mergePreviewChapters(
   host.bytes = byteLength(mergedBody)
   host.runes = countRunes(mergedBody) + (host.hasTitleLine ? countRunes(host.title) : 0)
   host.contentSha256 = simpleHash(mergedBody)
-  host.edited = anyEdited
-  host.updatedAt = bumpRecord(rec)
+  host.originalSha256 = host.contentSha256
+  host.originalDisplay = host.title
+  host.edited = false
+  host.updatedAt = bumpRecord(rec, true)
 
   rec.outline.chapters.splice(indices[0]!, indices.length, host)
-  rec.book.stats = recomputeStats(rec.outline, rec.book.stats.cleanAppliedCount)
+  rec.book.stats = recomputeStats(rec.outline, rec.book.stats.cleanAppliedCount, true)
   return {
     state: deepClone({ book: rec.book, outline: rec.outline }),
     hostChapterId: host.id,
@@ -200,8 +212,44 @@ export function restorePreviewChapters(rec: PreviewBookRecord, chapterIds: strin
 }
 
 export function emptyPreviewTrash(rec: PreviewBookRecord): BookState {
-  for (const item of rec.outline.trash) rec.bodies.delete(item.id)
+  const hadItems = rec.outline.trash.length > 0
+  for (const item of rec.outline.trash) {
+    rec.bodies.delete(item.id)
+    rec.baselines.delete(item.id)
+  }
   rec.outline.trash = []
-  bumpRecord(rec)
+  bumpRecord(rec, hadItems)
+  return deepClone({ book: rec.book, outline: rec.outline })
+}
+
+export function reRecognizePreviewBook(
+  rec: PreviewBookRecord,
+  encoding: string,
+  spec: RecognitionSpec,
+  acknowledgeReset: boolean,
+): BookState {
+  if (validateRecognitionSpec(spec)) {
+    throw new Error(JSON.stringify({ code: 'recipe.invalid' }))
+  }
+  const hasImpact =
+    rec.book.stats.editedChapters > 0 ||
+    rec.book.stats.trashedChapters > 0 ||
+    rec.book.stats.cleanAppliedCount > 0
+  if (hasImpact && !acknowledgeReset) {
+    throw new Error(JSON.stringify({ code: 'book.reset_confirmation_required' }))
+  }
+  if (encoding.trim() && !rec.book.source.isMerged) {
+    rec.book.source.encoding = { charset: encoding.trim(), confidence: 1, method: 'manual' }
+  }
+  rec.book.recognition = deepClone(spec)
+  rec.outline.chapters = deepClone(rec.originalChapters)
+  rec.outline.trash = []
+  rec.bodies = new Map(rec.originalBodies)
+  rec.baselines.clear()
+  rec.book.sourceRevision += 1
+  const now = new Date().toISOString()
+  rec.book.stats = recomputeStats(rec.outline, 0)
+  rec.book.revision += 1
+  rec.book.updatedAt = now
   return deepClone({ book: rec.book, outline: rec.outline })
 }

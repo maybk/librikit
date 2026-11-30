@@ -103,6 +103,14 @@ export interface OutputPreviewResult {
 }
 
 /**
+ * RevertChapterHunkResult 返回撤回单个差异块后的最新书籍状态与剩余章节差异。
+ */
+export interface RevertChapterHunkResult {
+    "state": library$0.BookState;
+    "diff": library$0.ChapterDiff;
+}
+
+/**
  * SplitChapterResult 返回拆章后的受管书籍最新状态与新生成章节 ID。
  */
 export interface SplitChapterResult {

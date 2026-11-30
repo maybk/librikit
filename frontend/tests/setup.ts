@@ -4,6 +4,17 @@ import { afterEach, beforeEach } from 'vite-plus/test'
 
 enableAutoUnmount(afterEach)
 
+// CodeMirror 6 measures text ranges during async layout; Happy-DOM omits Range geometry APIs.
+if (typeof Range !== 'undefined') {
+  if (!Range.prototype.getClientRects) {
+    Range.prototype.getClientRects = () =>
+      ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} }) as DOMRectList
+  }
+  if (!Range.prototype.getBoundingClientRect) {
+    Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0)
+  }
+}
+
 let testPinia: Pinia | undefined
 
 beforeEach(async () => {

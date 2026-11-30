@@ -20,6 +20,7 @@ export interface PreviewBookRecord {
   outline: BookOutline
   recipe: Recipe
   bodies: Map<string, string>
+  baselines: Map<string, string>
   originalChapters: ChapterEntry[]
   originalBodies: Map<string, string>
 }
@@ -69,7 +70,11 @@ export function byteLength(text: string): number {
   return new TextEncoder().encode(text).length
 }
 
-export function recomputeStats(outline: BookOutline, cleanAppliedCount: number) {
+export function recomputeStats(
+  outline: BookOutline,
+  cleanAppliedCount: number,
+  structureModified = false,
+) {
   let runes = 0
   let bytes = 0
   let editedChapters = 0
@@ -85,6 +90,7 @@ export function recomputeStats(outline: BookOutline, cleanAppliedCount: number) 
     bytes,
     editedChapters,
     cleanAppliedCount,
+    structureModified,
   }
 }
 
@@ -239,6 +245,7 @@ function buildSeedChapters(now: string): {
       lines: countLines(spec.body),
       bytes: byteLength(spec.body),
       contentSha256: simpleHash(spec.body),
+      originalSha256: simpleHash(spec.body),
       ruleId: spec.ruleId,
       confidence: spec.confidence,
       edited: false,
@@ -360,6 +367,7 @@ export function createPreviewBookRecord(opts: {
     outline,
     recipe: createDefaultRecipe(),
     bodies: seeded.bodies,
+    baselines: new Map<string, string>(),
     originalChapters: structuredClone(seeded.chapters),
     originalBodies: new Map(seeded.bodies),
   }

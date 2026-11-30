@@ -32,6 +32,9 @@ export const steps = {
     markdownHeadingLabel: 'Markdown 标题',
     markdownUseSource: '沿用原 # 标题',
     markdownRedetect: '重新按规则识别',
+    applyBtn: '重新识别',
+    applyingBtn: '识别中…',
+    resetDraftBtn: '取消',
   },
   clean: {
     presetLabel: '清洗规则组',

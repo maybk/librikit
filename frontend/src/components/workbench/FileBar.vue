@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { AlertTriangle, CheckCircle2 } from '@lucide/vue'
+import { AlertTriangle, CheckCircle2, RotateCcw } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import SelectField, { type SelectOption } from '@/components/common/SelectField.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
@@ -11,19 +11,24 @@ import { getPresetDisplayName } from '@/presentation/task'
 import type { PresetItem } from '@/types/preset'
 import type { BookManifest } from '@/types/workbench'
 
-const props = defineProps<{
-  book: BookManifest
-  supportedCharsets: readonly string[]
-  recipes: readonly PresetItem[]
-  selectedRecipeId: string
-  diagnosticsCount: number
-  diagnosticsOpen: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    book: BookManifest
+    supportedCharsets: readonly string[]
+    recipes: readonly PresetItem[]
+    selectedRecipeId: string
+    diagnosticsCount: number
+    diagnosticsOpen: boolean
+    busy?: boolean
+  }>(),
+  { busy: false },
+)
 
 const emit = defineEmits<{
   'change-encoding': [charset: string]
   'select-recipe': [presetId: string]
   'toggle-diagnostics': []
+  'reset-book': []
 }>()
 
 const recipeOptions = computed<SelectOption[]>(() => [
@@ -35,6 +40,16 @@ const recipeOptions = computed<SelectOption[]>(() => [
 ])
 
 const hasErrors = computed(() => props.book.diagnostics.some((d) => d.severity === 'error'))
+
+const hasBookChanges = computed(
+  () =>
+    props.book.stats.editedChapters > 0 ||
+    props.book.stats.trashedChapters > 0 ||
+    props.book.stats.cleanAppliedCount > 0 ||
+    Boolean(props.book.stats.structureModified) ||
+    props.book.recognition.mode !== 'auto' ||
+    props.book.recognition.markdownHeadings === 'redetect',
+)
 </script>
 
 <template>
@@ -71,6 +86,20 @@ const hasErrors = computed(() => props.book.diagnostics.some((d) => d.severity =
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
+      <AppButton
+        v-if="hasBookChanges"
+        type="button"
+        variant="ghost"
+        size="sm"
+        :disabled="busy"
+        data-testid="workbench-reset-book-btn"
+        class="text-muted-foreground hover:text-foreground"
+        @click="emit('reset-book')"
+      >
+        <RotateCcw class="size-3.5" aria-hidden="true" />
+        <span>{{ t('workbench.resetBookBtn') }}</span>
+      </AppButton>
+
       <AppButton
         type="button"
         variant="outline"

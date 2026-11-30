@@ -94,7 +94,7 @@ func (m *Manager) ImportFile(
 		RuleSummary:  extracted.ruleSummary,
 		OutlineStyle: extracted.outlineStyle,
 		Diagnostics:  extracted.diagnostics,
-		Stats:        recomputeBookStats(bookOutline, 0),
+		Stats:        recomputeBookStats(bookOutline, 0, false),
 		CreatedAt:    now,
 		UpdatedAt:    now,
 		LastOpenedAt: now,
@@ -231,7 +231,7 @@ func (m *Manager) ImportMerged(
 		RuleSummary:  extracted.ruleSummary,
 		OutlineStyle: extracted.outlineStyle,
 		Diagnostics:  extracted.diagnostics,
-		Stats:        recomputeBookStats(bookOutline, 0),
+		Stats:        recomputeBookStats(bookOutline, 0, false),
 		CreatedAt:    now,
 		UpdatedAt:    now,
 		LastOpenedAt: now,
@@ -332,6 +332,7 @@ func (m *Manager) extractChaptersToDir(
 		if (node.Kind == libricore.NodeHeading || node.Kind == libricore.NodeSpecial) && !level.Valid() {
 			level = libricore.LevelChapter
 		}
+		contentSHA := storage.SHA256Hex(bodyBytes)
 		chapters = append(chapters, ChapterEntry{
 			ID:              chID,
 			Kind:            node.Kind,
@@ -345,7 +346,8 @@ func (m *Manager) extractChaptersToDir(
 			Runes:           countChapterRunes(displayTitle, hasTitleLine, bodyStr),
 			Lines:           len(bodyLines),
 			Bytes:           int64(len(bodyBytes)),
-			ContentSHA256:   storage.SHA256Hex(bodyBytes),
+			ContentSHA256:   contentSHA,
+			OriginalSHA256:  contentSHA,
 			RuleID:          node.RuleID,
 			Confidence:      node.Confidence,
 			UpdatedAt:       now,

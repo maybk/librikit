@@ -122,7 +122,7 @@ func (m *Manager) ReRecognize(
 	nextBook.RuleSummary = extracted.ruleSummary
 	nextBook.OutlineStyle = extracted.outlineStyle
 	nextBook.Diagnostics = extracted.diagnostics
-	nextBook.Stats = recomputeBookStats(nextOutline, 0)
+	nextBook.Stats = recomputeBookStats(nextOutline, 0, false)
 	nextBook.UpdatedAt = now
 
 	if err := stage.writeMetadata(nextBook, nextOutline); err != nil {
@@ -209,6 +209,18 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 		if err := copyOptionalFile(ctx, src, dst); err != nil {
 			return BookState{}, BookCleanReport{}, mapCopyError(err)
 		}
+		baseSrc, bsErr := baselineFilePath(dir, trashed.ID)
+		baseDst, bdErr := baselineFilePath(stage.dir, trashed.ID)
+		if bsErr == nil && bdErr == nil {
+			if info, statErr := os.Lstat(baseSrc); statErr == nil && info.Mode().IsRegular() {
+				if mkErr := os.MkdirAll(stage.path(baselinesDirName), 0o700); mkErr != nil {
+					return BookState{}, BookCleanReport{}, apperr.Wrap(apperr.CodeInternal, "prepare clean staging baselines dir", mkErr)
+				}
+				if err := copyOptionalFile(ctx, baseSrc, baseDst); err != nil {
+					return BookState{}, BookCleanReport{}, mapCopyError(err)
+				}
+			}
+		}
 	}
 
 	now := m.nowRFC3339()
@@ -239,6 +251,10 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 				return BookState{}, BookCleanReport{}, mapCopyError(cErr)
 			}
 		}
+		// 全书清洗应用后以最新状态建立基线，避免全书数百章同时亮编辑蓝点（原件仍可通过重新识别恢复）。
+		next.OriginalSHA256 = next.ContentSHA256
+		next.OriginalDisplay = next.Title
+		next.Edited = false
 		nextChapters[i] = next
 	}
 
@@ -249,7 +265,7 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 	}
 	nextBook := state.Book
 	nextBook.Revision++
-	nextBook.Stats = recomputeBookStats(nextOutline, state.Book.Stats.CleanAppliedCount+1)
+	nextBook.Stats = recomputeBookStats(nextOutline, state.Book.Stats.CleanAppliedCount+1, state.Book.Stats.StructureModified)
 	nextBook.UpdatedAt = now
 
 	if err := stage.writeMetadata(nextBook, nextOutline); err != nil {

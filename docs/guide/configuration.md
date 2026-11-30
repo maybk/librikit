@@ -7,7 +7,7 @@ LibriKit 将本地设置、预设与配方、临时缓存与运行日志保存�
 ```text
 ~/.librikit/
 ├── settings.json              # 通用、默认输出与外观设置
-├── books/                     # 受管书库（每书独立目录，含 book.json、outline.json、recipe.json、raw/、chapters/ 与 trash/）
+├── books/                     # 受管书库（每书独立目录，含 book.json、outline.json、recipe.json、raw/、chapters/、baselines/ 与 trash/）
 ├── state/
 │   └── output-dirs.json       # 近期输出根目录记录（用于目标目录权限边界校验）
 ├── tasks.json                 # 任务历史记录（最多保留 500 条终态记录）

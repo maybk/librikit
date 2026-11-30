@@ -14,12 +14,14 @@ import type {
   BookSummary,
   BookUpdatedEvent,
   BuiltinCleanDef,
+  ChapterDiff,
   ChapterEditContent,
   ChapterWindow,
   ImportPathsResult,
   MergeChaptersResult,
   OutputPreviewResult,
   ReRecognizeImpact,
+  RevertChapterHunkResult,
   SplitChapterResult,
 } from '@/types/workbench'
 import { SESSION_UPDATED_EVENT } from './events'
@@ -45,7 +47,9 @@ import {
   normalizeBookPlanResult,
   normalizeBookSessionSnapshot,
   normalizeBuiltinCleanDef,
+  normalizeChapterDiff,
   normalizeOutputPreview,
+  normalizeRevertChapterHunkResult,
 } from './mappers/workbenchPreviewMapper'
 
 export const workbenchApi: WorkbenchPort = {
@@ -122,6 +126,25 @@ export const workbenchApi: WorkbenchPort = {
     body: string,
   ): Promise<BookState> {
     return normalizeBookState(await WorkbenchAPI.SaveChapterContent(bookId, chapterId, title, body))
+  },
+
+  async diffChapter(bookId: string, chapterId: string): Promise<ChapterDiff> {
+    return normalizeChapterDiff(await WorkbenchAPI.DiffChapter(bookId, chapterId))
+  },
+
+  async revertChapterHunk(
+    bookId: string,
+    chapterId: string,
+    hunkIndex: number,
+    expectedRevision: number,
+  ): Promise<RevertChapterHunkResult> {
+    return normalizeRevertChapterHunkResult(
+      await WorkbenchAPI.RevertChapterHunk(bookId, chapterId, hunkIndex, expectedRevision),
+    )
+  },
+
+  async revertChapter(bookId: string, chapterId: string): Promise<BookState> {
+    return normalizeBookState(await WorkbenchAPI.RevertChapter(bookId, chapterId))
   },
 
   async editChapterMeta(

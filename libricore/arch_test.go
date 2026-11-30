@@ -85,6 +85,7 @@ func TestLibricoreDependencyDAGAndIsolation(t *testing.T) {
 		"codec/md":            {"librikit/libricore": true, "librikit/libricore/textio": true, "librikit/libricore/codec": true},
 		"naming":              {"librikit/libricore": true},
 		"publish":             {"librikit/libricore": true},
+		"diff":                {},
 	}
 
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, walkErr error) error {

@@ -12,6 +12,7 @@ export type {
     BookState,
     BookStats,
     BookSummary,
+    ChapterDiff,
     ChapterEditContent,
     ChapterEntry,
     ChapterWindow,

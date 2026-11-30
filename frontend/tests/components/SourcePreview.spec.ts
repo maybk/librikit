@@ -1,12 +1,14 @@
 import { nextTick } from 'vue'
+import { EditorView } from '@codemirror/view'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { clearChapterEditorCache } from '@/components/workbench/chapterEditorEngine'
 import SourcePreview from '@/components/workbench/SourcePreview.vue'
 import {
   estimateSourceLineHeight,
   getLineGutterWidthClass,
 } from '@/components/workbench/lineGutter'
-import type { ChapterEntry } from '@/types/workbench'
+import type { ChapterDiff, ChapterEntry } from '@/types/workbench'
 
 const chapterOne: ChapterEntry = {
   id: 'ch-1',
@@ -45,6 +47,7 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
   }
 
   afterEach(() => {
+    clearChapterEditorCache()
     document.body.innerHTML = ''
     vi.restoreAllMocks()
     globalThis.ResizeObserver = originalResizeObserver
@@ -212,25 +215,43 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
     expect(rawSpan.element.textContent).toBe('　　第一段正文内容。')
     expect(rawSpan.classes()).toContain('whitespace-pre-wrap')
 
-    // Switch to Edit mode -> renders ChapterEditor with title input, textarea, and status bar.
+    // Switch to Edit mode -> lazily mounts CodeMirror 6 ChapterEditor without cluttering labels/shortcut hints.
     await wrapper.find('[data-testid="content-mode-edit"]').trigger('click')
     expect(wrapper.emitted('update:contentMode')?.[1]).toEqual(['edit'])
 
     await wrapper.setProps({ contentMode: 'edit' })
+    await flushPromises()
     await nextTick()
     expect(wrapper.find('[data-testid="chapter-editor"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="toolbar-editor-status"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="chapter-editor-save-btn"]').text()).not.toContain('⌘')
+    expect(wrapper.find('[data-testid="chapter-editor-save-btn"]').text()).not.toContain('Ctrl')
 
     const titleInput = wrapper.find<HTMLInputElement>('[data-testid="chapter-editor-title"]')
     await titleInput.setValue('Edited Chapter 1')
     expect(wrapper.emitted('update:draftTitle')).toEqual([['Edited Chapter 1']])
 
-    const bodyArea = wrapper.find<HTMLTextAreaElement>('[data-testid="chapter-editor-body"]')
-    await bodyArea.setValue('Updated body text')
+    let cmView: EditorView | null = null
+    await vi.waitFor(() => {
+      const bodyWrapper = wrapper.find('[data-testid="chapter-editor-body"]')
+      expect(bodyWrapper.exists()).toBe(true)
+      cmView = EditorView.findFromDOM(bodyWrapper.element as HTMLElement)
+      expect(cmView).not.toBeNull()
+    })
+    expect(cmView!.state.doc.toString()).toBe('Body text here')
+    cmView!.dispatch({
+      changes: { from: 0, to: cmView!.state.doc.length, insert: 'Updated body text' },
+    })
     expect(wrapper.emitted('update:draftBody')).toEqual([['Updated body text']])
 
-    await bodyArea.trigger('keydown', { key: 's', metaKey: true })
+    // Save button and Cmd/Ctrl+S both trigger save-edit.
+    await wrapper.find('[data-testid="chapter-editor-save-btn"]').trigger('click')
     expect(wrapper.emitted('save-edit')).toHaveLength(1)
+
+    // In-chapter find & replace panel opens via the status bar find button.
+    await wrapper.find('[data-testid="chapter-editor-find-btn"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.cm-search').exists()).toBe(true)
 
     // Oversize chapter shows safety guard with switch-to-raw action.
     await wrapper.setProps({
@@ -248,6 +269,154 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
     expect(wrapper.find('[data-testid="chapter-editor-oversize"]').exists()).toBe(true)
     await wrapper.find('[data-testid="editor-switch-to-raw"]').trigger('click')
     expect(wrapper.emitted('update:contentMode')?.[2]).toEqual(['raw'])
+
+    wrapper.unmount()
+  })
+
+  it('renders ChapterDiffView with inline spans, hunk revert, and confirmed full-chapter revert', async () => {
+    stubViewport(520, 400)
+    const sampleDiff: ChapterDiff = {
+      bookId: 'book-1',
+      bookRevision: 4,
+      chapterId: 'ch-1',
+      canRevert: true,
+      titleChanged: true,
+      originalTitle: 'Chapter 1',
+      currentTitle: 'Chapter 1 Revised',
+      bodyChanged: true,
+      addedLines: 1,
+      deletedLines: 1,
+      hunks: [
+        {
+          index: 0,
+          oldStart: 0,
+          oldLines: 1,
+          newStart: 0,
+          newLines: 1,
+          lines: [
+            {
+              op: 'delete',
+              oldLine: 0,
+              newLine: -1,
+              text: '旧正文一段',
+              spans: [
+                { op: 'delete', text: '旧' },
+                { op: 'equal', text: '正文一段' },
+              ],
+            },
+            {
+              op: 'insert',
+              oldLine: -1,
+              newLine: 0,
+              text: '新正文一段',
+              spans: [
+                { op: 'insert', text: '新' },
+                { op: 'equal', text: '正文一段' },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    const wrapper = mount(SourcePreview, {
+      attachTo: document.body,
+      props: {
+        bookId: 'book-1',
+        chapter: { ...chapterOne, edited: true },
+        lines: ['新正文一段'],
+        startLine: 0,
+        totalLines: 1,
+        truncated: false,
+        loading: false,
+        previewMode: 'source',
+        contentMode: 'reading',
+        chapterDiff: {
+          open: true,
+          data: sampleDiff,
+          loading: false,
+          reverting: false,
+        },
+        highlightLine: null,
+      },
+    })
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="preview-toggle-chapter-diff"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="chapter-diff-view"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="chapter-diff-title-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="chapter-diff-added-count"]').text()).toBe('+1')
+    expect(wrapper.find('[data-testid="chapter-diff-deleted-count"]').text()).toBe('-1')
+    // 0-based diff coordinates (oldStart=0, oldLine=0) must render as 1-based L1 and line number 1.
+    const hunkCard = wrapper.find('[data-testid="chapter-diff-hunk-0"]')
+    expect(hunkCard.text()).toContain('L1')
+    expect(hunkCard.text()).not.toContain('L0')
+    expect(hunkCard.findAll('span').some((el) => el.text().trim() === '1')).toBe(true)
+
+    await wrapper.find('[data-testid="chapter-diff-revert-hunk-0"]').trigger('click')
+    expect(wrapper.emitted('revert-hunk')).toEqual([[0]])
+
+    await wrapper.find('[data-testid="chapter-diff-revert-all-btn"]').trigger('click')
+    await flushPromises()
+    const confirmBtn = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="chapter-diff-revert-confirm-btn"]',
+    )
+    expect(confirmBtn).not.toBeNull()
+    confirmBtn!.click()
+    await flushPromises()
+    expect(wrapper.emitted('revert-chapter')).toHaveLength(1)
+
+    // Untitled front_matter chapter diff revert confirmation must display "前言", never the raw UUID.
+    const rawId = '01a22cc5-d85e-7306-9339-c158538c4570'
+    await wrapper.setProps({
+      chapter: {
+        ...chapterTwo,
+        id: rawId,
+        kind: 'front_matter',
+        title: '',
+        edited: true,
+      },
+      chapterDiff: {
+        open: true,
+        data: {
+          ...sampleDiff,
+          chapterId: rawId,
+          titleChanged: false,
+          originalTitle: '',
+          currentTitle: '',
+        },
+        loading: false,
+        reverting: false,
+      },
+    })
+    await nextTick()
+    await wrapper.find('[data-testid="chapter-diff-revert-all-btn"]').trigger('click')
+    await flushPromises()
+    const dialog = document.body.querySelector('[role="alertdialog"]')
+    expect(dialog?.querySelector('h2')?.textContent?.trim()).toBe('还原章节？')
+    expect(dialog?.textContent).not.toContain(rawId)
+    expect(dialog?.textContent).toContain('前言')
+
+    // Missing baseline (bodyChanged=true, canRevert=false, hunks=[]) renders unavailable empty state, never a blank pane.
+    await wrapper.setProps({
+      chapter: { ...chapterOne, edited: true },
+      chapterDiff: {
+        open: true,
+        data: {
+          bookId: 'book-1',
+          bookRevision: 4,
+          chapterId: 'ch-1',
+          canRevert: false,
+          titleChanged: false,
+          bodyChanged: true,
+          hunks: [],
+        },
+        loading: false,
+        reverting: false,
+      },
+    })
+    await nextTick()
+    expect(wrapper.find('[data-testid="chapter-diff-view"]').text()).toContain('暂无修改前快照')
 
     wrapper.unmount()
   })

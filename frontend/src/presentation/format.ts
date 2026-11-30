@@ -1,8 +1,22 @@
 import { isKnownBookGenre } from '@/constants/bookGenres'
 import { resolvedLocale, t } from '@/lib/i18n'
+import type { ChapterEntry } from '@/types/workbench'
 import { formatBytes, formatDisplayPath, formatParentDir } from '@/utils/format'
 
 export { formatBytes, formatDisplayPath, formatParentDir }
+
+export function formatChapterTitle(
+  chapter?: Pick<ChapterEntry, 'title' | 'kind'> | null,
+  overrideTitle?: string | null,
+): string {
+  const explicit = (overrideTitle ?? '').trim()
+  if (explicit) return explicit
+  const title = (chapter?.title ?? '').trim()
+  if (title) return title
+  if (chapter?.kind === 'front_matter') return t('workbench.outline.frontMatter')
+  if (chapter?.kind === 'full_text') return t('workbench.outline.fullText')
+  return t('workbench.outline.untitledChapter')
+}
 
 export function formatBookGenre(genre?: string): string {
   const trimmed = (genre ?? '').trim()

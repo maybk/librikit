@@ -2,6 +2,7 @@ import { workbenchApi } from '@/api/workbench'
 import { readUserError } from '@/domain/error'
 import { cloneRecipe, createDefaultRecipe } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
+import type { ChapterDiffFlow } from '@/stores/helpers/workbenchDiff'
 import type { ChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
 import type { ChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
@@ -52,6 +53,7 @@ export function createWorkbenchBookFlow(
   state: WorkbenchRuntimeState,
   preview: ChapterPreviewFlow,
   editor: ChapterEditorFlow,
+  diff: ChapterDiffFlow,
   deps: WorkbenchBookDeps,
 ) {
   let transition = 0
@@ -86,6 +88,7 @@ export function createWorkbenchBookFlow(
       const res = await workbenchApi.applyClean(bookId, state.recipe.value.clean)
       if (!state.isCurrent(bookId)) return false
       preview.invalidateCache()
+      diff.closeChapterDiff()
       state.acceptBookState(res.state, true)
       refreshSelectedContent()
       await preview.recomputePlan()
@@ -136,6 +139,7 @@ export function createWorkbenchBookFlow(
       state.cleanReport.value = null
       preview.clearPreview()
       editor.clearEditor()
+      diff.closeChapterDiff()
       editor.contentMode.value = 'reading'
 
       state.acceptBookState({ book: opened.book, outline: opened.outline }, true)
@@ -169,6 +173,7 @@ export function createWorkbenchBookFlow(
     state.cleanReport.value = null
     preview.clearPreview()
     editor.clearEditor()
+    diff.closeChapterDiff()
     if (current) {
       await workbenchApi.closeBook(current.book.id).catch(() => {})
     }
@@ -177,6 +182,8 @@ export function createWorkbenchBookFlow(
   const inspectReRecognizeImpact = async (): Promise<ReRecognizeImpact | null> => {
     const bookId = state.bookState.value?.book.id
     if (!bookId) return null
+    await editor.flushPendingEdit()
+    if (!state.isCurrent(bookId)) return null
     try {
       return await workbenchApi.inspectReRecognizeImpact(bookId)
     } catch (err) {
@@ -189,6 +196,7 @@ export function createWorkbenchBookFlow(
     encoding: string,
     spec: RecognitionSpec,
     acknowledgeReset: boolean,
+    successNotice?: string,
   ): Promise<boolean> => {
     const bookId = state.bookState.value?.book.id
     if (!bookId || validateRecognitionSpec(spec)) return false
@@ -201,10 +209,13 @@ export function createWorkbenchBookFlow(
       if (!state.isCurrent(bookId)) return false
       preview.invalidateCache()
       editor.clearEditor()
+      diff.closeChapterDiff()
       state.recipe.value.recognition = next.book.recognition
       state.acceptBookState(next, true)
       refreshSelectedContent()
+      void preview.previewClean()
       await preview.recomputePlan()
+      if (successNotice) deps.onSuccess(successNotice)
       return true
     } catch (err) {
       if (state.isCurrent(bookId) && readUserError(err)?.code !== 'canceled') {

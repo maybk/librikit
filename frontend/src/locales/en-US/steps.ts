@@ -34,6 +34,9 @@ export const steps: MessageSchema['steps'] = {
     markdownHeadingLabel: 'Markdown Headings',
     markdownUseSource: 'Use Source # Headings',
     markdownRedetect: 'Re-detect with Rules',
+    applyBtn: 'Re-recognize',
+    applyingBtn: 'Recognizing…',
+    resetDraftBtn: 'Cancel',
   },
   clean: {
     presetLabel: 'Clean Set',

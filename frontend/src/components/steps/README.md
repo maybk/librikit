@@ -4,7 +4,8 @@
 
 ## 目录结构
 
-- `RecognitionStep.vue`：自动与手动章节识别配置（模式切换、规则选择与自定义表达式编辑）。
+- `RecognitionStep.vue`：自动与手动章节识别配置（模式切换、规则选择、自定义表达式编辑，工作台下支持本地草稿与显式重新识别）。
+- `recognitionForm.ts`：识别配置克隆、等价比对、默认手动规则回退与本地草稿表单状态编排。
 - `RecognitionScoreCard.vue`：自动识别胜出规则五维得分条与次优候选展示卡片。
 - `CleanStep.vue`：清洗规则组选择、受影响章数摘要、应用清洗到本书确认及内置/自定义清洗规则编排。
 - `CleanBuiltinRuleRow.vue`：单条内置清洗规则的开关、参数面板与命中行跳转。

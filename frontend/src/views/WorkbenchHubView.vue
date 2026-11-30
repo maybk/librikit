@@ -224,10 +224,10 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
 
     <ConfirmDialog
       v-model:open="deleteDialogOpen"
-      :title="
-        deletingBook ? t('workbench.hub.deleteConfirmTitle', { name: deletingBook.name }) : ''
+      :title="t('workbench.hub.deleteConfirmTitle')"
+      :description="
+        deletingBook ? t('workbench.hub.deleteConfirmDesc', { name: deletingBook.name }) : ''
       "
-      :description="t('workbench.hub.deleteConfirmDesc')"
       :confirm-text="t('workbench.hub.deleteConfirmBtn')"
       variant="destructive"
       :busy="workbenchStore.isDeletingBook"

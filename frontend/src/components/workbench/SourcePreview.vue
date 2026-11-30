@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import ChapterBreakDialog from '@/components/workbench/ChapterBreakDialog.vue'
+import ChapterDiffView from '@/components/workbench/ChapterDiffView.vue'
 import ChapterEditor from '@/components/workbench/ChapterEditor.vue'
 import CleanDiffView from '@/components/workbench/CleanDiffView.vue'
 import OutputFilePreview from '@/components/workbench/OutputFilePreview.vue'
@@ -8,9 +9,9 @@ import SourcePreviewToolbar from '@/components/workbench/SourcePreviewToolbar.vu
 import SourceTextViewer from '@/components/workbench/SourceTextViewer.vue'
 import type { OutputPreviewTarget } from '@/stores/helpers/workbenchPreview'
 import type { HeadingLevel } from '@/types/recipe'
-import type { DesktopPlatform } from '@/types/desktop'
 import type {
   BookCleanReport,
+  ChapterDiffViewState,
   ChapterEditorViewState,
   ChapterEntry,
   ContentViewMode,
@@ -21,6 +22,8 @@ import type {
 
 const props = withDefaults(
   defineProps<{
+    bookId?: string
+    chapters?: readonly ChapterEntry[]
     chapter: ChapterEntry | null
     contentChapter?: ChapterEntry | null
     lines: readonly string[]
@@ -33,7 +36,7 @@ const props = withDefaults(
     previewMode: PreviewViewMode
     contentMode: ContentViewMode
     editor?: ChapterEditorViewState
-    platform?: DesktopPlatform
+    chapterDiff?: ChapterDiffViewState
     highlightLine: number | null
     canPrevChapter?: boolean
     canNextChapter?: boolean
@@ -46,6 +49,8 @@ const props = withDefaults(
     busy?: boolean
   }>(),
   {
+    bookId: '',
+    chapters: () => [],
     contentChapter: undefined,
     totalLines: 0,
     hasPrev: false,
@@ -59,7 +64,12 @@ const props = withDefaults(
       oversize: false,
       error: '',
     }),
-    platform: 'macos',
+    chapterDiff: () => ({
+      open: false,
+      data: null,
+      loading: false,
+      reverting: false,
+    }),
     canPrevChapter: false,
     canNextChapter: false,
     cleanReport: null,
@@ -78,6 +88,9 @@ const emit = defineEmits<{
   'update:draftTitle': [title: string]
   'update:draftBody': [body: string]
   'save-edit': []
+  'toggle-chapter-diff': []
+  'revert-hunk': [hunkIndex: number]
+  'revert-chapter': []
   'load-more': []
   'load-prev': []
   'jump-hit': [payload: { chapterId: string; line: number }]
@@ -112,10 +125,12 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
       :preview-mode="previewMode"
       :content-mode="contentMode"
       :editor-status="editor.status"
+      :chapter-diff-open="chapterDiff.open"
       :can-prev-chapter="canPrevChapter"
       :can-next-chapter="canNextChapter"
       @update:preview-mode="emit('update:previewMode', $event)"
       @update:content-mode="emit('update:contentMode', $event)"
+      @toggle-chapter-diff="emit('toggle-chapter-diff')"
       @prev-chapter="emit('prev-chapter')"
       @next-chapter="emit('next-chapter')"
     />
@@ -123,6 +138,7 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
     <CleanDiffView
       v-if="previewMode === 'diff'"
       :samples="cleanReport?.samples ?? []"
+      :chapters="chapters"
       @jump-hit="emit('jump-hit', $event)"
     />
 
@@ -136,8 +152,20 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
       @select-target="emit('select-output-target', $event)"
     />
 
+    <ChapterDiffView
+      v-else-if="chapterDiff.open"
+      :chapter="chapter"
+      :diff="chapterDiff.data"
+      :loading="chapterDiff.loading"
+      :reverting="chapterDiff.reverting"
+      @revert-hunk="emit('revert-hunk', $event)"
+      @revert-chapter="emit('revert-chapter')"
+      @close="emit('toggle-chapter-diff')"
+    />
+
     <ChapterEditor
       v-else-if="contentMode === 'edit'"
+      :book-id="bookId"
       :chapter="chapter"
       :has-title-line="editor.hasTitleLine"
       :title="editor.draftTitle"
@@ -146,7 +174,6 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
       :loading="editor.loading"
       :oversize="editor.oversize"
       :error="editor.error"
-      :platform="platform"
       @update:title="emit('update:draftTitle', $event)"
       @update:body="emit('update:draftBody', $event)"
       @save-now="emit('save-edit')"

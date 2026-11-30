@@ -537,3 +537,116 @@ func TestContainsPathBoundaryAndConcurrentCleanRace(t *testing.T) {
 		t.Fatalf("concurrent read failed: %v", err)
 	}
 }
+
+func TestChapterBaselineDiffRevertAndAutoClearBlueDot(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	mgr := NewManager(root)
+	srcPath := writeSampleBook(t, t.TempDir(), "baseline.txt", "第一章 初始标题\n第一段原稿\n第二段原稿\n第三段原稿\n第四段原稿\n第五段原稿\n第六段原稿\n第七段原稿\n第八段原稿\n第九段原稿\n第十段原稿\n")
+	state, err := mgr.ImportFile(t.Context(), srcPath, storage.BookMetadataPatch{}, "", libricore.DefaultRecipe().Recognition, nil)
+	if err != nil {
+		t.Fatalf("ImportFile: %v", err)
+	}
+	ch := state.Outline.Chapters[0]
+	if ch.OriginalSHA256 == "" || ch.OriginalSHA256 != ch.ContentSHA256 || ch.Edited {
+		t.Fatalf("expected clean baseline after import: %+v", ch)
+	}
+	origEdit, err := mgr.ReadChapterForEdit(state.Book.ID, ch.ID)
+	if err != nil {
+		t.Fatalf("ReadChapterForEdit: %v", err)
+	}
+
+	// 1) 编辑正文后应创建 baselines/<id>.txt 且亮起 Edited 标记；改回原稿时自动熄灭蓝点并清理基线文件。
+	modifiedBody := strings.Replace(origEdit.Text, "第一段原稿", "第一段修订", 1)
+	afterEdit, err := mgr.SaveChapterContent(state.Book.ID, ch.ID, nil, modifiedBody)
+	if err != nil || !afterEdit.Outline.Chapters[0].Edited {
+		t.Fatalf("expected Edited=true after body edit, got state=%+v err=%v", afterEdit, err)
+	}
+	basePath := filepath.Join(mgr.BooksDir(), state.Book.ID, baselinesDirName, ch.ID+".txt")
+	if _, statErr := os.Stat(basePath); statErr != nil {
+		t.Fatalf("expected baseline file created on first edit: %v", statErr)
+	}
+
+	restoredByUser, err := mgr.SaveChapterContent(state.Book.ID, ch.ID, nil, origEdit.Text)
+	if err != nil || restoredByUser.Outline.Chapters[0].Edited {
+		t.Fatalf("expected Edited=false when user restores original body, got ch=%+v err=%v", restoredByUser.Outline.Chapters[0], err)
+	}
+	if _, statErr := os.Stat(basePath); !os.IsNotExist(statErr) {
+		t.Fatalf("expected redundant baseline file cleaned up, stat err=%v", statErr)
+	}
+
+	// 2) 同时修改标题与多处正文 -> DiffChapter 返回标题差异与 2 个 Hunk -> 单块撤回与 Revision 乐观锁拦截 -> RevertChapter 全章还原。
+	newTitle := "第一章 改后标题"
+	twoHunksBody := strings.Replace(origEdit.Text, "第一段原稿", "第一段改写", 1)
+	twoHunksBody = strings.Replace(twoHunksBody, "第十段原稿", "第十段改写", 1)
+	editedState, err := mgr.SaveChapterContent(state.Book.ID, ch.ID, &newTitle, twoHunksBody)
+	if err != nil || !editedState.Outline.Chapters[0].Edited {
+		t.Fatalf("SaveChapterContent two hunks: %v", err)
+	}
+
+	chDiff, err := mgr.DiffChapter(state.Book.ID, ch.ID)
+	if err != nil {
+		t.Fatalf("DiffChapter: %v", err)
+	}
+	if !chDiff.CanRevert || !chDiff.TitleChanged || !chDiff.BodyChanged || len(chDiff.Hunks) != 2 {
+		t.Fatalf("unexpected ChapterDiff: %+v", chDiff)
+	}
+
+	// 过期版本号必须被乐观锁拒绝。
+	if _, _, err := mgr.RevertChapterHunk(state.Book.ID, ch.ID, 0, chDiff.BookRevision-1); apperr.CodeOf(err) != apperr.CodeBookRevisionConflict {
+		t.Fatalf("expected %s, got %v", apperr.CodeBookRevisionConflict, err)
+	}
+
+	// 撤回第 2 块后应仅剩 1 块且仍保持 Edited=true。
+	afterHunkState, afterHunkDiff, err := mgr.RevertChapterHunk(state.Book.ID, ch.ID, 1, chDiff.BookRevision)
+	if err != nil {
+		t.Fatalf("RevertChapterHunk(1): %v", err)
+	}
+	if !afterHunkState.Outline.Chapters[0].Edited || len(afterHunkDiff.Hunks) != 1 {
+		t.Fatalf("expected 1 remaining hunk, got state=%+v diff=%+v", afterHunkState.Outline.Chapters[0], afterHunkDiff)
+	}
+
+	// 整章还原应同时恢复标题与正文、清除蓝点并清理基线文件。
+	revertedState, err := mgr.RevertChapter(state.Book.ID, ch.ID)
+	if err != nil {
+		t.Fatalf("RevertChapter: %v", err)
+	}
+	revCh := revertedState.Outline.Chapters[0]
+	if revCh.Edited || revCh.Title != "第一章 初始标题" || revCh.ContentSHA256 != revCh.OriginalSHA256 {
+		t.Fatalf("unexpected reverted chapter: %+v", revCh)
+	}
+	if _, statErr := os.Stat(basePath); !os.IsNotExist(statErr) {
+		t.Fatalf("expected baseline cleaned after RevertChapter, err=%v", statErr)
+	}
+
+	// 3) 仅修改标题时 RevertChapter 应不破坏正文且准确恢复标题与字数。
+	onlyTitle := "第一章 仅标题修改"
+	titledState, err := mgr.EditChapterMeta(state.Book.ID, ch.ID, &onlyTitle, nil)
+	if err != nil || !titledState.Outline.Chapters[0].Edited {
+		t.Fatalf("EditChapterMeta title-only: state=%+v err=%v", titledState.Outline.Chapters[0], err)
+	}
+	afterTitleRevert, err := mgr.RevertChapter(state.Book.ID, ch.ID)
+	if err != nil {
+		t.Fatalf("RevertChapter title-only: %v", err)
+	}
+	if afterTitleRevert.Outline.Chapters[0].Edited ||
+		afterTitleRevert.Outline.Chapters[0].Title != ch.Title ||
+		afterTitleRevert.Outline.Chapters[0].Runes != ch.Runes {
+		t.Fatalf("unexpected title-only revert: got=%+v want title=%q runes=%d", afterTitleRevert.Outline.Chapters[0], ch.Title, ch.Runes)
+	}
+
+	// 4) 若历史章节缺失基线文件，DiffChapter 应平稳返回 CanRevert=false 与空 Hunks 而非报错。
+	if _, err := mgr.SaveChapterContent(state.Book.ID, ch.ID, nil, modifiedBody); err != nil {
+		t.Fatalf("SaveChapterContent for missing-baseline test: %v", err)
+	}
+	if err := os.Remove(basePath); err != nil {
+		t.Fatalf("remove baseline file: %v", err)
+	}
+	missingDiff, err := mgr.DiffChapter(state.Book.ID, ch.ID)
+	if err != nil {
+		t.Fatalf("DiffChapter with missing baseline: %v", err)
+	}
+	if missingDiff.CanRevert || !missingDiff.BodyChanged || len(missingDiff.Hunks) != 0 {
+		t.Fatalf("unexpected missing-baseline diff: %+v", missingDiff)
+	}
+}

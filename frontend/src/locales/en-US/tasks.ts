@@ -2,8 +2,7 @@ import type { MessageSchema } from '../zh-CN'
 
 export const tasks: MessageSchema['tasks'] = {
   emptyTitle: 'No Tasks Yet',
-  emptyDesc:
-    'Tasks queued from Workbench, Merge, and Batch appear here with live progress, output files, and retry controls.',
+  emptyDesc: 'Queued export and batch tasks appear here with live progress and results.',
   filterStatus: 'Status',
   filterKind: 'Type',
   filterBatchActive: 'Filtered to batch',

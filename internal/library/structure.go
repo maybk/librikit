@@ -103,10 +103,15 @@ func (m *Manager) SplitChapter(
 	}
 
 	now := m.nowRFC3339()
+	leftSHA := storage.SHA256Hex(leftBytes)
+	rightSHA := storage.SHA256Hex(rightBytes)
 	orig.Runes = countChapterRunes(orig.Title, orig.HasTitleLine, leftBody)
 	orig.Lines = len(leftLines)
 	orig.Bytes = int64(len(leftBytes))
-	orig.ContentSHA256 = storage.SHA256Hex(leftBytes)
+	orig.ContentSHA256 = leftSHA
+	orig.OriginalSHA256 = leftSHA
+	orig.OriginalDisplay = orig.Title
+	orig.Edited = false
 	orig.UpdatedAt = now
 
 	rightEntry := ChapterEntry{
@@ -120,10 +125,11 @@ func (m *Manager) SplitChapter(
 		Runes:           countChapterRunes(rightTitle, true, rightBody),
 		Lines:           len(rightLines),
 		Bytes:           int64(len(rightBytes)),
-		ContentSHA256:   storage.SHA256Hex(rightBytes),
+		ContentSHA256:   rightSHA,
+		OriginalSHA256:  rightSHA,
 		RuleID:          RuleIDManualSplit,
 		Confidence:      1,
-		Edited:          orig.Edited,
+		Edited:          false,
 		Cleaned:         orig.Cleaned,
 		UpdatedAt:       now,
 	}
@@ -133,7 +139,7 @@ func (m *Manager) SplitChapter(
 	nextChapters = append(nextChapters, orig, rightEntry)
 	nextChapters = append(nextChapters, state.Outline.Chapters[idx+1:]...)
 	state.Outline.Chapters = nextChapters
-	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount)
+	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, true)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
 
@@ -145,6 +151,7 @@ func (m *Manager) SplitChapter(
 	if err := writeJSONPrivate(filepath.Join(dir, manifestFileName), state.Book); err != nil {
 		return BookState{}, "", apperr.Wrap(apperr.CodeInternal, "save manifest after split", err)
 	}
+	removeBaselineFile(dir, orig.ID)
 	return state, newID, nil
 }
 
@@ -235,13 +242,9 @@ func (m *Manager) mergeChaptersLocked(bookID string, chapterIDs []string, title 
 
 	var hostOrigRaw []byte
 	var mergedParts []string
-	anyEdited := false
 	allCleaned := true
 	for offset, pos := range indices {
 		ch := state.Outline.Chapters[pos]
-		if ch.Edited {
-			anyEdited = true
-		}
 		if !ch.Cleaned {
 			allCleaned = false
 		}
@@ -290,12 +293,15 @@ func (m *Manager) mergeChaptersLocked(bookID string, chapterIDs []string, title 
 		nextTitle = host.Title
 	}
 	now := m.nowRFC3339()
+	mergedSHA := storage.SHA256Hex(mergedBytes)
 	host.Title = nextTitle
+	host.OriginalDisplay = nextTitle
 	host.Runes = countChapterRunes(host.Title, host.HasTitleLine, mergedBody)
 	host.Lines = countTextLines(mergedBody)
 	host.Bytes = int64(len(mergedBytes))
-	host.ContentSHA256 = storage.SHA256Hex(mergedBytes)
-	host.Edited = anyEdited
+	host.ContentSHA256 = mergedSHA
+	host.OriginalSHA256 = mergedSHA
+	host.Edited = false
 	host.Cleaned = allCleaned
 	host.UpdatedAt = now
 
@@ -305,7 +311,7 @@ func (m *Manager) mergeChaptersLocked(bookID string, chapterIDs []string, title 
 	nextChapters = append(nextChapters, state.Outline.Chapters[lastIdx+1:]...)
 
 	state.Outline.Chapters = nextChapters
-	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount)
+	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, true)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
 
@@ -317,6 +323,7 @@ func (m *Manager) mergeChaptersLocked(bookID string, chapterIDs []string, title 
 		return BookState{}, "", apperr.Wrap(apperr.CodeInternal, "save manifest after merge", err)
 	}
 	for _, id := range chapterIDs {
+		removeBaselineFile(dir, id)
 		if id == host.ID {
 			continue
 		}

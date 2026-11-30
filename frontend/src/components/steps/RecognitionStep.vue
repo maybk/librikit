@@ -1,26 +1,21 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, toRef } from 'vue'
+import { Loader2, RefreshCw } from '@lucide/vue'
 import AppInput from '@/components/base/AppInput.vue'
 import AppSwitch from '@/components/base/AppSwitch.vue'
+import AppButton from '@/components/base/button/AppButton.vue'
 import OptionGroup from '@/components/common/OptionGroup.vue'
 import OptionRow from '@/components/common/OptionRow.vue'
 import PanelSection from '@/components/common/PanelSection.vue'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import SelectField, { type SelectOption } from '@/components/common/SelectField.vue'
 import RecognitionScoreCard from '@/components/steps/RecognitionScoreCard.vue'
-import { useDebouncedRecompute } from '@/composables/useDebouncedRecompute'
+import { useRecognitionForm } from '@/components/steps/recognitionForm'
 import { t } from '@/lib/i18n'
 import { getPresetDisplayName } from '@/presentation/task'
 import type { PresetItem } from '@/types/preset'
-import type {
-  DocumentFormat,
-  MarkdownHeadingMode,
-  RecognitionMode,
-  RecognitionSpec,
-  RuleSyntax,
-} from '@/types/recipe'
+import type { DocumentFormat, RecognitionSpec } from '@/types/recipe'
 import type { RuleSummary } from '@/types/workbench'
-import { validateRecognitionSpec } from '@/validate/recipe'
 
 const props = withDefaults(
   defineProps<{
@@ -29,12 +24,16 @@ const props = withDefaults(
     ruleSummary?: RuleSummary | null
     sourceFormat?: DocumentFormat
     showMarkdownOption?: boolean
+    showApplyAction?: boolean
+    applying?: boolean
     disabled?: boolean
   }>(),
   {
     ruleSummary: null,
     sourceFormat: 'txt',
     showMarkdownOption: false,
+    showApplyAction: false,
+    applying: false,
     disabled: false,
   },
 )
@@ -42,33 +41,21 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:modelValue': [value: RecognitionSpec]
   change: [value: RecognitionSpec]
+  apply: [value: RecognitionSpec]
 }>()
 
-let pendingSpec: RecognitionSpec | null = null
-let ruleBeforeCustom = ''
-const { trigger: triggerDebounced, cancel: cancelDebounced } = useDebouncedRecompute(() => {
-  if (pendingSpec) {
-    emit('change', pendingSpec)
-    pendingSpec = null
-  }
-}, 300)
+const controlsDisabled = computed(() => props.disabled || props.applying)
 
-const emitSpec = (
-  next: RecognitionSpec,
-  mode: 'immediate' | 'debounced' | 'draft' = 'immediate',
-) => {
-  emit('update:modelValue', next)
-  if (mode === 'debounced') {
-    pendingSpec = next
-    triggerDebounced()
-    return
-  }
-  cancelDebounced()
-  pendingSpec = null
-  if (mode === 'immediate') {
-    emit('change', next)
-  }
-}
+const form = useRecognitionForm({
+  modelValue: toRef(props, 'modelValue'),
+  availableRules: toRef(props, 'availableRules'),
+  ruleSummary: toRef(props, 'ruleSummary'),
+  showApplyAction: toRef(props, 'showApplyAction'),
+  applying: toRef(props, 'applying'),
+  onUpdate: (next) => emit('update:modelValue', next),
+  onChange: (next) => emit('change', next),
+  onApply: (next) => emit('apply', next),
+})
 
 const modeOptions = computed(() => [
   { value: 'auto' as const, label: t('steps.recognition.modeAuto'), testId: 'rec-mode-auto' },
@@ -91,95 +78,18 @@ const ruleOptions = computed<SelectOption[]>(() =>
     label: getPresetDisplayName(item),
   })),
 )
-
-const selectedRuleId = computed(() => props.modelValue.rules?.[0] ?? '')
-const useCustom = computed(() => Boolean(props.modelValue.custom))
-
-const hasRule = (id: string | undefined): id is string =>
-  Boolean(id && props.availableRules.some((item) => item.id === id))
-
-const pickDefaultManualRuleId = (preferredId?: string): string => {
-  if (hasRule(preferredId)) return preferredId
-  const existing = props.modelValue.rules?.[0]
-  if (hasRule(existing)) return existing
-  const winnerId = props.ruleSummary?.winner?.ruleId
-  if (hasRule(winnerId)) return winnerId
-  const enabledChapter = props.availableRules.find((r) => r.enabled && r.level === 'chapter')
-  if (enabledChapter) return enabledChapter.id
-  return props.availableRules.find((r) => r.enabled)?.id ?? props.availableRules[0]?.id ?? ''
-}
-
-const emitManualRule = (base: RecognitionSpec, preferredId?: string) => {
-  const ruleId = pickDefaultManualRuleId(preferredId)
-  if (ruleId) {
-    emitSpec({ ...base, mode: 'manual', rules: [ruleId], custom: null })
-    return
-  }
-  emitSpec({ ...base, mode: 'manual', rules: undefined, custom: null }, 'draft')
-}
-
-const handleModeChange = (mode: RecognitionMode) => {
-  if (mode === props.modelValue.mode) return
-  if (mode === 'auto') {
-    ruleBeforeCustom = ''
-    emitSpec({ ...props.modelValue, mode: 'auto', rules: undefined, custom: null })
-    return
-  }
-  if (props.modelValue.custom?.pattern.trim()) {
-    emitSpec({ ...props.modelValue, mode: 'manual' })
-    return
-  }
-  emitManualRule(props.modelValue)
-}
-
-const handleRuleChange = (ruleId: string) => {
-  if (!ruleId) return
-  ruleBeforeCustom = ''
-  emitSpec({ ...props.modelValue, rules: [ruleId], custom: null })
-}
-
-const handleCustomToggle = (enabled: boolean) => {
-  if (enabled) {
-    ruleBeforeCustom = props.modelValue.rules?.[0] ?? ''
-    emitSpec(
-      { ...props.modelValue, rules: undefined, custom: { syntax: 'template', pattern: '' } },
-      'draft',
-    )
-    return
-  }
-  const restoreId = ruleBeforeCustom
-  ruleBeforeCustom = ''
-  emitManualRule(props.modelValue, restoreId)
-}
-
-const patchCustom = (patch: Partial<{ syntax: RuleSyntax; pattern: string }>) => {
-  const custom = {
-    syntax: patch.syntax ?? props.modelValue.custom?.syntax ?? 'template',
-    pattern: patch.pattern ?? props.modelValue.custom?.pattern ?? '',
-    level: props.modelValue.custom?.level ?? 3,
-  }
-  emitSpec(
-    { ...props.modelValue, rules: undefined, custom },
-    custom.pattern.trim() ? 'debounced' : 'draft',
-  )
-}
-
-const handleMarkdownModeChange = (markdownHeadings: MarkdownHeadingMode) => {
-  const next: RecognitionSpec = { ...props.modelValue, markdownHeadings }
-  emitSpec(next, validateRecognitionSpec(next) ? 'draft' : 'immediate')
-}
 </script>
 
 <template>
   <div class="space-y-4">
     <PanelSection :title="t('steps.recognition.modeLabel')">
       <SegmentedControl
-        :model-value="modelValue.mode"
+        :model-value="form.activeSpec.value.mode"
         :options="modeOptions"
-        :disabled="disabled"
+        :disabled="controlsDisabled"
         :aria-label="t('steps.recognition.modeAria')"
         block
-        @update:model-value="handleModeChange"
+        @update:model-value="form.handleModeChange"
       />
     </PanelSection>
 
@@ -188,78 +98,109 @@ const handleMarkdownModeChange = (markdownHeadings: MarkdownHeadingMode) => {
       :title="t('steps.recognition.markdownHeadingLabel')"
     >
       <SegmentedControl
-        :model-value="modelValue.markdownHeadings ?? 'use_source'"
+        :model-value="form.activeSpec.value.markdownHeadings ?? 'use_source'"
         :options="mdOptions"
-        :disabled="disabled"
+        :disabled="controlsDisabled"
         size="xs"
         block
-        @update:model-value="handleMarkdownModeChange"
+        @update:model-value="form.handleMarkdownModeChange"
       />
     </PanelSection>
 
     <RecognitionScoreCard
-      v-if="modelValue.mode === 'auto' && ruleSummary?.winner?.ruleId"
+      v-if="form.activeSpec.value.mode === 'auto' && ruleSummary?.winner?.ruleId"
       :rule-summary="ruleSummary"
     />
 
-    <OptionGroup v-if="modelValue.mode === 'manual'">
-      <OptionRow :label="t('steps.recognition.customRuleToggle')" :disabled="disabled">
+    <OptionGroup v-if="form.activeSpec.value.mode === 'manual'">
+      <OptionRow :label="t('steps.recognition.customRuleToggle')" :disabled="controlsDisabled">
         <AppSwitch
           size="sm"
-          :model-value="useCustom"
-          :disabled="disabled"
+          :model-value="form.useCustom.value"
+          :disabled="controlsDisabled"
           :aria-label="t('steps.recognition.customRuleToggle')"
           data-testid="rec-custom-toggle"
-          @update:model-value="handleCustomToggle"
+          @update:model-value="form.handleCustomToggle"
         />
       </OptionRow>
 
       <OptionRow
-        v-if="!useCustom"
+        v-if="!form.useCustom.value"
         :label="t('steps.recognition.selectRuleLabel')"
-        :disabled="disabled"
+        :disabled="controlsDisabled"
         stacked
       >
         <SelectField
-          :model-value="selectedRuleId"
+          :model-value="form.selectedRuleId.value"
           :options="ruleOptions"
           :placeholder="t('steps.recognition.selectRulePlaceholder')"
-          :disabled="disabled"
+          :disabled="controlsDisabled"
           size="sm"
           class="w-full"
           test-id="rec-rule-select"
-          @update:model-value="handleRuleChange"
+          @update:model-value="form.handleRuleChange"
         />
       </OptionRow>
 
       <template v-else>
-        <OptionRow :label="t('steps.recognition.syntaxLabel')" :disabled="disabled" stacked>
+        <OptionRow :label="t('steps.recognition.syntaxLabel')" :disabled="controlsDisabled" stacked>
           <SegmentedControl
-            :model-value="modelValue.custom?.syntax ?? 'template'"
+            :model-value="form.activeSpec.value.custom?.syntax ?? 'template'"
             :options="syntaxOptions"
-            :disabled="disabled"
+            :disabled="controlsDisabled"
             size="xs"
             block
-            @update:model-value="patchCustom({ syntax: $event })"
+            @update:model-value="form.patchCustom({ syntax: $event })"
           />
         </OptionRow>
 
-        <OptionRow :label="t('steps.recognition.patternLabel')" :disabled="disabled" stacked>
+        <OptionRow
+          :label="t('steps.recognition.patternLabel')"
+          :disabled="controlsDisabled"
+          stacked
+        >
           <AppInput
-            :model-value="modelValue.custom?.pattern ?? ''"
-            :disabled="disabled"
+            :model-value="form.activeSpec.value.custom?.pattern ?? ''"
+            :disabled="controlsDisabled"
             size="sm"
             mono
             data-testid="rec-custom-pattern"
             :placeholder="
-              (modelValue.custom?.syntax ?? 'template') === 'regex'
+              (form.activeSpec.value.custom?.syntax ?? 'template') === 'regex'
                 ? t('steps.recognition.patternPlaceholderRegex')
                 : t('steps.recognition.patternPlaceholderTemplate')
             "
-            @update:model-value="patchCustom({ pattern: String($event) })"
+            @update:model-value="form.patchCustom({ pattern: String($event) })"
           />
         </OptionRow>
       </template>
     </OptionGroup>
+
+    <div v-if="showApplyAction && form.isDirty.value" class="flex items-center gap-2 pt-1">
+      <AppButton
+        type="button"
+        size="sm"
+        class="flex-1"
+        :disabled="!form.isDraftValid.value || applying"
+        data-testid="rec-apply-btn"
+        @click="form.handleApplyDraft"
+      >
+        <Loader2 v-if="applying" class="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
+        <RefreshCw v-else class="size-3.5" aria-hidden="true" />
+        <span>
+          {{ applying ? t('steps.recognition.applyingBtn') : t('steps.recognition.applyBtn') }}
+        </span>
+      </AppButton>
+      <AppButton
+        type="button"
+        size="sm"
+        variant="ghost"
+        :disabled="applying"
+        data-testid="rec-reset-btn"
+        @click="form.handleResetDraft"
+      >
+        {{ t('steps.recognition.resetDraftBtn') }}
+      </AppButton>
+    </div>
   </div>
 </template>

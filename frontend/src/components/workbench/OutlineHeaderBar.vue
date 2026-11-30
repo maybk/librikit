@@ -32,24 +32,19 @@ const showBatchBar = computed(() => props.batchSelectMode || props.selectedCount
       <span class="text-caption font-semibold text-foreground">{{
         t('workbench.outline.title')
       }}</span>
-      <div class="flex items-center gap-1.5">
-        <span class="text-micro text-muted-foreground">{{
-          t('workbench.outline.renameHint')
-        }}</span>
-        <AppButton
-          size="xs"
-          :variant="batchSelectMode ? 'secondary' : 'ghost'"
-          :aria-pressed="batchSelectMode"
-          :aria-label="t('workbench.outline.batchSelectAria')"
-          :title="t('workbench.outline.batchSelectAria')"
-          data-testid="outline-batch-select-toggle"
-          class="h-6 px-1.5"
-          @click="emit('toggle-batch-select')"
-        >
-          <ListChecks class="size-3.5" aria-hidden="true" />
-          <span>{{ t('workbench.outline.batchSelectBtn') }}</span>
-        </AppButton>
-      </div>
+      <AppButton
+        size="xs"
+        :variant="batchSelectMode ? 'secondary' : 'ghost'"
+        :aria-pressed="batchSelectMode"
+        :aria-label="t('workbench.outline.batchSelectAria')"
+        :title="t('workbench.outline.batchSelectAria')"
+        data-testid="outline-batch-select-toggle"
+        class="h-6 px-1.5"
+        @click="emit('toggle-batch-select')"
+      >
+        <ListChecks class="size-3.5" aria-hidden="true" />
+        <span>{{ t('workbench.outline.batchSelectBtn') }}</span>
+      </AppButton>
     </div>
 
     <SearchField

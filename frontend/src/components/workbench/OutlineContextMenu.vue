@@ -1,10 +1,20 @@
 <script setup lang="ts">
-import { Check, CornerLeftDown, CornerLeftUp, Merge, Pencil, Trash2 } from '@lucide/vue'
+import {
+  Check,
+  CornerLeftDown,
+  CornerLeftUp,
+  GitCompareArrows,
+  Merge,
+  Pencil,
+  RotateCcw,
+  Trash2,
+} from '@lucide/vue'
 import AppContextMenuContent from '@/components/base/AppContextMenuContent.vue'
 import AppContextMenuItem from '@/components/base/AppContextMenuItem.vue'
 import AppContextMenuLabel from '@/components/base/AppContextMenuLabel.vue'
 import AppContextMenuSeparator from '@/components/base/AppContextMenuSeparator.vue'
 import { t } from '@/lib/i18n'
+import { formatChapterTitle } from '@/presentation/format'
 import type { HeadingLevel } from '@/types/recipe'
 import type { ChapterEntry } from '@/types/workbench'
 
@@ -19,6 +29,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   rename: []
+  'view-diff': []
+  revert: []
   'attach-previous': []
   'attach-next': []
   'set-level': [level: HeadingLevel]
@@ -76,13 +88,24 @@ const allowLevelEdit = () => props.chapter?.kind === 'heading' || props.chapter?
 
     <template v-else-if="chapter">
       <AppContextMenuLabel class="truncate">
-        {{ chapter.title || chapter.id }}
+        {{ formatChapterTitle(chapter) }}
       </AppContextMenuLabel>
 
       <AppContextMenuItem data-testid="outline-ctx-rename" @select="emit('rename')">
         <Pencil class="size-3.5" aria-hidden="true" />
         <span class="flex-1">{{ t('workbench.outline.renameChapter') }}</span>
       </AppContextMenuItem>
+
+      <template v-if="chapter.edited">
+        <AppContextMenuItem data-testid="outline-ctx-view-diff" @select="emit('view-diff')">
+          <GitCompareArrows class="size-3.5" aria-hidden="true" />
+          <span class="flex-1">{{ t('workbench.outline.viewChanges') }}</span>
+        </AppContextMenuItem>
+        <AppContextMenuItem data-testid="outline-ctx-revert" @select="emit('revert')">
+          <RotateCcw class="size-3.5" aria-hidden="true" />
+          <span class="flex-1">{{ t('workbench.outline.revertChapter') }}</span>
+        </AppContextMenuItem>
+      </template>
 
       <AppContextMenuItem
         :disabled="chapterIndex <= 0"

@@ -64,9 +64,9 @@ export const presets: MessageSchema['presets'] = {
     confirmBtn: 'Restore Defaults',
   },
   deleteConfirm: {
-    title: 'Delete preset "{name}"?',
+    title: 'Delete preset?',
     description:
-      'This cannot be undone. Any recipe referencing this preset will be flagged with missing references.',
+      'Permanently delete "{name}". This cannot be undone, and any recipe referencing it will be flagged with missing references.',
   },
   builtin: {
     cleanDefault: 'Standard Clean',

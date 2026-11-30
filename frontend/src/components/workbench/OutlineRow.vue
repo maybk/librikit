@@ -5,7 +5,7 @@ import ChapterActionMenu from '@/components/workbench/ChapterActionMenu.vue'
 import { OUTLINE_SELECT_ATTR } from '@/components/workbench/outlineFocus'
 import { MANUAL_SPLIT_RULE_ID, type SplitBoundaryMarker } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
-import { formatCount } from '@/presentation/format'
+import { formatChapterTitle, formatCount } from '@/presentation/format'
 import type { HeadingLevel } from '@/types/recipe'
 import type { ChapterEntry, DiagnosticSeverity } from '@/types/workbench'
 
@@ -36,6 +36,8 @@ const emit = defineEmits<{
   select: []
   'toggle-multi': []
   'range-select': []
+  'view-diff': []
+  revert: []
   'attach-previous': []
   'attach-next': []
   'set-level': [value: HeadingLevel]
@@ -80,12 +82,7 @@ const indentPadding = computed(() => {
   }
 })
 
-const displayLabel = computed(() => {
-  if (props.chapter.title) return props.chapter.title
-  if (props.chapter.kind === 'front_matter') return t('workbench.outline.frontMatter')
-  if (props.chapter.kind === 'full_text') return t('workbench.outline.fullText')
-  return props.chapter.id
-})
+const displayLabel = computed(() => formatChapterTitle(props.chapter))
 
 const handleRowClick = (ev: MouseEvent) => {
   if (ev.shiftKey) {
@@ -238,11 +235,14 @@ const handleEditEnter = (ev: KeyboardEvent) => {
 
     <ChapterActionMenu
       :level="chapter.level"
+      :edited="Boolean(chapter.edited)"
       :allow-level-edit="chapter.kind === 'heading' || chapter.kind === 'special'"
       :can-attach-previous="chapterIndex > 0"
       :can-attach-next="chapterIndex >= 0 && chapterIndex < totalChapters - 1"
       :can-delete="totalChapters > 1"
       @rename="emit('start-edit')"
+      @view-diff="emit('view-diff')"
+      @revert="emit('revert')"
       @attach-previous="emit('attach-previous')"
       @attach-next="emit('attach-next')"
       @set-level="emit('set-level', $event)"

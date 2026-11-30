@@ -208,6 +208,9 @@ func (m *Manager) SaveChapterContent(
 	}
 
 	if bodyChanged {
+		if err := ensureBaselineLocked(dir, ch); err != nil {
+			return BookState{}, err
+		}
 		chPath, pathErr := chapterFilePath(dir, chapterID)
 		if pathErr != nil {
 			return BookState{}, pathErr
@@ -218,13 +221,14 @@ func (m *Manager) SaveChapterContent(
 		ch.Lines = countTextLines(normBody)
 		ch.Bytes = int64(len(bodyBytes))
 		ch.ContentSHA256 = newSHA
-		ch.Edited = true
+		cleanupBaselineIfUnmodified(dir, *ch)
 	}
+	ch.Edited = isChapterModified(*ch)
 	ch.Runes = countChapterRunes(ch.Title, ch.HasTitleLine, normBody)
 	now := m.nowRFC3339()
 	ch.UpdatedAt = now
 
-	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount)
+	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
 
@@ -266,6 +270,7 @@ func (m *Manager) EditChapterMeta(
 	}
 	ch := &state.Outline.Chapters[idx]
 	changed := false
+	levelChanged := false
 	if title != nil {
 		nextTitle := strings.TrimSpace(*title)
 		if nextTitle != "" && nextTitle != ch.Title {
@@ -283,14 +288,16 @@ func (m *Manager) EditChapterMeta(
 	if level != nil && *level != ch.Level {
 		ch.Level = *level
 		changed = true
+		levelChanged = true
 	}
 	if !changed {
 		return state, nil
 	}
 
 	now := m.nowRFC3339()
+	ch.Edited = isChapterModified(*ch)
 	ch.UpdatedAt = now
-	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount)
+	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified || levelChanged)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
 

@@ -1,5 +1,12 @@
 import type { HeadingLevel } from '@/types/recipe'
-import type { BookState, ChapterEditContent, ChapterWindow } from '@/types/workbench'
+import type {
+  BookState,
+  ChapterDiff,
+  ChapterEditContent,
+  ChapterEntry,
+  ChapterWindow,
+  RevertChapterHunkResult,
+} from '@/types/workbench'
 import { deepClone } from '@/utils/clone'
 import {
   byteLength,
@@ -9,9 +16,24 @@ import {
   simpleHash,
   type PreviewBookRecord,
 } from './fixtures/bookFixture'
+import { comparePreviewText, revertPreviewHunk } from './previewDiff'
 
 const MAX_EDIT_BYTES = 512 * 1024
 const MAX_EDIT_LINES = 10_000
+
+export function isPreviewChapterModified(ch: ChapterEntry): boolean {
+  const bodyChanged = Boolean(ch.originalSha256) && ch.contentSha256 !== ch.originalSha256
+  const titleChanged =
+    ch.hasTitleLine && Boolean(ch.originalDisplay) && ch.title !== ch.originalDisplay
+  return bodyChanged || titleChanged
+}
+
+function syncChapterBaseline(rec: PreviewBookRecord, ch: ChapterEntry) {
+  ch.edited = isPreviewChapterModified(ch)
+  if (ch.originalSha256 && ch.contentSha256 === ch.originalSha256) {
+    rec.baselines.delete(ch.id)
+  }
+}
 
 export function readPreviewChapterWindow(
   rec: PreviewBookRecord,
@@ -90,18 +112,27 @@ export function savePreviewChapterContent(
   if (!bodyChanged && !titleChanged) {
     return { state: deepClone({ book: rec.book, outline: rec.outline }), changed: false }
   }
+  if (bodyChanged && !rec.baselines.has(chapterId)) {
+    if (ch.originalSha256 && ch.contentSha256 === ch.originalSha256) {
+      rec.baselines.set(chapterId, prevBody)
+    }
+  }
   if (titleChanged) ch.title = nextTitle
   if (bodyChanged) {
     rec.bodies.set(chapterId, norm)
     ch.lines = countLines(norm)
     ch.bytes = byteLength(norm)
     ch.contentSha256 = simpleHash(norm)
-    ch.edited = true
   }
+  syncChapterBaseline(rec, ch)
   const now = new Date().toISOString()
   ch.runes = countRunes(norm) + (ch.hasTitleLine ? countRunes(ch.title) : 0)
   ch.updatedAt = now
-  rec.book.stats = recomputeStats(rec.outline, rec.book.stats.cleanAppliedCount)
+  rec.book.stats = recomputeStats(
+    rec.outline,
+    rec.book.stats.cleanAppliedCount,
+    Boolean(rec.book.stats.structureModified),
+  )
   rec.book.revision += 1
   rec.book.updatedAt = now
   return { state: deepClone({ book: rec.book, outline: rec.outline }), changed: true }
@@ -116,13 +147,130 @@ export function editPreviewChapterMeta(
   const ch = rec.outline.chapters.find((c) => c.id === chapterId)
   if (!ch) throw new Error(JSON.stringify({ code: 'not_found' }))
   if (title !== null && title.trim()) ch.title = title.trim()
+  const levelChanged = level !== null && level !== ch.level
   if (level !== null) ch.level = level
+  syncChapterBaseline(rec, ch)
   const body = rec.bodies.get(chapterId) ?? ''
   const now = new Date().toISOString()
   ch.runes = countRunes(body) + (ch.hasTitleLine ? countRunes(ch.title) : 0)
   ch.updatedAt = now
-  rec.book.stats = recomputeStats(rec.outline, rec.book.stats.cleanAppliedCount)
+  rec.book.stats = recomputeStats(
+    rec.outline,
+    rec.book.stats.cleanAppliedCount,
+    Boolean(rec.book.stats.structureModified) || levelChanged,
+  )
   rec.book.revision += 1
   rec.book.updatedAt = now
   return deepClone({ book: rec.book, outline: rec.outline })
+}
+
+export function diffPreviewChapter(rec: PreviewBookRecord, chapterId: string): ChapterDiff {
+  const ch = rec.outline.chapters.find((c) => c.id === chapterId)
+  if (!ch) throw new Error(JSON.stringify({ code: 'not_found' }))
+  const currentBody = rec.bodies.get(chapterId) ?? ''
+  const hasBaseline = rec.baselines.has(chapterId)
+  const originalBody = hasBaseline ? (rec.baselines.get(chapterId) ?? '') : currentBody
+  const bodyDifferent = Boolean(ch.originalSha256) && ch.contentSha256 !== ch.originalSha256
+  const titleChanged =
+    ch.hasTitleLine && Boolean(ch.originalDisplay) && ch.title !== ch.originalDisplay
+  const canRevert = (bodyDifferent && hasBaseline) || titleChanged
+
+  const diffRes =
+    bodyDifferent && hasBaseline
+      ? comparePreviewText(originalBody, currentBody)
+      : { changed: false, addedLines: 0, deletedLines: 0, hunks: [] }
+
+  return {
+    bookId: rec.book.id,
+    bookRevision: rec.book.revision,
+    chapterId,
+    canRevert,
+    titleChanged,
+    originalTitle: ch.originalDisplay || ch.title,
+    currentTitle: ch.title,
+    bodyChanged: diffRes.changed,
+    addedLines: diffRes.addedLines,
+    deletedLines: diffRes.deletedLines,
+    truncated: false,
+    hunks: diffRes.hunks,
+  }
+}
+
+export function revertPreviewChapterHunk(
+  rec: PreviewBookRecord,
+  chapterId: string,
+  hunkIndex: number,
+  expectedRevision: number,
+): RevertChapterHunkResult {
+  const ch = rec.outline.chapters.find((c) => c.id === chapterId)
+  if (!ch) throw new Error(JSON.stringify({ code: 'not_found' }))
+  if (expectedRevision > 0 && expectedRevision !== rec.book.revision) {
+    throw new Error(JSON.stringify({ code: 'book.revision_conflict' }))
+  }
+  const baseline = rec.baselines.get(chapterId)
+  if (baseline === undefined) {
+    throw new Error(JSON.stringify({ code: 'not_found' }))
+  }
+  const currentBody = rec.bodies.get(chapterId) ?? ''
+  const nextBody = revertPreviewHunk(baseline, currentBody, hunkIndex)
+  if (nextBody === null) {
+    throw new Error(JSON.stringify({ code: 'invalid_config' }))
+  }
+  rec.bodies.set(chapterId, nextBody)
+  ch.lines = countLines(nextBody)
+  ch.bytes = byteLength(nextBody)
+  ch.runes = countRunes(nextBody) + (ch.hasTitleLine ? countRunes(ch.title) : 0)
+  ch.contentSha256 = simpleHash(nextBody)
+  syncChapterBaseline(rec, ch)
+  const now = new Date().toISOString()
+  ch.updatedAt = now
+  rec.book.stats = recomputeStats(
+    rec.outline,
+    rec.book.stats.cleanAppliedCount,
+    Boolean(rec.book.stats.structureModified),
+  )
+  rec.book.revision += 1
+  rec.book.updatedAt = now
+  return {
+    state: deepClone({ book: rec.book, outline: rec.outline }),
+    diff: diffPreviewChapter(rec, chapterId),
+  }
+}
+
+export function revertPreviewChapter(
+  rec: PreviewBookRecord,
+  chapterId: string,
+): { state: BookState; changed: boolean } {
+  const ch = rec.outline.chapters.find((c) => c.id === chapterId)
+  if (!ch) throw new Error(JSON.stringify({ code: 'not_found' }))
+  let changed = false
+  if (rec.baselines.has(chapterId)) {
+    const baseline = rec.baselines.get(chapterId) ?? ''
+    rec.bodies.set(chapterId, baseline)
+    ch.lines = countLines(baseline)
+    ch.bytes = byteLength(baseline)
+    ch.contentSha256 = simpleHash(baseline)
+    rec.baselines.delete(chapterId)
+    changed = true
+  }
+  if (ch.hasTitleLine && ch.originalDisplay && ch.title !== ch.originalDisplay) {
+    ch.title = ch.originalDisplay
+    changed = true
+  }
+  if (!changed && !ch.edited) {
+    return { state: deepClone({ book: rec.book, outline: rec.outline }), changed: false }
+  }
+  ch.edited = false
+  const body = rec.bodies.get(chapterId) ?? ''
+  const now = new Date().toISOString()
+  ch.runes = countRunes(body) + (ch.hasTitleLine ? countRunes(ch.title) : 0)
+  ch.updatedAt = now
+  rec.book.stats = recomputeStats(
+    rec.outline,
+    rec.book.stats.cleanAppliedCount,
+    Boolean(rec.book.stats.structureModified),
+  )
+  rec.book.revision += 1
+  rec.book.updatedAt = now
+  return { state: deepClone({ book: rec.book, outline: rec.outline }), changed: true }
 }

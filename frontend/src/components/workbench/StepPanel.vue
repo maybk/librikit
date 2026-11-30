@@ -101,12 +101,14 @@ const sampleLastTitle = computed(
       <div class="min-h-0 flex-1 overflow-y-auto p-3.5">
         <AppTabsContent value="recognition" class="mt-0">
           <RecognitionStep
+            :key="book.id"
             :model-value="recipe.recognition"
             :available-rules="rules"
             :rule-summary="book.ruleSummary"
             :source-format="book.source.format"
-            @update:model-value="updatePart('recognition', $event)"
-            @change="emit('recognition-change', $event)"
+            :applying="busy"
+            show-apply-action
+            @apply="emit('recognition-change', $event)"
           />
         </AppTabsContent>
 

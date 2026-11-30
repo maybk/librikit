@@ -1,4 +1,5 @@
 import type * as cleanModels from '@bindings/librikit/libricore/clean/models'
+import type * as diffModels from '@bindings/librikit/libricore/diff/models'
 import type * as pipelineModels from '@bindings/librikit/libricore/pipeline/models'
 import type * as libraryModels from '@bindings/librikit/internal/library/models'
 import type * as serviceModels from '@bindings/librikit/internal/service/models'
@@ -10,8 +11,13 @@ import type {
   BookPlanResult,
   BookSessionSnapshot,
   BuiltinCleanDef,
+  ChapterDiff,
+  DiffHunk,
+  DiffLine,
+  DiffOp,
   OutputPreviewResult,
   PlanPreview,
+  RevertChapterHunkResult,
 } from '@/types/workbench'
 import { normalizeRecipe } from './recipeMapper'
 import { responseValue } from './response'
@@ -23,6 +29,7 @@ import {
 } from './workbenchMapper'
 
 const FORMATS: readonly DocumentFormat[] = ['txt', 'md']
+const DIFF_OPS: readonly DiffOp[] = ['equal', 'delete', 'insert']
 
 export function normalizePlanPreview(src?: pipelineModels.PlanPreview | null): PlanPreview | null {
   if (!src) return null
@@ -132,5 +139,57 @@ export function normalizeApplyCleanResult(src: serviceModels.ApplyCleanResult): 
   return {
     state: normalizeBookState(src.state),
     report: normalizeBookCleanReport(src.report),
+  }
+}
+
+function normalizeDiffLine(src: diffModels.Line): DiffLine {
+  return {
+    op: responseValue(DIFF_OPS, src.op, 'equal'),
+    oldLine: src.oldLine ?? -1,
+    newLine: src.newLine ?? -1,
+    text: src.text ?? '',
+    spans: Array.isArray(src.spans)
+      ? src.spans.map((s) => ({
+          op: responseValue(DIFF_OPS, s.op, 'equal'),
+          text: s.text ?? '',
+        }))
+      : undefined,
+  }
+}
+
+function normalizeDiffHunk(src: diffModels.Hunk): DiffHunk {
+  return {
+    index: src.index ?? 0,
+    oldStart: src.oldStart ?? 0,
+    oldLines: src.oldLines ?? 0,
+    newStart: src.newStart ?? 0,
+    newLines: src.newLines ?? 0,
+    lines: Array.isArray(src.lines) ? src.lines.map(normalizeDiffLine) : [],
+  }
+}
+
+export function normalizeChapterDiff(src: libraryModels.ChapterDiff): ChapterDiff {
+  return {
+    bookId: src.bookId ?? '',
+    bookRevision: src.bookRevision ?? 0,
+    chapterId: src.chapterId ?? '',
+    canRevert: Boolean(src.canRevert),
+    titleChanged: Boolean(src.titleChanged),
+    originalTitle: src.originalTitle || undefined,
+    currentTitle: src.currentTitle || undefined,
+    bodyChanged: Boolean(src.bodyChanged),
+    addedLines: src.addedLines ?? 0,
+    deletedLines: src.deletedLines ?? 0,
+    truncated: Boolean(src.truncated),
+    hunks: Array.isArray(src.hunks) ? src.hunks.map(normalizeDiffHunk) : [],
+  }
+}
+
+export function normalizeRevertChapterHunkResult(
+  src: serviceModels.RevertChapterHunkResult,
+): RevertChapterHunkResult {
+  return {
+    state: normalizeBookState(src.state),
+    diff: normalizeChapterDiff(src.diff),
   }
 }

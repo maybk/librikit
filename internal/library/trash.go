@@ -89,7 +89,7 @@ func (m *Manager) DeleteChapters(bookID string, chapterIDs []string) (BookState,
 
 	state.Outline.Chapters = remaining
 	state.Outline.Trash = append(addedTrash, state.Outline.Trash...)
-	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount)
+	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
 
@@ -186,7 +186,7 @@ func (m *Manager) RestoreChapters(bookID string, chapterIDs []string) (BookState
 	now := m.nowRFC3339()
 	state.Outline.Chapters = chapters
 	state.Outline.Trash = keptTrash
-	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount)
+	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
 
@@ -223,10 +223,11 @@ func (m *Manager) EmptyTrash(bookID string) (BookState, error) {
 		if p, pathErr := trashFilePath(dir, item.ID); pathErr == nil {
 			_ = os.Remove(p)
 		}
+		removeBaselineFile(dir, item.ID)
 	}
 	now := m.nowRFC3339()
 	state.Outline.Trash = []TrashedChapter{}
-	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount)
+	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, true)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
 

@@ -216,4 +216,63 @@ describe('useWorkbenchStore (managed library, chapter editing, trash & clean)', 
       planSpy.mockRestore()
     }
   })
+
+  it('auto-clears edited flag when body returns to baseline and supports hunk and full chapter revert', async () => {
+    const store = useWorkbenchStore()
+    await store.openBook(BOOK_SANGUO_ID)
+    await flushPromises()
+
+    store.selectChapter('ch-2')
+    await store.setContentMode('edit')
+    await flushPromises()
+    const originalBody = store.draftBody
+    const originalTitle = store.draftTitle
+
+    // Modify body -> blue dot appears.
+    store.updateDraft({ body: `${originalBody}\n新增的一行校对备注。` })
+    await store.flushPendingEdit()
+    expect(store.chapters.find((c) => c.id === 'ch-2')?.edited).toBe(true)
+
+    // Restore exact original body manually -> blue dot clears automatically!
+    store.updateDraft({ body: originalBody })
+    await store.flushPendingEdit()
+    expect(store.chapters.find((c) => c.id === 'ch-2')?.edited).toBe(false)
+
+    // Edit again -> open diff -> revert hunk -> returns to baseline and closes diff view.
+    store.updateDraft({ body: `${originalBody}\n临时修改行。` })
+    await store.flushPendingEdit()
+    await store.openChapterDiff('ch-2')
+    expect(store.chapterDiffOpen).toBe(true)
+    expect(store.chapterDiff?.bodyChanged).toBe(true)
+    expect(store.chapterDiff?.hunks.length).toBeGreaterThan(0)
+    // Verify canonical 0-based diff contract (-1 for absent side, matching Go libricore/diff).
+    const insertedLine = store.chapterDiff?.hunks[0]?.lines.find((l) => l.op === 'insert')
+    expect(insertedLine?.oldLine).toBe(-1)
+    expect(insertedLine?.newLine).toBeGreaterThanOrEqual(0)
+
+    expect(await store.revertChapterHunk(0)).toBe(true)
+    expect(store.chapterDiffOpen).toBe(false)
+    expect(store.chapters.find((c) => c.id === 'ch-2')?.edited).toBe(false)
+    expect(store.draftBody).toBe(originalBody)
+
+    // Edit both title and body -> failed revertChapter keeps open editor intact; succeeding restores both.
+    store.updateDraft({ title: '第二章 临时改名', body: '彻底改写的正文' })
+    await store.flushPendingEdit()
+    expect(store.chapters.find((c) => c.id === 'ch-2')?.edited).toBe(true)
+
+    const failSpy = vi.spyOn(workbenchApi, 'revertChapter').mockRejectedValueOnce(new Error('io'))
+    try {
+      expect(await store.revertChapter('ch-2')).toBe(false)
+      expect(store.draftBody).toBe('彻底改写的正文')
+    } finally {
+      failSpy.mockRestore()
+    }
+
+    expect(await store.revertChapter('ch-2')).toBe(true)
+    await flushPromises()
+    const restored = store.chapters.find((c) => c.id === 'ch-2')!
+    expect(restored.edited).toBe(false)
+    expect(restored.title).toBe(originalTitle)
+    expect(store.draftBody).toBe(originalBody)
+  })
 })

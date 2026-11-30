@@ -12,6 +12,10 @@
     "prepare": "vp config"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
     "@lucide/vue": "^1.74.0",
     "@tanstack/vue-virtual": "^3.13.52",
     "@vueuse/core": "^15.0.0",

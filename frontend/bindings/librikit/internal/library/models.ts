@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as libricore$0 from "../../libricore/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as diff$0 from "../../libricore/diff/models.js";
 
 /**
  * BookCleanDiffSample 保存受管书籍单处清洗前后的文本对比样本及章节定位。
@@ -110,6 +113,7 @@ export interface BookStats {
     "bytes": number;
     "editedChapters"?: number;
     "cleanAppliedCount"?: number;
+    "structureModified"?: boolean;
 }
 
 /**
@@ -138,6 +142,24 @@ export interface BookSummary {
 }
 
 /**
+ * ChapterDiff 描述单章相对基线（导入/重识别/最近全书清洗或结构调整）的标题与正文差异。
+ */
+export interface ChapterDiff {
+    "bookId": string;
+    "bookRevision": number;
+    "chapterId": string;
+    "canRevert": boolean;
+    "titleChanged"?: boolean;
+    "originalTitle"?: string;
+    "currentTitle"?: string;
+    "bodyChanged"?: boolean;
+    "addedLines"?: number;
+    "deletedLines"?: number;
+    "truncated"?: boolean;
+    "hunks": diff$0.Hunk[] | null;
+}
+
+/**
  * ChapterEditContent 返回编辑模式加载的单章完整正文与元信息。
  */
 export interface ChapterEditContent {
@@ -163,6 +185,7 @@ export interface ChapterEntry {
     "lines": number;
     "bytes": number;
     "contentSha256": string;
+    "originalSha256"?: string;
     "ruleId"?: string;
     "confidence"?: number;
     "edited"?: boolean;
@@ -227,6 +250,7 @@ export interface TrashedChapter {
     "lines": number;
     "bytes": number;
     "contentSha256": string;
+    "originalSha256"?: string;
     "ruleId"?: string;
     "confidence"?: number;
     "edited"?: boolean;

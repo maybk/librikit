@@ -85,6 +85,26 @@ func (a *WorkbenchAPI) SaveChapterContent(bookID, chapterID string, title *strin
 	return state, err
 }
 
+func (a *WorkbenchAPI) DiffChapter(bookID, chapterID string) (library.ChapterDiff, error) {
+	return a.svc.DiffChapter(bookID, chapterID)
+}
+
+func (a *WorkbenchAPI) RevertChapterHunk(bookID, chapterID string, hunkIndex int, expectedRevision uint64) (service.RevertChapterHunkResult, error) {
+	res, err := a.svc.RevertChapterHunk(bookID, chapterID, hunkIndex, expectedRevision)
+	if err == nil {
+		a.notify(res.State.Book.ID, res.State.Book.Revision, "chapter")
+	}
+	return res, err
+}
+
+func (a *WorkbenchAPI) RevertChapter(bookID, chapterID string) (library.BookState, error) {
+	state, err := a.svc.RevertChapter(bookID, chapterID)
+	if err == nil {
+		a.notify(state.Book.ID, state.Book.Revision, "chapter")
+	}
+	return state, err
+}
+
 func (a *WorkbenchAPI) EditChapterMeta(bookID, chapterID string, title *string, level *libricore.Level) (library.BookState, error) {
 	state, err := a.svc.EditChapterMeta(bookID, chapterID, title, level)
 	if err == nil {

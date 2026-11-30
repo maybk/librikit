@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { workbenchApi } from '@/api/workbench'
 import { createWorkbenchBookFlow } from '@/stores/helpers/workbenchBook'
 import { createWorkbenchChaptersFlow } from '@/stores/helpers/workbenchChapters'
+import { createChapterDiffFlow } from '@/stores/helpers/workbenchDiff'
 import { createChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
 import { createLibraryFlow } from '@/stores/helpers/workbenchLibrary'
 import {
@@ -18,6 +19,7 @@ import type {
   BookMetadataPatch,
   BuiltinCleanDef,
   ChapterEntry,
+  ContentViewMode,
   PreviewViewMode,
 } from '@/types/workbench'
 
@@ -35,7 +37,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
   const builtinCleanDefs = ref<BuiltinCleanDef[]>([])
   const metadataLoaded = ref(false)
 
-  // 严格无环装配顺序：library -> state -> preview -> editor -> chapters -> book。
+  // 严格无环装配顺序：library -> state -> preview -> editor -> diff -> chapters -> book。
   const libraryFlow = createLibraryFlow({
     onError: (err, fallback) => noticeStore.showError(err, fallback),
     onInfo: (msg) => noticeStore.showInfo(msg),
@@ -45,14 +47,18 @@ export const useWorkbenchStore = defineStore('workbench', () => {
   const state = createWorkbenchState(libraryFlow.upsertBookFromManifest)
   const preview = createChapterPreviewFlow(state, (err) => noticeStore.showError(err))
   const editorFlow = createChapterEditorFlow(state, preview, (err) => noticeStore.showError(err))
+  const diffFlow = createChapterDiffFlow(state, preview, editorFlow, {
+    onError: (err) => noticeStore.showError(err),
+    onSuccess: (msg) => noticeStore.showSuccess(msg),
+  })
 
-  const chaptersFlow = createWorkbenchChaptersFlow(state, preview, editorFlow, {
+  const chaptersFlow = createWorkbenchChaptersFlow(state, preview, editorFlow, diffFlow, {
     onError: (err) => noticeStore.showError(err),
     onInfo: (msg, options) => noticeStore.showInfo(msg, options),
     onSuccess: (msg) => noticeStore.showSuccess(msg),
   })
 
-  const bookFlow = createWorkbenchBookFlow(state, preview, editorFlow, {
+  const bookFlow = createWorkbenchBookFlow(state, preview, editorFlow, diffFlow, {
     getSettings: () => settingsStore.settings,
     getPresetById: (id) => presetsStore.getById(id),
     savePresetItem: (item) => presetsStore.saveItem(item),
@@ -128,21 +134,29 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     ) {
       await editorFlow.flushPendingEdit()
     }
+    if (mode !== 'source') diffFlow.closeChapterDiff()
     preview.previewMode.value = mode
     if (mode === 'output' && state.bookState.value) {
       void preview.loadOutputPreview(state.recipe.value)
     }
   }
 
+  const setContentMode = async (mode: ContentViewMode) => {
+    diffFlow.closeChapterDiff()
+    await editorFlow.setContentMode(mode)
+  }
+
   const openOutputFilePreview = async (target: OutputPreviewTarget) => {
     if (editorFlow.contentMode.value === 'edit') {
       await editorFlow.flushPendingEdit()
     }
+    diffFlow.closeChapterDiff()
     preview.previewMode.value = 'output'
     void preview.loadOutputPreview(state.recipe.value, target)
   }
 
   const jumpToChapterLine = (chapterId: string, line: number) => {
+    diffFlow.closeChapterDiff()
     preview.previewMode.value = 'source'
     if (editorFlow.contentMode.value === 'edit') {
       void editorFlow.setContentMode('raw')
@@ -191,6 +205,10 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     editorOversize: editorFlow.editorOversize,
     editorError: editorFlow.editorError,
     isEditorDirty: editorFlow.isEditorDirty,
+    chapterDiffOpen: diffFlow.chapterDiffOpen,
+    chapterDiff: diffFlow.chapterDiff,
+    chapterDiffLoading: diffFlow.chapterDiffLoading,
+    chapterDiffReverting: diffFlow.chapterDiffReverting,
     highlightLine: state.highlightLine,
     batchSelectMode: state.batchSelectMode,
     books: libraryFlow.books,
@@ -230,9 +248,14 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     loadMorePreview: preview.loadMorePreview,
     loadPrevPreview: preview.loadPrevPreview,
     setPreviewMode,
-    setContentMode: editorFlow.setContentMode,
+    setContentMode,
     updateDraft: editorFlow.updateDraft,
     flushPendingEdit: editorFlow.flushPendingEdit,
+    openChapterDiff: diffFlow.openChapterDiff,
+    closeChapterDiff: diffFlow.closeChapterDiff,
+    toggleChapterDiff: diffFlow.toggleChapterDiff,
+    revertChapterHunk: diffFlow.revertChapterHunk,
+    revertChapter: diffFlow.revertChapter,
     openOutputFilePreview,
     selectChapter: chaptersFlow.selectChapter,
     toggleChapterSelection: chaptersFlow.toggleChapterSelection,

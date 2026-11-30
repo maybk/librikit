@@ -97,6 +97,7 @@ describe('Workbench managed library hub, outline delete, editor, and workflow', 
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('workbench-book'))
     await flushPromises()
     expect(wrapper.find('[data-testid="workbench-tab-session"]').text()).toContain('三国演义精校本')
+    expect(wrapper.find('[data-testid="workbench-reset-book-btn"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="workbench-outline-tree"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="workbench-source-preview"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="content-mode-reading"]').exists()).toBe(true)
@@ -151,6 +152,19 @@ describe('Workbench managed library hub, outline delete, editor, and workflow', 
     await wrapper.find('[data-testid="workbench-execute-btn"]').trigger('click')
     await flushPromises()
     expect(tasksStore.tasks.length).toBe(1)
+
+    // Reset Book restores book from original copy after explicit confirmation.
+    await wrapper.find('[data-testid="workbench-reset-book-btn"]').trigger('click')
+    await flushPromises()
+    const resetDialog = document.body.querySelector('[role="alertdialog"]')
+    expect(resetDialog?.querySelector('h2')?.textContent?.trim()).toBe('恢复原书？')
+    document.body
+      .querySelector<HTMLButtonElement>('[data-testid="re-recognize-confirm-btn"]')!
+      .click()
+    await flushPromises()
+    expect(workbenchStore.activeBook?.stats.cleanAppliedCount).toBe(0)
+    expect(workbenchStore.trashedChapters).toHaveLength(0)
+    expect(wrapper.find('[data-testid="workbench-reset-book-btn"]').exists()).toBe(false)
 
     // Close active book returns to Hub.
     await wrapper.find('[data-testid="workbench-close-file"]').trigger('click')

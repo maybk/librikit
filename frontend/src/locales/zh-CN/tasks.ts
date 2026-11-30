@@ -1,6 +1,6 @@
 export const tasks = {
   emptyTitle: '暂无处理任务',
-  emptyDesc: '工作台、合并与批量提交的执行任务将在此实时显示进度、结果文件与重试入口。',
+  emptyDesc: '提交导出或批处理任务后，会在此显示进度与结果。',
   filterStatus: '状态',
   filterKind: '类型',
   filterBatchActive: '仅显示当前批次',

@@ -10,5 +10,6 @@ export type {
     MergeChaptersResult,
     MergeOpenRequest,
     OutputPreviewResult,
+    RevertChapterHunkResult,
     SplitChapterResult
 } from "./models.js";

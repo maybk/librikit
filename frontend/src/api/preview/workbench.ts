@@ -12,44 +12,45 @@ import type {
   BookSummary,
   BookUpdatedEvent,
   BuiltinCleanDef,
+  ChapterDiff,
   ChapterEditContent,
   ChapterWindow,
   ImportPathsResult,
   MergeChaptersResult,
   OutputPreviewResult,
   ReRecognizeImpact,
+  RevertChapterHunkResult,
   SplitChapterResult,
 } from '@/types/workbench'
 import { deepClone } from '@/utils/clone'
-import { validateRecognitionSpec } from '@/validate/recipe'
 import {
-  byteLength,
-  countLines,
-  countRunes,
   createPreviewBookRecord,
   createSeedPreviewLibrary,
   PREVIEW_BUILTIN_CLEAN_DEFS,
   PREVIEW_SUPPORTED_CHARSETS,
   recomputeStats,
-  simpleHash,
   toBookSummary,
   type PreviewBookRecord,
 } from './fixtures/bookFixture'
 import { parsePreviewBookFilename } from './fixtures/bookMeta'
 import { addPreviewTask } from './tasks'
 import {
+  diffPreviewChapter,
   editPreviewChapterMeta,
   readPreviewChapterForEdit,
   readPreviewChapterWindow,
+  revertPreviewChapter,
+  revertPreviewChapterHunk,
   savePreviewChapterContent,
 } from './workbenchChapter'
-import { runPreviewClean } from './workbenchClean'
+import { applyPreviewClean, runPreviewClean } from './workbenchClean'
 import { buildPreviewPlan, renderPreviewOutput } from './workbenchPlan'
 import {
   attachPreviewChapter,
   deletePreviewChapters,
   emptyPreviewTrash,
   mergePreviewChapters,
+  reRecognizePreviewBook,
   restorePreviewChapters,
   splitPreviewChapter,
 } from './workbenchStructure'
@@ -88,7 +89,11 @@ function emitUpdated(rec: PreviewBookRecord, part: string) {
 
 function bumpBook(rec: PreviewBookRecord, cleanCount = rec.book.stats.cleanAppliedCount) {
   const now = new Date().toISOString()
-  rec.book.stats = recomputeStats(rec.outline, cleanCount)
+  rec.book.stats = recomputeStats(
+    rec.outline,
+    cleanCount,
+    Boolean(rec.book.stats.structureModified),
+  )
   rec.book.revision += 1
   rec.book.updatedAt = now
   return now
@@ -183,6 +188,29 @@ export const workbenchApi: WorkbenchPort = {
     return res.state
   },
 
+  async diffChapter(bookId: string, chapterId: string): Promise<ChapterDiff> {
+    return diffPreviewChapter(requireBook(bookId), chapterId)
+  },
+
+  async revertChapterHunk(
+    bookId: string,
+    chapterId: string,
+    hunkIndex: number,
+    expectedRevision: number,
+  ): Promise<RevertChapterHunkResult> {
+    const rec = requireBook(bookId)
+    const res = revertPreviewChapterHunk(rec, chapterId, hunkIndex, expectedRevision)
+    emitUpdated(rec, 'chapter')
+    return res
+  },
+
+  async revertChapter(bookId: string, chapterId: string): Promise<BookState> {
+    const rec = requireBook(bookId)
+    const res = revertPreviewChapter(rec, chapterId)
+    if (res.changed) emitUpdated(rec, 'chapter')
+    return res.state
+  },
+
   async editChapterMeta(
     bookId: string,
     chapterId: string,
@@ -267,28 +295,10 @@ export const workbenchApi: WorkbenchPort = {
     spec: RecognitionSpec,
     acknowledgeReset: boolean,
   ): Promise<BookState> {
-    if (validateRecognitionSpec(spec)) {
-      throw new Error(JSON.stringify({ code: 'recipe.invalid' }))
-    }
     const rec = requireBook(bookId)
-    const hasImpact =
-      rec.book.stats.editedChapters > 0 ||
-      rec.book.stats.trashedChapters > 0 ||
-      rec.book.stats.cleanAppliedCount > 0
-    if (hasImpact && !acknowledgeReset) {
-      throw new Error(JSON.stringify({ code: 'book.reset_confirmation_required' }))
-    }
-    if (encoding.trim() && !rec.book.source.isMerged) {
-      rec.book.source.encoding = { charset: encoding.trim(), confidence: 1, method: 'manual' }
-    }
-    rec.book.recognition = deepClone(spec)
-    rec.outline.chapters = deepClone(rec.originalChapters)
-    rec.outline.trash = []
-    rec.bodies = new Map(rec.originalBodies)
-    rec.book.sourceRevision += 1
-    bumpBook(rec, 0)
+    const state = reRecognizePreviewBook(rec, encoding, spec, acknowledgeReset)
     emitUpdated(rec, 'recognize')
-    return deepClone({ book: rec.book, outline: rec.outline })
+    return state
   },
 
   async previewClean(bookId: string, spec: CleanSpec): Promise<BookCleanReport> {
@@ -297,24 +307,9 @@ export const workbenchApi: WorkbenchPort = {
 
   async applyClean(bookId: string, spec: CleanSpec): Promise<ApplyCleanResult> {
     const rec = requireBook(bookId)
-    const { report, cleanedBodies } = runPreviewClean(rec, spec)
-    if (report.changed) {
-      const now = new Date().toISOString()
-      for (const ch of rec.outline.chapters) {
-        const nextBody = cleanedBodies.get(ch.id)
-        if (nextBody === undefined) continue
-        rec.bodies.set(ch.id, nextBody)
-        ch.lines = countLines(nextBody)
-        ch.bytes = byteLength(nextBody)
-        ch.runes = countRunes(nextBody) + (ch.hasTitleLine ? countRunes(ch.title) : 0)
-        ch.contentSha256 = simpleHash(nextBody)
-        ch.cleaned = true
-        ch.updatedAt = now
-      }
-      bumpBook(rec, rec.book.stats.cleanAppliedCount + 1)
-      emitUpdated(rec, 'clean')
-    }
-    return { state: deepClone({ book: rec.book, outline: rec.outline }), report }
+    const { result, changed } = applyPreviewClean(rec, spec)
+    if (changed) emitUpdated(rec, 'clean')
+    return result
   },
 
   async saveRecipe(bookId: string, recipe: Recipe): Promise<void> {

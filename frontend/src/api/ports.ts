@@ -25,12 +25,14 @@ import type {
   BookSummary,
   BookUpdatedEvent,
   BuiltinCleanDef,
+  ChapterDiff,
   ChapterEditContent,
   ChapterWindow,
   ImportPathsResult,
   MergeChaptersResult,
   OutputPreviewResult,
   ReRecognizeImpact,
+  RevertChapterHunkResult,
   SplitChapterResult,
 } from '@/types/workbench'
 
@@ -101,6 +103,14 @@ export interface WorkbenchPort {
     title: string | null,
     body: string,
   ): Promise<BookState>
+  diffChapter(bookId: string, chapterId: string): Promise<ChapterDiff>
+  revertChapterHunk(
+    bookId: string,
+    chapterId: string,
+    hunkIndex: number,
+    expectedRevision: number,
+  ): Promise<RevertChapterHunkResult>
+  revertChapter(bookId: string, chapterId: string): Promise<BookState>
   editChapterMeta(
     bookId: string,
     chapterId: string,
