@@ -50,11 +50,9 @@ func RestrictPrivateFile(path string) error {
 }
 
 // RestrictPrivateDir 在支持持久 ACL 的 Windows 卷（如 NTFS）上，通过不跟随重解析点的目录句柄
-// 为目录设置可继承的 Protected DACL（仅授权当前用户、SYSTEM 与 Administrators），
-// 并打上 FILE_ATTRIBUTE_NOT_CONTENT_INDEXED 阻止 Windows Search 索引内部章节文件；
+// 为目录设置可继承的 Protected DACL（仅授权当前用户、SYSTEM 与 Administrators）；
 // 若目录已具备受保护私有 DACL 则幂等跳过 SetSecurityInfo，避免对已有数万子文件触发全树递归重写。
 func RestrictPrivateDir(path string) error {
-	excludeDirFromIndexing(path)
 	h, err := openRegularDirHandleNoFollow(path, windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL|windows.WRITE_DAC)
 	if err != nil {
 		if isUnsupportedACLError(err) {
@@ -163,26 +161,6 @@ func isPrivateProtectedDir(h windows.Handle, trusted []trustedSIDEntry) bool {
 		}
 	}
 	return hasCurrentUser
-}
-
-// excludeDirFromIndexing 为 Windows 常规目录设置 FILE_ATTRIBUTE_NOT_CONTENT_INDEXED，
-// 阻止 Windows Search (SearchIndexer.exe) 全文索引受管书库内部章节文件并与 Defender 产生 4 倍 I/O 放大。
-func excludeDirFromIndexing(path string) {
-	p, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return
-	}
-	attrs, err := windows.GetFileAttributes(p)
-	if err != nil {
-		return
-	}
-	if attrs&windows.FILE_ATTRIBUTE_DIRECTORY == 0 || attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return
-	}
-	if attrs&windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED != 0 {
-		return
-	}
-	_ = windows.SetFileAttributes(p, attrs|windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)
 }
 
 // HasBroadPermissions 检查常规私有文件在 Windows 上是否存在宽权限暴露

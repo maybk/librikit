@@ -4,15 +4,16 @@
 
 ## 目录结构
 
-- `checker.go`：官方 GitHub Release 元数据拉取、单飞检查去重、当前平台资产匹配与官方发布地址白名单校验。
+- `checker.go`：更新检查单飞去重、状态提交与检查器装配。
+- `release_source.go`：官方 Release 元数据拉取、302 跳转降级、官方校验和解析与镜像下载源拼接。
 - `state.go`：统一十态更新状态机（单调修订号）、锁定阶段判定与状态监听快照分发。
 - `shutdown.go`：应用退出时的更新清理、进行中下载取消与安装事务退出等待协调。
-- `options.go`：更新检查器可选配置项（HTTP 客户端、安装器、前置/完成钩子与状态/进度监听）。
-- `checksum_fetch.go`：发布资产筛选、官方校验和清单（`SHA256SUMS.txt`）获取与安装包下载加速前缀拼接。
-- `version.go`：语义化版本号（SemVer）解析、归一化与新旧版本比较。
+- `options.go`：更新检查器可选配置项（HTTP 客户端、发布源、安装器、生命周期钩子与状态/进度监听）。
+- `version.go`：语义化版本号（SemVer）解析、归一化、官方发布/下载链接白名单校验与新旧版本比较。
 - `download.go`：多源流式下载、节流字节进度回报、可取消控制与常量时间 SHA-256 校验。
 - `updater.go`：两阶段自更新编排（阶段一下载暂存、阶段二二次 SHA-256 复验与安装重启）、维护钩子协调及退出清理。
-- `archive.go`：更新压缩包安全解压、路径穿越防护、目标组件提取与更新残留清理。
+- `archive.go`：更新压缩包有界安全解压、目标组件提取与 SHA-256 计算。
+- `replace.go` / `replace_windows.go` / `replace_other.go`：可执行路径解析、原地更新能力判定、残留清理与带回滚的原子替换。
 - `script_sh.go`：生成 macOS 与 Linux 提权替换回滚及 macOS 重启脚本。
 - `script_cmd.go`：生成 Windows `.cmd` 提权替换与失败回滚脚本。
 - `apply_darwin.go`：macOS `.dmg` 挂载校验、`.app` 原地原子替换、失败回滚、授权更新与重启交接。

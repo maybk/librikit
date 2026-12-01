@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 // Option 定义 Checker 的可选配置项。
@@ -23,6 +24,26 @@ func WithReleaseURLs(urls ...string) Option {
 	return func(c *Checker) {
 		if len(urls) > 0 {
 			c.releaseURLs = slices.Clone(urls)
+			c.customReleaseURLs = true
+		}
+	}
+}
+
+// WithReleaseLatestURL 自定义 302 重定向降级所用的 releases/latest 地址与资产下载基地址（主要用于测试）。
+func WithReleaseLatestURL(latestURL, downloadBaseURL string) Option {
+	return func(c *Checker) {
+		c.releaseLatestURL = strings.TrimSpace(latestURL)
+		if strings.TrimSpace(downloadBaseURL) != "" {
+			c.downloadBaseURL = strings.TrimSpace(downloadBaseURL)
+		}
+	}
+}
+
+// WithReleaseURLValidator 自定义发布页跳转 URL 校验器（仅用于本地 httptest 测试覆盖）。
+func WithReleaseURLValidator(validator func(rawURL, tag string) bool) Option {
+	return func(c *Checker) {
+		if validator != nil {
+			c.releaseURLValidator = validator
 		}
 	}
 }

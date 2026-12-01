@@ -10,8 +10,9 @@
 - `dir_replace.go`：跨平台目录原子替换（备份旧目录 -> 移入新目录 -> 失败回滚）与带 `0700` 权限目录创建辅助。
 - `filecopy.go`：防符号链接有界流式文件复制（含摘要校验与落盘刷盘）、私有暂存目录无刷盘复制、同卷硬链接与跨卷分块零拷贝回退。
 - `atomic.go`：私有目录创建与权限收敛、同目录临时文件原子写入（含权限收紧与父目录持久化）、防符号链接常规文件打开与有界读取，以及 UTF-8 BOM 剥离。
-- `fsops_windows.go`、`fsops_other.go`：三端原子重命名与目录清理（Windows 写穿与瞬时锁指数退避重试、Unix 父目录持久化）及桌面搜索索引器排除标记。
-- `acl_windows.go`：Windows NTFS 同句柄卷能力判定、防重解析点文件与幂等可继承目录 Protected DACL 收紧、索引排除属性设置、宽权限检测与只读属性清除。
+- `fsops_windows.go`：Windows 写穿原子替换、瞬时锁退避重试与数据目录免索引标记。
+- `fsops_other.go`：类 Unix 原子重命名与父目录持久化。
+- `acl_windows.go`：Windows NTFS 同句柄卷能力判定、防重解析点文件与幂等可继承目录 Protected DACL 收紧、宽权限检测与只读属性清除。
 - `acl_other.go`：macOS / Linux 防符号链接句柄的文件 `0600` / 目录 `0700` 幂等权限收紧与宽权限检测。
 - `tail.go`：按字节与行数上限读取单个或跨轮转（`.1` + 当前）日志尾部，并遮蔽敏感键值与本机用户名。
 - `tail_unix.go`：macOS / Linux 不跟随符号链接（`O_NOFOLLOW`）的常规文件安全只读打开。

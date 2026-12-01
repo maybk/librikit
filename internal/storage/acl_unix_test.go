@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -85,27 +84,16 @@ func TestUnixRestrictPrivateFileAndBroadPermissions(t *testing.T) {
 		t.Fatalf("RestrictPrivateDir(symlink) err = %v, want os.ErrInvalid", err)
 	}
 
-	// MarkDataDirNoIndex 应在 macOS/Linux 数据根目录幂等写入对应索引器忽略标记，且拒绝符号链接。
+	// MarkDataDirNoIndex 在类 Unix 平台为空操作，不写入多余占位标记文件。
 	if err := MarkDataDirNoIndex(privDir); err != nil {
-		t.Fatalf("MarkDataDirNoIndex(first): %v", err)
+		t.Fatalf("MarkDataDirNoIndex: %v", err)
 	}
-	if err := MarkDataDirNoIndex(privDir); err != nil {
-		t.Fatalf("MarkDataDirNoIndex(idempotent): %v", err)
+	entries, err := os.ReadDir(privDir)
+	if err != nil {
+		t.Fatalf("ReadDir(privDir): %v", err)
 	}
-	switch runtime.GOOS {
-	case "darwin":
-		if _, err := os.Stat(filepath.Join(privDir, ".metadata_never_index")); err != nil {
-			t.Fatalf("expected .metadata_never_index on darwin: %v", err)
-		}
-	case "linux":
-		if _, err := os.Stat(filepath.Join(privDir, ".trackerignore")); err != nil {
-			t.Fatalf("expected .trackerignore on linux: %v", err)
-		}
-	}
-	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
-		if err := MarkDataDirNoIndex(dirLink); !errors.Is(err, os.ErrInvalid) {
-			t.Fatalf("MarkDataDirNoIndex(symlink) err = %v, want os.ErrInvalid", err)
-		}
+	if len(entries) != 0 {
+		t.Fatalf("MarkDataDirNoIndex must not create marker files on Unix, got %d entries", len(entries))
 	}
 	if err := SyncDir(privDir); err != nil {
 		t.Fatalf("SyncDir(privDir): %v", err)

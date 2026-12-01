@@ -39,7 +39,11 @@ func applyPlatformUpdate(ctx context.Context, archivePath string, _ ProgressFunc
 	}
 
 	files := []string{"librikit.exe"}
-	if err := ReplaceFilesWithBackup(stageDir, targetDir, files, 0o755, false); err != nil {
+	if needsWindowsElevation(targetDir) {
+		if elevErr := replaceWindowsFilesElevated(ctx, stageDir, targetDir, files); elevErr != nil {
+			return nil, elevErr
+		}
+	} else if err := ReplaceFilesWithBackup(stageDir, targetDir, files, 0o755, false); err != nil {
 		if errors.Is(err, os.ErrPermission) && !errors.Is(err, ErrRollbackFailed) {
 			if elevErr := replaceWindowsFilesElevated(ctx, stageDir, targetDir, files); elevErr != nil {
 				return nil, elevErr
@@ -54,6 +58,26 @@ func applyPlatformUpdate(ctx context.Context, archivePath string, _ ProgressFunc
 		return startDetachedProcess(targetExe, targetDir, restartArguments())
 	}
 	return restart, nil
+}
+
+// needsWindowsElevation 在执行文件替换前快速探测目标目录是否可写，
+// 避免在 Program Files 等只读安装目录触发 ~2.5s 瞬时锁重试后再弹出 UAC。
+// 客户端清单已声明 requestedExecutionLevel="asInvoker"，不会受 UAC VirtualStore 干扰。
+func needsWindowsElevation(targetDir string) bool {
+	return needsWindowsElevationWithProbe(targetDir, os.CreateTemp)
+}
+
+func needsWindowsElevationWithProbe(targetDir string, createTemp func(dir, pattern string) (*os.File, error)) bool {
+	f, err := createTemp(targetDir, ".librikit-write-probe-*")
+	if err != nil {
+		return errors.Is(err, os.ErrPermission)
+	}
+	probePath := f.Name()
+	_ = f.Close()
+	_ = retryReplaceOnTransient(func() error {
+		return removeIfExists(probePath)
+	})
+	return false
 }
 
 func startDetachedProcess(exePath, workDir string, args []string) error {

@@ -177,9 +177,7 @@ func (s *Service) Bootstrap(ctx context.Context) {
 		if err := storage.EnsurePrivateDir(dir); err != nil {
 			s.logger.Warn("prepare data directory failed", "component", "service", "error", err)
 		}
-	}
-	if strings.TrimSpace(s.rootDir) != "" {
-		if err := storage.MarkDataDirNoIndex(s.rootDir); err != nil {
+		if err := storage.MarkDataDirNoIndex(dir); err != nil {
 			s.logger.Warn("mark data directory no-index failed", "component", "service", "error", err)
 		}
 	}

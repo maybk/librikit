@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -243,6 +244,9 @@ func TestCheckerUsesOfficialMetadata(t *testing.T) {
 	if len(urls) != 1 || urls[0] != defaultReleaseDirectAPIURL {
 		t.Fatalf("expected only official release metadata, got %v", urls)
 	}
+	if got := checker.effectiveReleaseLatestURL(); got != defaultReleaseLatestURL {
+		t.Fatalf("expected default official releases/latest fallback, got %q", got)
+	}
 }
 
 func TestCheckerChecksumDoesNotUseDownloadMirror(t *testing.T) {
@@ -252,21 +256,358 @@ func TestCheckerChecksumDoesNotUseDownloadMirror(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer mirror.Close()
+
 	sum := strings.Repeat("e", 64)
-	official := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, "%s  package.zip\n", sum)
+	var sumsAvailable atomic.Bool
+	sumsAvailable.Store(true)
+
+	var official *httptest.Server
+	official = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/latest":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{
+				"tag_name": "v0.2.1",
+				"html_url": "https://github.com/maybk/librikit/releases/tag/v0.2.1",
+				"assets": [
+					{
+						"name": "librikit-0.2.1-windows-amd64.zip",
+						"browser_download_url": "https://github.com/maybk/librikit/releases/download/v0.2.1/librikit-0.2.1-windows-amd64.zip",
+						"size": 1024,
+						"digest": ""
+					},
+					{
+						"name": "SHA256SUMS.txt",
+						"browser_download_url": "%s/maybk/librikit/releases/download/v0.2.1/SHA256SUMS.txt",
+						"size": 128
+					}
+				]
+			}`, official.URL)
+		case "/maybk/librikit/releases/download/v0.2.1/SHA256SUMS.txt":
+			if !sumsAvailable.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = fmt.Fprintf(w, "%s  librikit-0.2.1-windows-amd64.zip\n", sum)
+		default:
+			http.NotFound(w, r)
+		}
 	}))
 	defer official.Close()
-	checker := NewChecker("0.1.0", WithHTTPClient(official.Client()), WithProxyPrefix(mirror.URL+"/"))
-	got, ok := checker.fetchChecksumFromSumsAsset(context.Background(), official.URL, "package.zip")
-	if !ok || got != sum || mirrorCalls.Load() != 0 {
-		t.Fatalf("checksum=%q ok=%v mirror requests=%d", got, ok, mirrorCalls.Load())
+
+	allowAssets := WithAssetURLValidator(func(rawURL, _, _ string) bool {
+		return strings.HasPrefix(rawURL, "https://github.com/maybk/librikit/releases/download/") ||
+			strings.HasPrefix(rawURL, official.URL+"/")
+	})
+	checker := NewChecker(
+		"0.1.0",
+		WithHTTPClient(official.Client()),
+		WithReleaseURLs(official.URL+"/api/latest"),
+		WithPlatform("windows", "amd64"),
+		WithProxyPrefix(mirror.URL+"/"),
+		allowAssets,
+	)
+
+	info, err := checker.Check(context.Background())
+	if err != nil {
+		t.Fatalf("Check with official SHA256SUMS failed: %v", err)
 	}
-	// 官方摘要不可用时禁止回退到镜像提供的摘要。
-	official.Close()
-	if _, ok := checker.fetchChecksumFromSumsAsset(context.Background(), official.URL, "package.zip"); ok || mirrorCalls.Load() != 0 {
-		t.Fatal("unavailable official checksum fell back to mirror")
+	if !info.CanSelfUpdate || info.AssetSHA256 != sum || mirrorCalls.Load() != 0 {
+		t.Fatalf("unexpected info=%+v mirrorCalls=%d", info, mirrorCalls.Load())
 	}
+
+	// 官方摘要不可用时禁止回退到镜像提供的摘要，且必须禁用原地自更新。
+	sumsAvailable.Store(false)
+	infoNoSums, err := checker.Check(context.Background())
+	if err != nil {
+		t.Fatalf("Check without available SHA256SUMS failed: %v", err)
+	}
+	if infoNoSums.CanSelfUpdate || infoNoSums.AssetSHA256 != "" || mirrorCalls.Load() != 0 {
+		t.Fatalf("unavailable official checksum must disable self-update without calling mirror: info=%+v mirrorCalls=%d", infoNoSums, mirrorCalls.Load())
+	}
+}
+
+func TestCheckerLazySingleChecksumFetchAcrossCandidates(t *testing.T) {
+	universalSum := strings.Repeat("f", 64)
+	var sumsCalls atomic.Int32
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/latest":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{
+				"tag_name": "v0.2.1",
+				"html_url": "https://github.com/maybk/librikit/releases/tag/v0.2.1",
+				"assets": [
+					{
+						"name": "librikit-0.2.1-macos-arm64.dmg",
+						"browser_download_url": "https://github.com/maybk/librikit/releases/download/v0.2.1/librikit-0.2.1-macos-arm64.dmg",
+						"size": 100
+					},
+					{
+						"name": "librikit-0.2.1-macos-universal.dmg",
+						"browser_download_url": "https://github.com/maybk/librikit/releases/download/v0.2.1/librikit-0.2.1-macos-universal.dmg",
+						"size": 200
+					},
+					{
+						"name": "SHA256SUMS.txt",
+						"browser_download_url": "%s/maybk/librikit/releases/download/v0.2.1/SHA256SUMS.txt",
+						"size": 128
+					}
+				]
+			}`, srv.URL)
+		case "/maybk/librikit/releases/download/v0.2.1/SHA256SUMS.txt":
+			sumsCalls.Add(1)
+			_, _ = fmt.Fprintf(w, "%s  librikit-0.2.1-macos-universal.dmg\n", universalSum)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	checker := NewChecker(
+		"0.2.0",
+		WithHTTPClient(srv.Client()),
+		WithReleaseURLs(srv.URL+"/api/latest"),
+		WithPlatform("darwin", "arm64"),
+		WithAssetURLValidator(func(rawURL, _, _ string) bool {
+			return strings.HasPrefix(rawURL, "https://github.com/maybk/librikit/releases/download/") ||
+				strings.HasPrefix(rawURL, srv.URL+"/")
+		}),
+	)
+
+	info, err := checker.Check(context.Background())
+	if err != nil {
+		t.Fatalf("Check failed: %v", err)
+	}
+	if !info.CanSelfUpdate || info.AssetName != "librikit-0.2.1-macos-universal.dmg" || info.AssetSHA256 != universalSum {
+		t.Fatalf("unexpected info: %+v", info)
+	}
+	if sumsCalls.Load() != 1 {
+		t.Fatalf("expected SHA256SUMS.txt to be fetched once across candidates, got %d", sumsCalls.Load())
+	}
+}
+
+func TestCheckerFallsBackToLatestRedirectOnAPIRateLimit(t *testing.T) {
+	universalSum := strings.Repeat("1", 64)
+	var apiCalls, latestCalls, sumsCalls atomic.Int32
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/latest":
+			apiCalls.Add(1)
+			w.WriteHeader(http.StatusForbidden)
+		case "/maybk/librikit/releases/latest":
+			latestCalls.Add(1)
+			http.Redirect(w, r, srv.URL+"/maybk/librikit/releases/tag/v0.2.2", http.StatusFound)
+		case "/maybk/librikit/releases/download/v0.2.2/SHA256SUMS.txt":
+			sumsCalls.Add(1)
+			_, _ = fmt.Fprintf(w, "%s  librikit-0.2.2-macos-universal.dmg\n", universalSum)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	checker := NewChecker(
+		"0.2.0",
+		WithHTTPClient(srv.Client()),
+		WithReleaseURLs(srv.URL+"/api/latest"),
+		WithReleaseLatestURL(srv.URL+"/maybk/librikit/releases/latest", srv.URL+"/maybk/librikit/releases/download"),
+		WithReleaseURLValidator(func(rawURL, tag string) bool {
+			return rawURL == srv.URL+"/maybk/librikit/releases/tag/"+tag
+		}),
+		WithAssetURLValidator(func(rawURL, tag, name string) bool {
+			return rawURL == srv.URL+"/maybk/librikit/releases/download/"+tag+"/"+name
+		}),
+		WithPlatform("darwin", "arm64"),
+	)
+
+	info, err := checker.Check(context.Background())
+	if err != nil {
+		t.Fatalf("Check with 302 fallback failed: %v", err)
+	}
+	if !info.HasUpdate || info.LatestVersion != "0.2.2" || !info.CanSelfUpdate ||
+		info.AssetName != "librikit-0.2.2-macos-universal.dmg" || info.AssetSHA256 != universalSum {
+		t.Fatalf("unexpected fallback ReleaseInfo: %+v", info)
+	}
+	if apiCalls.Load() != 1 || latestCalls.Load() != 1 || sumsCalls.Load() != 1 {
+		t.Fatalf("unexpected request counts: api=%d latest=%d sums=%d", apiCalls.Load(), latestCalls.Load(), sumsCalls.Load())
+	}
+}
+
+func TestCheckerLatestRedirectNoPublishedReleaseAndSecurityChecks(t *testing.T) {
+	var redirectTarget atomic.Value
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/latest":
+			w.WriteHeader(http.StatusForbidden)
+		case "/maybk/librikit/releases/latest":
+			http.Redirect(w, r, redirectTarget.Load().(string), http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	newRedirectChecker := func() *Checker {
+		return NewChecker(
+			"0.1.0",
+			WithHTTPClient(srv.Client()),
+			WithReleaseURLs(srv.URL+"/api/latest"),
+			WithReleaseLatestURL(srv.URL+"/maybk/librikit/releases/latest", srv.URL+"/maybk/librikit/releases/download"),
+			WithReleaseURLValidator(func(rawURL, tag string) bool {
+				return rawURL == srv.URL+"/maybk/librikit/releases/tag/"+tag
+			}),
+		)
+	}
+
+	// 1. 同源跳转回 /releases 表示仓库尚无正式发布。
+	redirectTarget.Store(srv.URL + "/maybk/librikit/releases")
+	info, err := newRedirectChecker().Check(context.Background())
+	if err != nil || info.HasUpdate || !info.NoPublishedRelease {
+		t.Fatalf("expected NoPublishedRelease on same-origin /releases redirect, got (%+v, %v)", info, err)
+	}
+
+	// 2. 跨域或同域跨仓库伪造 /releases 必须拒绝，绝不能静默判定为无发布。
+	redirectTarget.Store("https://evil.example.com/maybk/librikit/releases")
+	if _, err := newRedirectChecker().Check(context.Background()); err == nil {
+		t.Fatal("expected cross-origin /releases redirect to fail")
+	}
+	redirectTarget.Store(srv.URL + "/other/repo/releases")
+	if _, err := newRedirectChecker().Check(context.Background()); err == nil {
+		t.Fatal("expected cross-repo /releases redirect to fail")
+	}
+
+	// 3. 预发布标签必须拒绝。
+	redirectTarget.Store(srv.URL + "/maybk/librikit/releases/tag/v0.2.0-rc.1")
+	if _, err := newRedirectChecker().Check(context.Background()); err == nil {
+		t.Fatal("expected prerelease tag redirect to fail")
+	}
+
+	// 4. HTTPS -> HTTP 协议降级必须拒绝。
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/latest":
+			w.WriteHeader(http.StatusForbidden)
+		case "/maybk/librikit/releases/latest":
+			http.Redirect(w, r, "http://github.com/maybk/librikit/releases/tag/v0.2.0", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer tlsSrv.Close()
+	downgradeChecker := NewChecker(
+		"0.1.0",
+		WithHTTPClient(tlsSrv.Client()),
+		WithReleaseURLs(tlsSrv.URL+"/api/latest"),
+		WithReleaseLatestURL(tlsSrv.URL+"/maybk/librikit/releases/latest", tlsSrv.URL+"/maybk/librikit/releases/download"),
+	)
+	if _, err := downgradeChecker.Check(context.Background()); err == nil {
+		t.Fatal("expected https-to-http redirect downgrade to fail")
+	}
+}
+
+func TestCheckerCanceledChecksumDoesNotPolluteCache(t *testing.T) {
+	t.Run("api", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/latest":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{
+					"tag_name": "v0.2.1",
+					"html_url": "https://github.com/maybk/librikit/releases/tag/v0.2.1",
+					"assets": [
+						{
+							"name": "librikit-0.2.1-windows-amd64.zip",
+							"browser_download_url": "https://github.com/maybk/librikit/releases/download/v0.2.1/librikit-0.2.1-windows-amd64.zip",
+							"size": 1024
+						},
+						{
+							"name": "SHA256SUMS.txt",
+							"browser_download_url": "%s/maybk/librikit/releases/download/v0.2.1/SHA256SUMS.txt",
+							"size": 128
+						}
+					]
+				}`, srv.URL)
+			case "/maybk/librikit/releases/download/v0.2.1/SHA256SUMS.txt":
+				cancel()
+				<-r.Context().Done()
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+
+		checker := NewChecker(
+			"0.1.0",
+			WithHTTPClient(srv.Client()),
+			WithReleaseURLs(srv.URL+"/api/latest"),
+			WithPlatform("windows", "amd64"),
+			WithAssetURLValidator(func(rawURL, _, _ string) bool {
+				return strings.HasPrefix(rawURL, "https://github.com/maybk/librikit/releases/download/") ||
+					strings.HasPrefix(rawURL, srv.URL+"/")
+			}),
+		)
+		if _, err := checker.Check(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+		checker.mu.Lock()
+		cached := checker.cachedInfo
+		hasChecked := checker.hasChecked
+		checker.mu.Unlock()
+		if cached != nil || hasChecked {
+			t.Fatalf("canceled checksum fetch polluted cache: cached=%+v hasChecked=%v", cached, hasChecked)
+		}
+	})
+
+	t.Run("redirect", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/latest":
+				w.WriteHeader(http.StatusForbidden)
+			case "/maybk/librikit/releases/latest":
+				http.Redirect(w, r, srv.URL+"/maybk/librikit/releases/tag/v0.2.1", http.StatusFound)
+			case "/maybk/librikit/releases/download/v0.2.1/SHA256SUMS.txt":
+				cancel()
+				<-r.Context().Done()
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+
+		checker := NewChecker(
+			"0.1.0",
+			WithHTTPClient(srv.Client()),
+			WithReleaseURLs(srv.URL+"/api/latest"),
+			WithReleaseLatestURL(srv.URL+"/maybk/librikit/releases/latest", srv.URL+"/maybk/librikit/releases/download"),
+			WithReleaseURLValidator(func(rawURL, tag string) bool {
+				return rawURL == srv.URL+"/maybk/librikit/releases/tag/"+tag
+			}),
+			WithAssetURLValidator(func(rawURL, tag, name string) bool {
+				return rawURL == srv.URL+"/maybk/librikit/releases/download/"+tag+"/"+name
+			}),
+			WithPlatform("windows", "amd64"),
+		)
+		if _, err := checker.Check(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled on redirect checksum, got %v", err)
+		}
+		checker.mu.Lock()
+		cached := checker.cachedInfo
+		hasChecked := checker.hasChecked
+		checker.mu.Unlock()
+		if cached != nil || hasChecked {
+			t.Fatalf("canceled redirect checksum fetch polluted cache: cached=%+v hasChecked=%v", cached, hasChecked)
+		}
+	})
 }
 
 func TestCheckerReturnsStructuredNoPublishedReleaseOn404(t *testing.T) {

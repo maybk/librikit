@@ -74,7 +74,21 @@ func SyncDir(string) error {
 // MarkDataDirNoIndex 在 Windows 上为应用数据根目录设置 FILE_ATTRIBUTE_NOT_CONTENT_INDEXED，
 // 阻止 SearchIndexer 全文扫描内部章节与缓存文件（NTFS 会自动继承给其下新建目录与文件）。
 func MarkDataDirNoIndex(dir string) error {
-	excludeDirFromIndexing(dir)
+	p, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return nil
+	}
+	attrs, err := windows.GetFileAttributes(p)
+	if err != nil {
+		return nil
+	}
+	if attrs&windows.FILE_ATTRIBUTE_DIRECTORY == 0 || attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return nil
+	}
+	if attrs&windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED != 0 {
+		return nil
+	}
+	_ = windows.SetFileAttributes(p, attrs|windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)
 	return nil
 }
 

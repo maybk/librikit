@@ -145,18 +145,7 @@ func TestWindowsProtectedDACLAndBroadPermissionDetection(t *testing.T) {
 		t.Fatal("expected file created inside EnsurePrivateDir to inherit non-broad Windows ACL")
 	}
 
-	// 5. 验证目录具备 FILE_ATTRIBUTE_NOT_CONTENT_INDEXED 且二次调用 RestrictPrivateDir 命中幂等快路径。
-	pDir, err := windows.UTF16PtrFromString(privDir)
-	if err != nil {
-		t.Fatalf("UTF16PtrFromString: %v", err)
-	}
-	attrs, err := windows.GetFileAttributes(pDir)
-	if err != nil {
-		t.Fatalf("GetFileAttributes: %v", err)
-	}
-	if attrs&windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED == 0 {
-		t.Fatal("expected FILE_ATTRIBUTE_NOT_CONTENT_INDEXED on EnsurePrivateDir directory")
-	}
+	// 5. 验证二次调用 RestrictPrivateDir 命中幂等快路径，且 MarkDataDirNoIndex 独立设置并幂等保留 FILE_ATTRIBUTE_NOT_CONTENT_INDEXED。
 	dh, err := openRegularDirHandleNoFollow(privDir, windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL)
 	if err != nil {
 		t.Fatalf("openRegularDirHandleNoFollow: %v", err)
@@ -175,6 +164,35 @@ func TestWindowsProtectedDACLAndBroadPermissionDetection(t *testing.T) {
 		t.Fatalf("second RestrictPrivateDir failed: %v", err)
 	}
 	if err := MarkDataDirNoIndex(privDir); err != nil {
-		t.Fatalf("MarkDataDirNoIndex failed: %v", err)
+		t.Fatalf("MarkDataDirNoIndex(first) failed: %v", err)
+	}
+	if err := MarkDataDirNoIndex(privDir); err != nil {
+		t.Fatalf("MarkDataDirNoIndex(idempotent) failed: %v", err)
+	}
+	pDir, err := windows.UTF16PtrFromString(privDir)
+	if err != nil {
+		t.Fatalf("UTF16PtrFromString: %v", err)
+	}
+	attrs, err := windows.GetFileAttributes(pDir)
+	if err != nil {
+		t.Fatalf("GetFileAttributes: %v", err)
+	}
+	if attrs&windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED == 0 {
+		t.Fatal("expected FILE_ATTRIBUTE_NOT_CONTENT_INDEXED after MarkDataDirNoIndex")
+	}
+	inheritedChild := filepath.Join(privDir, "chapter-noindex.txt")
+	if err := os.WriteFile(inheritedChild, []byte("inherited no-index\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile inside no-index dir: %v", err)
+	}
+	pChild, err := windows.UTF16PtrFromString(inheritedChild)
+	if err != nil {
+		t.Fatalf("UTF16PtrFromString(child): %v", err)
+	}
+	childAttrs, err := windows.GetFileAttributes(pChild)
+	if err != nil {
+		t.Fatalf("GetFileAttributes(child): %v", err)
+	}
+	if childAttrs&windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED == 0 {
+		t.Fatal("expected newly created child file to inherit FILE_ATTRIBUTE_NOT_CONTENT_INDEXED")
 	}
 }

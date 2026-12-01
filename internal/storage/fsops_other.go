@@ -5,8 +5,6 @@ package storage
 import (
 	"errors"
 	"os"
-	"path/filepath"
-	"runtime"
 	"syscall"
 )
 
@@ -35,32 +33,10 @@ func SyncDir(dir string) error {
 	return closeErr
 }
 
-// MarkDataDirNoIndex 在 macOS/Linux 数据根目录放置对应索引器排除标记，防止桌面索引器扫描内部书库与缓存。
-func MarkDataDirNoIndex(dir string) error {
-	var markerName string
-	switch runtime.GOOS {
-	case "darwin":
-		markerName = ".metadata_never_index"
-	case "linux":
-		markerName = ".trackerignore"
-	default:
-		return nil
-	}
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return err
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return &os.PathError{Op: "open", Path: dir, Err: os.ErrInvalid}
-	}
-	f, err := os.OpenFile(filepath.Join(dir, markerName), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return f.Close()
+// MarkDataDirNoIndex 在类 Unix 平台为空操作：数据目录为隐藏路径（~/.librikit），
+// 主流桌面索引器均默认跳过隐藏目录，无需写入占位标记文件。
+func MarkDataDirNoIndex(string) error {
+	return nil
 }
 
 func isIgnorableDirSyncError(err error) bool {
