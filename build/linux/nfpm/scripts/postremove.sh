@@ -1,9 +1,9 @@
 #!/bin/sh
 set -e
 
-# Refresh desktop and icon caches on full package removal.
+# Refresh desktop and icon caches after package payload files are removed.
 case "${1:-}" in
-  upgrade|deconfigure|failed-upgrade|[1-9]*) exit 0 ;;
+  upgrade|failed-upgrade|abort-install|abort-upgrade|disappear|[1-9]*) exit 0 ;;
 esac
 
 if command -v update-desktop-database >/dev/null 2>&1; then

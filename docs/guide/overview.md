@@ -23,7 +23,7 @@ Vue 前端 -> Wails bindings -> internal/api -> internal/service -> libricore
 | [`internal/apperr`](../../internal/apperr/README.md) | 桌面端统一结构化错误契约（错误码、细分原因与参数） | 汇总内核错误码与外层业务错误码，不包含多语言词典 |
 | [`internal/i18n`](../../internal/i18n/README.md) | 三端系统语言探测、后端双语词典与出站错误/托盘本地化 | 在后端出站边界填充本地化文本，不与前端共享词典文件 |
 | [`internal/logging`](../../internal/logging/README.md) | 统一结构化脱敏 `slog.Handler`、动态日志级别与防符号链接轮转写入 | 仅依赖 Go 标准库与 `internal/redact` |
-| [`internal/redact`](../../internal/redact/README.md) | 结构化键值、JSON、HTTP 头、URI 与用户路径敏感信息脱敏 | 零内部依赖 |
+| [`internal/redact`](../../internal/redact/README.md) | 结构化键值、JSON、HTTP 认证头、URI 凭据与三端用户路径敏感信息脱敏 | 零内部依赖 |
 | [`internal/storage`](../../internal/storage/README.md) | `~/.librikit` 目录布局、私有原子写入、三端文件权限收紧与跨轮转日志有界读取 | 仅依赖标准库、`golang.org/x/sys` 与 `internal/redact` |
 | [`internal/update`](../../internal/update/README.md) | 官方版本更新检查、镜像加速下载、SHA-256 校验、三端原地自更新与回滚 | 严格校验发布地址白名单，包管理安装路径禁止原地覆盖 |
 | [`libricore`](../../libricore/README.md) | 纯 Go 章节感知长文本处理内核 | 严禁引用 `librikit/internal/**` 或 Wails |
@@ -56,7 +56,7 @@ librikit/
 ├── frontend/                  # Vue 3 + TypeScript + Vite+ 前端工程
 ├── build/                     # Wails 构建配置、平台图标与打包脚本
 ├── scripts/                   # 构建打包、版本发布与 CI 回归测试脚本
-├── docs/                      # 架构、配置、开发与发布指南
+├── docs/                      # 架构、配置、设计、交互、开发与发布指南
 ├── CHANGELOG.md               # 版本更新日志
 ├── .golangci.yml              # Go 静态分析与安全扫描配置
 └── Taskfile.yml               # 根级开发、检查与打包任务入口

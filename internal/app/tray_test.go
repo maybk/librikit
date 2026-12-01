@@ -45,7 +45,6 @@ func (f *fakeMainWindow) UnFullscreen() {
 	f.calls = append(f.calls, "UnFullscreen")
 	f.fullscreen = false
 }
-func (f *fakeMainWindow) IsVisible() bool              { return f.visible }
 func (f *fakeMainWindow) IsMinimised() bool            { return f.minimised }
 func (f *fakeMainWindow) NativeWindow() unsafe.Pointer { return f.nativePtr }
 
@@ -58,9 +57,6 @@ func newTestWindowController(win *fakeMainWindow, platform string) *windowContro
 			return
 		}
 		win.calls = append(win.calls, "DockHide")
-	}
-	ctrl.queryPlatformPresented = func(unsafe.Pointer) (bool, bool) {
-		return false, false
 	}
 	return ctrl
 }
@@ -76,8 +72,8 @@ func TestWindowControllerShowHideAndFullscreenAcrossPlatforms(t *testing.T) {
 
 	win.calls = nil
 	ctrl.Hide()
-	if !slices.Equal(win.calls, []string{"Hide", "DockHide"}) || ctrl.IsPresented() {
-		t.Fatalf("Hide calls = %v, presented=%v", win.calls, ctrl.IsPresented())
+	if !slices.Equal(win.calls, []string{"Hide", "DockHide"}) || win.visible {
+		t.Fatalf("Hide calls = %v, visible=%v", win.calls, win.visible)
 	}
 
 	t.Run("darwin waits for unfullscreen before hiding", func(t *testing.T) {

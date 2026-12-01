@@ -169,6 +169,18 @@ func TestWindowsProtectedDACLAndBroadPermissionDetection(t *testing.T) {
 	if err := MarkDataDirNoIndex(privDir); err != nil {
 		t.Fatalf("MarkDataDirNoIndex(idempotent) failed: %v", err)
 	}
+	if err := MarkDataDirNoIndex(target); !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("MarkDataDirNoIndex(file) err = %v, want os.ErrInvalid", err)
+	}
+	if err := MarkDataDirNoIndex(filepath.Join(dir, "missing-dir")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("MarkDataDirNoIndex(missing) err = %v, want os.ErrNotExist", err)
+	}
+	dirLink := filepath.Join(dir, "dir-link")
+	if err := os.Symlink(privDir, dirLink); err == nil {
+		if err := MarkDataDirNoIndex(dirLink); !errors.Is(err, os.ErrInvalid) {
+			t.Fatalf("MarkDataDirNoIndex(symlink) err = %v, want os.ErrInvalid", err)
+		}
+	}
 	pDir, err := windows.UTF16PtrFromString(privDir)
 	if err != nil {
 		t.Fatalf("UTF16PtrFromString: %v", err)

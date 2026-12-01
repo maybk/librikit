@@ -51,10 +51,10 @@ overrides:
       - webkitgtk-6.0
       - librsvg
 
-# scripts section to ensure desktop database is updated after install
+# scripts section to ensure desktop and icon caches are refreshed after install and full removal
 scripts:
   postinstall: "./build/linux/nfpm/scripts/postinstall.sh"
-  preremove: "./build/linux/nfpm/scripts/preremove.sh"
+  postremove: "./build/linux/nfpm/scripts/postremove.sh"
 
 # If you build your app with -tags gtk3 (legacy WebKit2GTK 4.1 stack — supported through v3.0.x, removed in v3.1),
 # replace the depends/overrides above with these:

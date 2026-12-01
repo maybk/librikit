@@ -23,7 +23,7 @@ var (
 	goBudgetDirs  = []string{"internal", "libricore"}
 	// disallowedGoFilenamePattern intercepts generic junk-drawer or numbered split filenames
 	// (including OS-suffixed variants such as extra_windows.go or client_2_linux_test.go)
-	// while permitting legitimate protocol/version identifiers (e.g. ipv4.go, socks5.go, http2.go).
+	// while permitting legitimate encoding/format identifiers (e.g. utf8.go, utf16.go, gb18030.go).
 	disallowedGoFilenamePattern = regexp.MustCompile(
 		`(?i)^(?:extra|misc)(?:_(?:darwin|linux|windows|unix|other|unsupported|purego))?(?:_test)?\.go$` +
 			`|[_-](?:part\d+|split\d*|\d+)(?:_(?:darwin|linux|windows|unix|other|unsupported|purego))?(?:_test)?\.go$`,
@@ -221,8 +221,8 @@ func TestIsDisallowedGoFilename(t *testing.T) {
 		"redact_part1.go",
 		"redact_part2_test.go",
 		"redact_part1_windows_test.go",
-		"router_split.go",
-		"router_split_test.go",
+		"outline_split.go",
+		"outline_split_test.go",
 	}
 	for _, name := range disallowed {
 		if !isDisallowedGoFilename(name) {
@@ -232,16 +232,16 @@ func TestIsDisallowedGoFilename(t *testing.T) {
 
 	allowed := []string{
 		"main.go",
-		"policy_route.go",
-		"socks5.go",
-		"ipv4.go",
-		"ipv4_windows.go",
-		"ipv6_test.go",
+		"chapter_outline.go",
+		"utf8.go",
+		"utf16.go",
+		"utf16_windows.go",
+		"gb18030_test.go",
 		"http2_client.go",
-		"netcfg_windows_native.go",
-		"adapter_windows.go",
-		"rollback_windows.go",
-		"diagnostics_redact.go",
+		"fsops_windows.go",
+		"acl_windows.go",
+		"elevate_windows.go",
+		"outline_trash.go",
 		"file_budget_test.go",
 	}
 	for _, name := range allowed {

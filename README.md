@@ -131,10 +131,8 @@ Vue 前端 -> Wails bindings -> internal/api -> internal/service -> libricore
 ## 📚 项目文档
 
 - [项目概览与目录结构](./docs/guide/overview.md)
-- [设计语言与页面布局规范](./docs/guide/design-system.md)
 - [配置说明](./docs/guide/configuration.md)
 - [开发与构建](./docs/guide/development.md)
-- [发布指南](./docs/guide/release.md)
 - [更新日志](./CHANGELOG.md)
 
 ## ⚠️ 免责声明

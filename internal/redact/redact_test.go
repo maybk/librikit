@@ -71,21 +71,7 @@ func TestTextRedactsURIsJSONQuotedSlogAndHeaders(t *testing.T) {
 	}
 }
 
-func TestWithLiteralsOrderingAndLoopbackExemption(t *testing.T) {
-	in := "connect sub.proxy.corp.example:443 via proxy.corp.example from 127.0.0.1 user=ab"
-	got := WithLiterals(in, "proxy.corp.example", "sub.proxy.corp.example", "127.0.0.1", "localhost", "ab")
-	if strings.Contains(got, "proxy.corp.example") {
-		t.Fatalf("expected proxy host literals to be masked, got %q", got)
-	}
-	if strings.Contains(got, "sub.[REDACTED]") {
-		t.Fatalf("expected longer literal to be masked before shorter substring, got %q", got)
-	}
-	if !strings.Contains(got, "127.0.0.1") || !strings.Contains(got, "user=ab") {
-		t.Fatalf("expected loopback and <3 char literals to remain untouched, got %q", got)
-	}
-}
-
-func TestHardenedURIBearerCaseFoldAndNetworkTargets(t *testing.T) {
+func TestHardenedURIAndBearerRedaction(t *testing.T) {
 	if got := Text("http://:empty-user-pass@proxy.example.com:8080"); strings.Contains(got, "empty-user-pass") || !strings.Contains(got, "http://:******@proxy.example.com:8080") {
 		t.Fatalf("empty username URI password leaked: %q", got)
 	}
@@ -94,61 +80,6 @@ func TestHardenedURIBearerCaseFoldAndNetworkTargets(t *testing.T) {
 	}
 	if got := Text("X-Api-Key: secret-123 Bearer tok_abc999"); strings.Contains(got, "secret-123") || strings.Contains(got, "tok_abc999") {
 		t.Fatalf("hyphenated key or bearer token leaked: %q", got)
-	}
-	if got := WithLiterals("prefix İ unicode\ndial proxy.corp.com failed", "Proxy.Corp.COM"); strings.Contains(strings.ToLower(got), "proxy.corp.com") {
-		t.Fatalf("case-insensitive literal redaction degraded by Unicode char: %q", got)
-	}
-	logLine := `level=INFO msg=flow.decision host=proxy.corp.com target_ip=10.20.30.40 target_host="db.internal" host="127.0.0.1" upstream_host=""`
-	redactedLog := NetworkTargets(logLine)
-	for _, secret := range []string{"proxy.corp.com", "10.20.30.40", "db.internal"} {
-		if strings.Contains(redactedLog, secret) {
-			t.Fatalf("NetworkTargets leaked %q: %s", secret, redactedLog)
-		}
-	}
-	for _, want := range []string{`target_host="[REDACTED]"`, `host="127.0.0.1"`, `upstream_host=""`} {
-		if !strings.Contains(redactedLog, want) {
-			t.Fatalf("NetworkTargets output %q missing expected %q", redactedLog, want)
-		}
-	}
-}
-
-func TestNetworkTargetsRedactsDNSFieldsAndKeepsLoopbackHostPort(t *testing.T) {
-	line := `level=INFO msg=dns.exchange qname=secret.corp.internal dns_server=8.8.8.8:53 peer_addr=198.51.100.20:443 proxy_addr=203.0.113.5:1080`
-	got := NetworkTargets(line)
-	for _, leaked := range []string{"secret.corp.internal", "8.8.8.8", "198.51.100.20", "203.0.113.5"} {
-		if strings.Contains(got, leaked) {
-			t.Fatalf("NetworkTargets leaked DNS field %q: %s", leaked, got)
-		}
-	}
-	for _, want := range []string{"qname=[REDACTED]", "dns_server=[REDACTED]", "peer_addr=[REDACTED]", "proxy_addr=[REDACTED]"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("NetworkTargets missing %q in %s", want, got)
-		}
-	}
-
-	loopbackLine := `level=INFO msg=dns.exchange proxy_addr=127.0.0.1:7890 dns_server="[::1]:53" peer_addr=localhost:1080`
-	gotLoopback := NetworkTargets(loopbackLine)
-	for _, want := range []string{"proxy_addr=127.0.0.1:7890", `dns_server="[::1]:53"`, "peer_addr=localhost:1080"} {
-		if !strings.Contains(gotLoopback, want) {
-			t.Fatalf("NetworkTargets unexpectedly redacted loopback host:port %q in %s", want, gotLoopback)
-		}
-	}
-
-	// Unquoted IPv6 (real slog.TextHandler output), grouped slog keys, and invalid port literals.
-	slogLine := `level=INFO msg=dns.exchange dns_server=[::1]:53 proxy_addr=[2001:db8::1]:1080 dns.qname=secret.corp.internal dns.proxy_addr=203.0.113.5:1080 peer_addr=127.0.0.1:notaport`
-	gotSlog := NetworkTargets(slogLine)
-	for _, leaked := range []string{"2001:db8::1", "1080", "secret.corp.internal", "203.0.113.5", "notaport"} {
-		if strings.Contains(gotSlog, leaked) {
-			t.Fatalf("NetworkTargets leaked %q in %s", leaked, gotSlog)
-		}
-	}
-	for _, want := range []string{"dns_server=[::1]:53", "proxy_addr=[REDACTED]", "dns.qname=[REDACTED]", "dns.proxy_addr=[REDACTED]", "peer_addr=[REDACTED]"} {
-		if !strings.Contains(gotSlog, want) {
-			t.Fatalf("NetworkTargets missing %q in %s", want, gotSlog)
-		}
-	}
-	if !IsLoopbackLiteral("[::]") || !IsLoopbackLiteral("[::1]:53") || IsLoopbackLiteral("127.0.0.1:secret") {
-		t.Fatal("IsLoopbackLiteral edge cases failed")
 	}
 }
 
@@ -209,21 +140,6 @@ func TestHardenedEscapedJSONSingleTokenURIStandaloneAndUserPaths(t *testing.T) {
 		}
 	})
 
-	t.Run("with_literals_word_boundary_preserves_log_structure", func(t *testing.T) {
-		in := `level=INFO msg="network ready" username=info proxy=net info=ok`
-		got := WithLiterals(in, "info", "net")
-		for _, keep := range []string{"level=INFO", `msg="network ready"`, "info=ok"} {
-			if !strings.Contains(got, keep) {
-				t.Fatalf("short literal corrupted log structure (%q missing): %s", keep, got)
-			}
-		}
-		for _, want := range []string{"username=[REDACTED]", "proxy=[REDACTED]"} {
-			if !strings.Contains(got, want) {
-				t.Fatalf("short literal failed to redact value (%q missing): %s", want, got)
-			}
-		}
-	})
-
 	t.Run("user_paths_across_three_platforms", func(t *testing.T) {
 		in := strings.Join([]string{
 			`mac=/Users/alice/.librikit/logs/librikit.log`,
@@ -231,7 +147,7 @@ func TestHardenedEscapedJSONSingleTokenURIStandaloneAndUserPaths(t *testing.T) {
 			`linux="/home/bob/.config/app"`,
 			`url="https://example.com/home/docs"`,
 			`win=C:\Users\charlie\AppData\Local\LibriKit\app.exe`,
-			`winJson="C:\\Users\\diana\\.librikit\\profiles.json"`,
+			`winJson="C:\\Users\\diana\\.librikit\\settings.json"`,
 			`winPublic=C:\Users\Public\Documents\readme.txt`,
 		}, " ")
 		got := UserPaths(in)
@@ -246,7 +162,7 @@ func TestHardenedEscapedJSONSingleTokenURIStandaloneAndUserPaths(t *testing.T) {
 			`linux="/home/[REDACTED]/.config/app"`,
 			`url="https://example.com/home/docs"`,
 			`win=C:\Users\[REDACTED]\AppData\Local\LibriKit\app.exe`,
-			`winJson="C:\\Users\\[REDACTED]\\.librikit\\profiles.json"`,
+			`winJson="C:\\Users\\[REDACTED]\\.librikit\\settings.json"`,
 			`winPublic=C:\Users\Public\Documents\readme.txt`,
 		} {
 			if !strings.Contains(got, want) {
@@ -256,21 +172,6 @@ func TestHardenedEscapedJSONSingleTokenURIStandaloneAndUserPaths(t *testing.T) {
 		// Ensure UserPaths is strictly idempotent when applied multiple times (e.g., ReplaceAttr + line writer).
 		if twice := UserPaths(got); twice != got {
 			t.Fatalf("UserPaths is not idempotent:\nonce:  %s\ntwice: %s", got, twice)
-		}
-	})
-
-	t.Run("network_targets_json_and_extra_keys", func(t *testing.T) {
-		in := `source=192.168.1.50:54321 local_addr=10.0.0.8:53210 {"target_ip":"198.51.100.7","target_host":"secret.internal","host":"127.0.0.1"} error="{\"qname\":\"private.corp\"}"`
-		got := NetworkTargets(in)
-		for _, leaked := range []string{"192.168.1.50", "10.0.0.8", "198.51.100.7", "secret.internal", "private.corp"} {
-			if strings.Contains(got, leaked) {
-				t.Fatalf("NetworkTargets leaked %q: %s", leaked, got)
-			}
-		}
-		for _, want := range []string{`source=[REDACTED]`, `local_addr=[REDACTED]`, `"target_ip":"[REDACTED]"`, `"target_host":"[REDACTED]"`, `"host":"127.0.0.1"`, `\"qname\":\"[REDACTED]\"`} {
-			if !strings.Contains(got, want) {
-				t.Fatalf("NetworkTargets missing %q: %s", want, got)
-			}
 		}
 	})
 
@@ -325,40 +226,25 @@ func TestHardenedEscapedJSONSingleTokenURIStandaloneAndUserPaths(t *testing.T) {
 		if !strings.Contains(gotPaths, `C:\Users\All Users\cfg`) {
 			t.Fatalf("safe Windows All Users folder damaged: %s", gotPaths)
 		}
-
-		// WithLiterals masks short hostnames in host:port while protecting JSON keys.
-		gotLit := WithLiterals(`{"info":"ok"} dial tcp tokyo:1080 "tokyo:1080"`, "info", "tokyo")
-		if !strings.Contains(gotLit, `{"info":"ok"}`) || strings.Contains(gotLit, "tokyo") {
-			t.Fatalf("WithLiterals short literal handling wrong: %s", gotLit)
-		}
-
-		// NetworkTargets preserves activity source=user|system while still masking source=ip:port and Host: target.
-		gotNet := NetworkTargets(`msg=activity source=user {"source":"system"} source=192.168.1.9:1234 Host: corp.secret.internal`)
-		if !strings.Contains(gotNet, "source=user") || !strings.Contains(gotNet, `"source":"system"`) {
-			t.Fatalf("NetworkTargets clobbered activity source enum: %s", gotNet)
-		}
-		if strings.Contains(gotNet, "192.168.1.9") || strings.Contains(gotNet, "corp.secret.internal") {
-			t.Fatalf("NetworkTargets missed IP or colon Host header: %s", gotNet)
-		}
 	})
 
 	t.Run("timing_telemetry_keys_not_over_redacted_while_secrets_stay_masked", func(t *testing.T) {
-		for _, benign := range []string{"socks_auth_ms", "tls_auth_duration", "auth_latency", "sig_verify_ms", "socksAuthMs"} {
+		for _, benign := range []string{"request_auth_ms", "tls_auth_duration", "auth_latency", "sig_verify_ms", "requestAuthMs"} {
 			if Key(benign) {
 				t.Fatalf("Key(%q) = true, want false for timing telemetry key", benign)
 			}
 		}
 		for _, sensitive := range []string{
-			"auth", "socks_auth", "proxy_auth", "auth_header", "user_pass", "sig",
+			"auth", "request_auth", "proxy_auth", "auth_header", "user_pass", "sig",
 			"auth_token_ms", "password_ms", "secret_latency", "pwd_ms", "otp_ms", "auth_pwd_ms",
 		} {
 			if !Key(sensitive) {
 				t.Fatalf("Key(%q) = false, want true for sensitive key", sensitive)
 			}
 		}
-		in := `level=DEBUG msg=dns.exchange socks_auth_ms=1.25 socks_connect_ms=2.50 socks_auth=supersecret auth_token_ms=tok999`
+		in := `level=DEBUG msg=update.check request_auth_ms=1.25 request_connect_ms=2.50 request_auth=supersecret auth_token_ms=tok999`
 		got := Text(in)
-		if !strings.Contains(got, "socks_auth_ms=1.25") || !strings.Contains(got, "socks_connect_ms=2.50") {
+		if !strings.Contains(got, "request_auth_ms=1.25") || !strings.Contains(got, "request_connect_ms=2.50") {
 			t.Fatalf("timing telemetry was over-redacted: %s", got)
 		}
 		for _, leaked := range []string{"supersecret", "tok999"} {

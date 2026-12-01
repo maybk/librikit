@@ -94,8 +94,7 @@ func writeFileAtomic(path string, perm os.FileMode, write func(io.Writer) error,
 		_ = os.Remove(tmpPath)
 		return err
 	}
-	_ = SyncDir(dir)
-	return nil
+	return SyncDir(dir)
 }
 
 // OpenRegularFileNoFollow 以不跟随符号链接与重解析点的方式原子只读打开常规文件，

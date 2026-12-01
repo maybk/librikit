@@ -32,14 +32,6 @@ static void setMacActivationPolicyOnMain(bool regular, const void *iconBytes, in
 	[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
 }
 
-static bool isMacWindowPresentedOnMain(void *windowPtr) {
-	if (windowPtr == NULL || NSApp == nil || [NSApp isHidden]) {
-		return false;
-	}
-	NSWindow *nsWindow = (__bridge NSWindow *)windowPtr;
-	return [nsWindow isVisible] && ![nsWindow isMiniaturized];
-}
-
 static void activateMacAppOnMain(void) {
 	if (NSApp == nil) {
 		return;
@@ -70,17 +62,6 @@ func setDockVisible(nativeWindow unsafe.Pointer, visible bool, appIcon []byte) {
 		}
 		C.setMacActivationPolicyOnMain(C.bool(visible), ptr, length)
 	})
-}
-
-// platformWindowPresented 读取 AppKit 真实窗口状态（未隐藏应用、窗口在窗口列表中且未最小化），
-// 避免 Wails 默认 IsVisible() 基于 occlusionState 在 Show() 后异步滞后或被遮挡时误判。
-func platformWindowPresented(nativeWindow unsafe.Pointer) (bool, bool) {
-	if nativeWindow == nil || application.Get() == nil {
-		return false, false
-	}
-	return application.InvokeSyncWithResult(func() bool {
-		return bool(C.isMacWindowPresentedOnMain(nativeWindow))
-	}), true
 }
 
 // activateApp 仅激活当前应用使子窗口前置，不改变主窗口隐藏时的 Dock 图标策略。

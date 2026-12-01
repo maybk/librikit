@@ -1,5 +1,5 @@
-// Package redact provides zero-dependency credential, token, header, and literal
-// masking shared across the desktop host and the privileged helper.
+// Package redact provides zero-dependency credential, token, header, and OS user-path
+// masking shared across desktop logging and storage layers.
 package redact
 
 import (
@@ -10,7 +10,7 @@ import (
 // Mask is the canonical replacement token for redacted credential values.
 const Mask = "******"
 
-// LiteralMask is the replacement token for caller-supplied sensitive literals (hosts, usernames).
+// LiteralMask is the replacement token for redacted non-credential literals (such as OS usernames in paths).
 const LiteralMask = "[REDACTED]"
 
 var (
@@ -89,7 +89,7 @@ func Key(name string) bool {
 	if !hasContextual {
 		return false
 	}
-	// Exempt explicit timing/latency telemetry keys (e.g. socks_auth_ms) for contextual tokens,
+	// Exempt explicit timing/latency telemetry keys (e.g. request_auth_ms) for contextual tokens,
 	// while unconditional substrings (password/token/secret) and strict tokens (pwd/otp) stay masked.
 	if len(tokens) >= 2 {
 		if _, isTiming := timingMetricSuffixes[tokens[len(tokens)-1]]; isTiming {
@@ -123,7 +123,7 @@ func splitKeyTokens(name string) []string {
 	return tokens
 }
 
-// Text masks embedded proxy URI passwords, HTTP auth/cookie headers, JSON fields,
+// Text masks embedded URI credentials, HTTP auth/cookie headers, JSON fields,
 // quoted slog attributes, and key-value assignments across multi-line text.
 func Text(text string) string {
 	if text == "" {

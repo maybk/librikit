@@ -568,23 +568,23 @@ describe('frontend architecture', () => {
       'extra.test.ts',
       'misc.vue',
       'misc.spec.js',
-      'RulesView-2.vue',
-      'RulesView-2.spec.ts',
-      'profile_2.ts',
-      'policy.part1.ts',
-      'RulesView_split.spec.ts',
+      'WorkbenchView-2.vue',
+      'WorkbenchView-2.spec.ts',
+      'presets_2.ts',
+      'outline.part1.ts',
+      'PresetsView_split.spec.ts',
     ]) {
       expect(isDisallowedFrontendFilename(disallowed), disallowed).toBe(true)
     }
 
     for (const allowed of [
       'i18n.ts',
-      'ipv4.ts',
-      'socks5.ts',
-      'client-mode.ts',
-      'useEngineStore.ts',
-      'RulesView.spec.ts',
-      'ConnectionDetailSheet.vue',
+      'utf8.ts',
+      'gb18030.ts',
+      'edit-mode.ts',
+      'useWorkbenchStore.ts',
+      'PresetsView.spec.ts',
+      'TaskDetailSheet.vue',
       'http2Client.ts',
     ]) {
       expect(isDisallowedFrontendFilename(allowed), allowed).toBe(false)

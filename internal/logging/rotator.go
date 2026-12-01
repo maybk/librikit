@@ -133,11 +133,11 @@ func (w *RotatingFile) Write(p []byte) (int, error) {
 }
 
 // WriteLine redacts a single log line, neutralizes embedded newlines, and writes it with a trailing newline.
-func (w *RotatingFile) WriteLine(line string, redactNetworkTargets bool) error {
+func (w *RotatingFile) WriteLine(line string) error {
 	if w == nil {
 		return nil
 	}
-	clean := strings.TrimRight(RedactLine(line, redactNetworkTargets), "\r\n")
+	clean := strings.TrimRight(RedactLine(line), "\r\n")
 	if clean == "" {
 		return nil
 	}

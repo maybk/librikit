@@ -1,6 +1,6 @@
 # 设计语言与页面布局规范
 
-LibriKit 采用 **Kit Instrument** 原生桌面设计语言：克制、清晰、两层表面封顶、零跳变，三端（macOS / Windows / Linux）保持一致的空间与视觉秩序。视觉与几何令牌集中定义于 [`frontend/src/styles/tokens/`](../../frontend/src/styles/tokens/)，不在页面中散装硬编码。
+LibriKit 采用 **Kit Instrument** 原生桌面设计语言：克制、清晰、两层表面封顶、零跳变，三端（macOS / Windows / Linux）保持一致的空间与视觉秩序。视觉与几何令牌集中定义于 [`frontend/src/styles/tokens/`](../../frontend/src/styles/tokens/)，不在页面中散装硬编码；反馈载体、弹窗语义、动作状态与异步并发契约另见 [`interaction.md`](./interaction.md)。
 
 ---
 

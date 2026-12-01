@@ -33,9 +33,18 @@ func SyncDir(dir string) error {
 	return closeErr
 }
 
-// MarkDataDirNoIndex 在类 Unix 平台为空操作：数据目录为隐藏路径（~/.librikit），
-// 主流桌面索引器均默认跳过隐藏目录，无需写入占位标记文件。
-func MarkDataDirNoIndex(string) error {
+// MarkDataDirNoIndex 在类 Unix 平台上仅校验目标为常规非符号链接目录后返回 nil：
+// 现代 macOS 上 .metadata_never_index 仅对卷根目录生效且对普通子目录无效，
+// Linux 上桌面索引器对隐藏点目录（~/.librikit）默认跳过且 KDE Baloo 不识别目录内标记文件，
+// 因此不在类 Unix 数据目录中写入无实质作用的隐藏标记文件。
+func MarkDataDirNoIndex(dir string) error {
+	linfo, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if linfo.Mode()&os.ModeSymlink != 0 || !linfo.IsDir() {
+		return &os.PathError{Op: "open", Path: dir, Err: os.ErrInvalid}
+	}
 	return nil
 }
 

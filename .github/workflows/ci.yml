@@ -63,10 +63,16 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install frontend dependencies
-        run: pnpm --dir frontend install --frozen-lockfile --registry=https://registry.npmjs.org
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --dir frontend install --frozen-lockfile --registry=https://registry.npmjs.org
 
       - name: Check frontend formatting, lint, and types
-        run: pnpm --dir frontend exec vp check
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --dir frontend exec vp check
 
       - name: Run frontend unit tests and build
         shell: bash
@@ -108,7 +114,10 @@ jobs:
           done
 
       - name: Run Go race tests
-        run: go test -race ./...
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -race ./...
 
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -116,7 +125,10 @@ jobs:
           version: v2.15.0
 
       - name: Run Go vulnerability scan
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+        shell: bash
+        run: |
+          set -euo pipefail
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
       - name: Compile desktop binary
         shell: bash

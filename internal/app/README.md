@@ -6,9 +6,9 @@
 
 - `app.go`：应用依赖装配、统一轮转脱敏日志器（`internal/logging`）初始化与注入、Wails 服务注册与单实例监听。
 - `window.go`：主窗口尺寸（`1280×800`，最小 `1024×680`）、三端标题栏配置、按设置决定关闭隐藏或退出，以及文件拖放转发。
-- `dock_darwin.go`：macOS CGO 构建下的 Dock 显隐同步、应用前置激活与 AppKit 窗口可见态查询。
-- `dock_darwin_purego.go`：macOS 纯 Go 构建（`!cgo` 或 `purego`）下的 Dock 显隐同步、应用前置激活与 AppKit 窗口可见态查询。
-- `dock_other.go`：Windows 与 Linux 平台下的 Dock 显隐、应用前置激活与平台可见态默认回退实现。
+- `dock_darwin.go`：macOS CGO 构建下的 Dock 显隐同步与应用前置激活。
+- `dock_darwin_purego.go`：macOS 纯 Go 构建（`!cgo` 或 `purego`）下的 Dock 显隐同步与应用前置激活。
+- `dock_other.go`：Windows 与 Linux 平台下的 Dock 显隐与应用前置激活默认回退实现。
 - `csp.go` / `csp_prod.go` / `csp_dev.go`：按构建标签（`production` / `!production`）注入生产严格策略或开发态内容安全策略（CSP）响应头。
 - `menu.go`：按平台装配系统应用菜单栏（macOS 提供精简标准菜单与全屏切换，Windows / Linux 不挂载原生菜单栏）。
 - `tray.go`：管理三端系统托盘图标、静态 Tooltip 与主菜单（工作台 / 动态更新项 / 退出），并随语言与更新状态按差量刷新。

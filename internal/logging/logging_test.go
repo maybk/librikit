@@ -13,16 +13,15 @@ import (
 	"time"
 )
 
-func TestHandlerRedactsSecretsPathsNetworkTargetsAndSupportsDynamicLevel(t *testing.T) {
+func TestHandlerRedactsSecretsAndPathsWithDynamicLevel(t *testing.T) {
 	var buf bytes.Buffer
 	var level slog.LevelVar
 	level.Set(slog.LevelInfo)
 
 	logger := NewLogger(&buf, Options{
-		Level:                &level,
-		Component:            "helper",
-		SessionID:            "sess-42",
-		RedactNetworkTargets: true,
+		Level:     &level,
+		Component: "desktop",
+		SessionID: "sess-42",
 	})
 
 	logger.Debug("hidden debug line")
@@ -34,28 +33,22 @@ func TestHandlerRedactsSecretsPathsNetworkTargetsAndSupportsDynamicLevel(t *test
 	logger.Debug("visible debug line",
 		"password", "super-secret",
 		"exe_path", "/Users/alice/.librikit/bin/tool",
-		"target_host", "secret.corp.internal",
-		"host", "127.0.0.1",
-		"source", "192.168.1.50:55555",
-		"error", `dial failed: {"token":"tok-999"} at C:\Users\bob\app.exe proxy_addr=203.0.113.9:1080`,
+		"error", `read failed: {"token":"tok-999"} at C:\Users\bob\book.txt`,
 	)
 
 	out := buf.String()
 	for _, want := range []string{
-		"component=helper",
+		"component=desktop",
 		"session_id=sess-42",
 		"password=******",
 		"/Users/[REDACTED]/.librikit/bin/tool",
-		"target_host=[REDACTED]",
-		"host=127.0.0.1",
-		"source=[REDACTED]",
-		`C:\\Users\\[REDACTED]\\app.exe`,
+		`C:\\Users\\[REDACTED]\\book.txt`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in output:\n%s", want, out)
 		}
 	}
-	for _, leaked := range []string{"super-secret", "alice", "bob", "secret.corp.internal", "192.168.1.50", "tok-999", "203.0.113.9"} {
+	for _, leaked := range []string{"super-secret", "alice", "bob", "tok-999"} {
 		if strings.Contains(out, leaked) {
 			t.Fatalf("leaked sensitive value %q in output:\n%s", leaked, out)
 		}
@@ -76,7 +69,7 @@ func TestRotatingFileBoundsBackupsSymlinkAndConcurrency(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for range 10 {
-				_ = w.WriteLine("entry token=secret123 path=/Users/alice/app", false)
+				_ = w.WriteLine("entry token=secret123 path=/Users/alice/app")
 			}
 		})
 	}
@@ -139,10 +132,10 @@ func TestRotatingFileRecoversAfterTransientRotationFailure(t *testing.T) {
 	if err := os.Mkdir(blocker, 0o700); err != nil {
 		t.Fatalf("mkdir blocker: %v", err)
 	}
-	if err := w.WriteLine(strings.Repeat("a", 40), false); err != nil {
+	if err := w.WriteLine(strings.Repeat("a", 40)); err != nil {
 		t.Fatalf("expected write to keep working despite failed rotation: %v", err)
 	}
-	if err := w.WriteLine("second-line-during-backoff", false); err != nil {
+	if err := w.WriteLine("second-line-during-backoff"); err != nil {
 		t.Fatalf("expected second write during backoff to succeed: %v", err)
 	}
 
@@ -151,7 +144,7 @@ func TestRotatingFileRecoversAfterTransientRotationFailure(t *testing.T) {
 		t.Fatalf("remove blocker: %v", err)
 	}
 	now = now.Add(6 * time.Second)
-	if err := w.WriteLine("after-heal", false); err != nil {
+	if err := w.WriteLine("after-heal"); err != nil {
 		t.Fatalf("expected write after heal to succeed: %v", err)
 	}
 	if info, err := os.Stat(blocker); err != nil || !info.Mode().IsRegular() {
@@ -162,9 +155,8 @@ func TestRotatingFileRecoversAfterTransientRotationFailure(t *testing.T) {
 func TestHandlerRedactsMultilineErrorsAndAvoidsDuplicateComponent(t *testing.T) {
 	var buf strings.Builder
 	logger := NewLogger(&buf, Options{
-		Level:                slog.LevelInfo,
-		Component:            "desktop",
-		RedactNetworkTargets: true,
+		Level:     slog.LevelInfo,
+		Component: "desktop",
 	})
 	logger.Error("load_failed", "error", errors.New("read failed:\n/Users/alice/.librikit/secret.key\npassword=hunter2 secretpw"), "source", "user")
 	logger.With("component", "update").Info("update_checked")
@@ -176,7 +168,7 @@ func TestHandlerRedactsMultilineErrorsAndAvoidsDuplicateComponent(t *testing.T) 
 		}
 	}
 	if !strings.Contains(out, "source=user") {
-		t.Fatalf("expected activity source=user preserved: %s", out)
+		t.Fatalf("expected source=user preserved: %s", out)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	if len(lines) != 2 {
@@ -197,7 +189,7 @@ func TestRotatingFileOversizedFirstLineDoesNotRotateEmptyBackupAndClosedReturnsE
 	if err != nil {
 		t.Fatalf("OpenRotatingFile: %v", err)
 	}
-	if err := w.WriteLine(strings.Repeat("x", 40), false); err != nil {
+	if err := w.WriteLine(strings.Repeat("x", 40)); err != nil {
 		t.Fatalf("WriteLine oversized: %v", err)
 	}
 	if _, err := os.Stat(logPath + ".1"); !errors.Is(err, os.ErrNotExist) {

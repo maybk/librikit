@@ -12,22 +12,19 @@ import (
 )
 
 type macDockBridge struct {
-	ready             bool
-	nsAppClass        objc.Class
-	nsDataClass       objc.Class
-	nsImageClass      objc.Class
-	sharedAppSel      objc.SEL
-	setPolicySel      objc.SEL
-	allocSel          objc.SEL
-	initBytesSel      objc.SEL
-	initDataSel       objc.SEL
-	setIconSel        objc.SEL
-	releaseSel        objc.SEL
-	unhideSel         objc.SEL
-	activateSel       objc.SEL
-	isHiddenSel       objc.SEL
-	isVisibleSel      objc.SEL
-	isMiniaturizedSel objc.SEL
+	ready        bool
+	nsAppClass   objc.Class
+	nsDataClass  objc.Class
+	nsImageClass objc.Class
+	sharedAppSel objc.SEL
+	setPolicySel objc.SEL
+	allocSel     objc.SEL
+	initBytesSel objc.SEL
+	initDataSel  objc.SEL
+	setIconSel   objc.SEL
+	releaseSel   objc.SEL
+	unhideSel    objc.SEL
+	activateSel  objc.SEL
 }
 
 var (
@@ -36,22 +33,19 @@ var (
 			return macDockBridge{}
 		}
 		return macDockBridge{
-			ready:             true,
-			nsAppClass:        objc.GetClass("NSApplication"),
-			nsDataClass:       objc.GetClass("NSData"),
-			nsImageClass:      objc.GetClass("NSImage"),
-			sharedAppSel:      objc.RegisterName("sharedApplication"),
-			setPolicySel:      objc.RegisterName("setActivationPolicy:"),
-			allocSel:          objc.RegisterName("alloc"),
-			initBytesSel:      objc.RegisterName("initWithBytes:length:"),
-			initDataSel:       objc.RegisterName("initWithData:"),
-			setIconSel:        objc.RegisterName("setApplicationIconImage:"),
-			releaseSel:        objc.RegisterName("release"),
-			unhideSel:         objc.RegisterName("unhide:"),
-			activateSel:       objc.RegisterName("activateIgnoringOtherApps:"),
-			isHiddenSel:       objc.RegisterName("isHidden"),
-			isVisibleSel:      objc.RegisterName("isVisible"),
-			isMiniaturizedSel: objc.RegisterName("isMiniaturized"),
+			ready:        true,
+			nsAppClass:   objc.GetClass("NSApplication"),
+			nsDataClass:  objc.GetClass("NSData"),
+			nsImageClass: objc.GetClass("NSImage"),
+			sharedAppSel: objc.RegisterName("sharedApplication"),
+			setPolicySel: objc.RegisterName("setActivationPolicy:"),
+			allocSel:     objc.RegisterName("alloc"),
+			initBytesSel: objc.RegisterName("initWithBytes:length:"),
+			initDataSel:  objc.RegisterName("initWithData:"),
+			setIconSel:   objc.RegisterName("setApplicationIconImage:"),
+			releaseSel:   objc.RegisterName("release"),
+			unhideSel:    objc.RegisterName("unhide:"),
+			activateSel:  objc.RegisterName("activateIgnoringOtherApps:"),
 		}
 	})
 
@@ -96,26 +90,6 @@ func setDockVisible(nativeWindow unsafe.Pointer, visible bool, appIcon []byte) {
 		app.Send(b.unhideSel, objc.ID(0))
 		app.Send(b.activateSel, true)
 	})
-}
-
-// platformWindowPresented 读取 AppKit 真实窗口状态（未隐藏应用、窗口在窗口列表中且未最小化），
-// 避免 Wails 默认 IsVisible() 基于 occlusionState 在 Show() 后异步滞后或被遮挡时误判。
-func platformWindowPresented(nativeWindow unsafe.Pointer) (bool, bool) {
-	if nativeWindow == nil || application.Get() == nil {
-		return false, false
-	}
-	b := loadMacDockBridge()
-	if !b.ready {
-		return false, false
-	}
-	return application.InvokeSyncWithResult(func() bool {
-		app := objc.ID(b.nsAppClass).Send(b.sharedAppSel)
-		if app == 0 || objc.Send[bool](app, b.isHiddenSel) {
-			return false
-		}
-		win := objc.ID(uintptr(nativeWindow))
-		return objc.Send[bool](win, b.isVisibleSel) && !objc.Send[bool](win, b.isMiniaturizedSel)
-	}), true
 }
 
 // activateApp 仅激活当前应用使子窗口前置，不改变主窗口隐藏时的 Dock 图标策略。

@@ -27,41 +27,26 @@ type mainWindowLifecycle interface {
 	Hide() application.Window
 	IsFullscreen() bool
 	UnFullscreen()
-	IsVisible() bool
 	IsMinimised() bool
 	NativeWindow() unsafe.Pointer
 }
 
 // windowController 统一收口主窗口显隐、最小化还原与 macOS 全屏退场防黑屏处理。
 type windowController struct {
-	window                 mainWindowLifecycle
-	appIcon                []byte
-	platform               string
-	setDock                func(unsafe.Pointer, bool, []byte)
-	queryPlatformPresented func(unsafe.Pointer) (bool, bool)
-	hideAfterUnFullscreen  atomic.Bool
+	window                mainWindowLifecycle
+	appIcon               []byte
+	platform              string
+	setDock               func(unsafe.Pointer, bool, []byte)
+	hideAfterUnFullscreen atomic.Bool
 }
 
 func newWindowController(window mainWindowLifecycle, appIcon []byte) *windowController {
 	return &windowController{
-		window:                 window,
-		appIcon:                appIcon,
-		platform:               runtime.GOOS,
-		setDock:                setDockVisible,
-		queryPlatformPresented: platformWindowPresented,
+		window:   window,
+		appIcon:  appIcon,
+		platform: runtime.GOOS,
+		setDock:  setDockVisible,
 	}
-}
-
-func (c *windowController) IsPresented() bool {
-	if c == nil || c.window == nil {
-		return false
-	}
-	if c.queryPlatformPresented != nil {
-		if presented, ok := c.queryPlatformPresented(c.window.NativeWindow()); ok {
-			return presented
-		}
-	}
-	return c.window.IsVisible() && !c.window.IsMinimised()
 }
 
 func (c *windowController) Show() {

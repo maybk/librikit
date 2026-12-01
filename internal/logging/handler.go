@@ -16,10 +16,9 @@ import (
 
 // Options configures the shared redacted structured logger.
 type Options struct {
-	Level                slog.Leveler
-	Component            string
-	SessionID            string
-	RedactNetworkTargets bool
+	Level     slog.Leveler
+	Component string
+	SessionID string
 }
 
 // ParseLevel converts a level name into a slog.Level, defaulting to slog.LevelInfo.
@@ -70,9 +69,9 @@ func LevelFromDebug(debug bool) slog.Level {
 }
 
 // NewHandler creates a line-oriented slog.Handler that redacts sensitive attributes,
-// groups, Go error/Stringer values, embedded credentials, OS usernames in paths, and
-// optionally non-loopback network targets. When Options.Component is set, it acts as a
-// default component that is omitted whenever a sub-logger or record sets its own component.
+// groups, Go error/Stringer values, embedded credentials, and OS usernames in paths.
+// When Options.Component is set, it acts as a default component that is omitted whenever
+// a sub-logger or record sets its own component.
 func NewHandler(w io.Writer, opts Options) slog.Handler {
 	if w == nil {
 		w = io.Discard
@@ -81,10 +80,7 @@ func NewHandler(w io.Writer, opts Options) slog.Handler {
 	if level == nil {
 		level = slog.LevelInfo
 	}
-	writer := redactingWriter{
-		dst:                  w,
-		redactNetworkTargets: opts.RedactNetworkTargets,
-	}
+	writer := redactingWriter{dst: w}
 	base := slog.NewTextHandler(writer, &slog.HandlerOptions{
 		Level: level,
 		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
@@ -92,18 +88,11 @@ func NewHandler(w io.Writer, opts Options) slog.Handler {
 				a.Value = slog.StringValue(redact.Mask)
 				return a
 			}
-			if opts.RedactNetworkTargets && redact.NetworkTargetKey(a.Key) {
-				val := strings.TrimSpace(a.Value.String())
-				if val != "" && !redact.IsLoopbackLiteral(val) && !isSafeSourceAttr(a.Key, val) {
-					a.Value = slog.StringValue(redact.LiteralMask)
-				}
-				return a
-			}
 			if a.Key == slog.TimeKey || a.Key == slog.LevelKey {
 				return a
 			}
 			if text, ok := attrTextValue(a.Value); ok {
-				a.Value = slog.StringValue(RedactLine(text, opts.RedactNetworkTargets))
+				a.Value = slog.StringValue(RedactLine(text))
 			}
 			return a
 		},
@@ -115,18 +104,6 @@ func NewHandler(w io.Writer, opts Options) slog.Handler {
 		inner:            base,
 		defaultComponent: opts.Component,
 		sessionID:        opts.SessionID,
-	}
-}
-
-func isSafeSourceAttr(key, val string) bool {
-	if !strings.EqualFold(strings.TrimSpace(key), "source") {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(val)) {
-	case "user", "system", "desktop", "service", "session", "task", "update":
-		return true
-	default:
-		return false
 	}
 }
 
@@ -272,21 +249,16 @@ func (h *minLevelHandler) WithGroup(name string) slog.Handler {
 }
 
 // RedactLine applies the canonical line-level redaction used for log streams.
-func RedactLine(line string, redactNetworkTargets bool) string {
-	out := redact.Text(line)
-	if redactNetworkTargets {
-		out = redact.NetworkTargets(out)
-	}
-	return redact.UserPaths(out)
+func RedactLine(line string) string {
+	return redact.UserPaths(redact.Text(line))
 }
 
 type redactingWriter struct {
-	dst                  io.Writer
-	redactNetworkTargets bool
+	dst io.Writer
 }
 
 func (w redactingWriter) Write(p []byte) (int, error) {
-	line := RedactLine(string(p), w.redactNetworkTargets)
+	line := RedactLine(string(p))
 	n, err := io.WriteString(w.dst, line)
 	if err == nil && n != len(line) {
 		err = io.ErrShortWrite

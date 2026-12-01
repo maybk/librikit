@@ -84,9 +84,18 @@ func TestUnixRestrictPrivateFileAndBroadPermissions(t *testing.T) {
 		t.Fatalf("RestrictPrivateDir(symlink) err = %v, want os.ErrInvalid", err)
 	}
 
-	// MarkDataDirNoIndex 在类 Unix 平台为空操作，不写入多余占位标记文件。
+	// MarkDataDirNoIndex 在类 Unix 平台校验常规目录且不写入多余占位标记文件，同时拒绝文件、符号链接与不存在目录。
 	if err := MarkDataDirNoIndex(privDir); err != nil {
 		t.Fatalf("MarkDataDirNoIndex: %v", err)
+	}
+	if err := MarkDataDirNoIndex(path); !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("MarkDataDirNoIndex(file) err = %v, want os.ErrInvalid", err)
+	}
+	if err := MarkDataDirNoIndex(dirLink); !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("MarkDataDirNoIndex(symlink) err = %v, want os.ErrInvalid", err)
+	}
+	if err := MarkDataDirNoIndex(filepath.Join(dir, "missing-dir")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("MarkDataDirNoIndex(missing) err = %v, want os.ErrNotExist", err)
 	}
 	entries, err := os.ReadDir(privDir)
 	if err != nil {

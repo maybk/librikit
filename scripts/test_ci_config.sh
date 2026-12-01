@@ -150,6 +150,12 @@ if [ ! -f "$macos_verify_script" ] ||
 fi
 bash -n "$macos_verify_script"
 
+if ! grep -Fq -- '-- build/config.yml CHANGELOG.md' "$repo_root/scripts/prepare_release.sh" ||
+  ! grep -Fq -- '-- build/config.yml CHANGELOG.md' "$repo_root/docs/guide/release.md"; then
+  echo "release preparation script and guide must scope git commit to build/config.yml and CHANGELOG.md" >&2
+  exit 1
+fi
+
 if grep -Eq 'MACOSX_DEPLOYMENT_TARGET|mmacosx-version-min=' "$release_assets_workflow"; then
   echo "release-assets.yml must not duplicate hardcoded MACOSX_DEPLOYMENT_TARGET or -mmacosx-version-min (managed by Taskfile.yml)" >&2
   exit 1
@@ -270,9 +276,11 @@ for required in \
 done
 
 if ! grep -Fq 'rpm -qp --requires' "$release_assets_workflow" ||
-  ! grep -Fq 'postinst prerm' "$release_assets_workflow" ||
-  [ "$(grep -Fc 'sudo dpkg -i "dist/librikit-$APP_VERSION-linux-' "$release_assets_workflow" || true)" -ne 2 ]; then
-  echo "Linux release workflows must verify deb/rpm metadata and deb package install/remove lifecycle"
+  ! grep -Fq 'postinst postrm' "$release_assets_workflow" ||
+  ! grep -Fq '"postinstall scriptlet" "postuninstall scriptlet"' "$release_assets_workflow" ||
+  [ "$(grep -Fc 'sudo dpkg -i "dist/librikit-$APP_VERSION-linux-' "$release_assets_workflow" || true)" -ne 2 ] ||
+  [ "$(grep -Fc 'test ! -e /usr/share/applications/librikit.desktop' "$release_assets_workflow" || true)" -ne 2 ]; then
+  echo "Linux release workflows must verify deb/rpm metadata, postremove scriptlets, and deb package install/remove lifecycle"
   exit 1
 fi
 
@@ -294,6 +302,16 @@ if [ ! -f "$windows_taskfile" ] ||
   [ "$(grep -Fc 'makensis -INPUTCHARSET UTF8' "$windows_taskfile")" -ne 2 ] ||
   grep -E '^[[:space:]]*makensis([[:space:]]|$)' "$windows_taskfile" | grep -Fv 'makensis -INPUTCHARSET UTF8' >/dev/null; then
   echo "build/windows/Taskfile.yml must invoke makensis with -INPUTCHARSET UTF8 on all host platforms"
+  exit 1
+fi
+
+win_sign_installer_block="$(awk '
+  /^  sign:installer:$/ { flag = 1; next }
+  flag && /^  [^[:space:]#]/ { exit }
+  flag { print }
+' "$windows_taskfile")"
+if [ "$(grep -Fc "ARCH: '{{.ARCH | default ARCH}}'" <<<"$win_sign_installer_block")" -lt 2 ]; then
+  echo "build/windows/Taskfile.yml sign:installer must define and forward ARCH to create:nsis:installer" >&2
   exit 1
 fi
 
@@ -432,12 +450,17 @@ for required_nfpm in \
   'libgtk-4-1' \
   'libwebkitgtk-6.0-4' \
   'postinstall: "./build/linux/nfpm/scripts/postinstall.sh"' \
-  'preremove: "./build/linux/nfpm/scripts/preremove.sh"'; do
+  'postremove: "./build/linux/nfpm/scripts/postremove.sh"'; do
   if ! grep -Fq "$required_nfpm" "$nfpm_config"; then
     echo "build/linux/nfpm/nfpm.yaml is missing required deb/rpm metadata: $required_nfpm"
     exit 1
   fi
 done
+
+if grep -Fq 'preremove:' "$nfpm_config"; then
+  echo "build/linux/nfpm/nfpm.yaml must not declare preremove (cache refresh belongs in postremove after payload removal)" >&2
+  exit 1
+fi
 
 if grep -Fq '${GIT_COMMITTER_NAME}' "$nfpm_config"; then
   echo "build/linux/nfpm/nfpm.yaml must define a static maintainer instead of unexpanded GIT_COMMITTER_NAME"
@@ -446,11 +469,20 @@ fi
 
 for nfpm_script in \
   "$repo_root/build/linux/nfpm/scripts/postinstall.sh" \
-  "$repo_root/build/linux/nfpm/scripts/preremove.sh"; do
+  "$repo_root/build/linux/nfpm/scripts/postremove.sh"; do
   sh -n "$nfpm_script"
 done
-if ! grep -Fq 'upgrade|deconfigure|failed-upgrade|[1-9]*) exit 0 ;;' "$repo_root/build/linux/nfpm/scripts/preremove.sh"; then
-  echo "build/linux/nfpm/scripts/preremove.sh must match multi-digit RPM upgrade counts via [1-9]*" >&2
+if ! grep -Fq 'upgrade|failed-upgrade|abort-install|abort-upgrade|disappear|[1-9]*) exit 0 ;;' "$repo_root/build/linux/nfpm/scripts/postremove.sh" ||
+  ! grep -Fq 'update-desktop-database' "$repo_root/build/linux/nfpm/scripts/postremove.sh" ||
+  ! grep -Fq 'gtk-update-icon-cache' "$repo_root/build/linux/nfpm/scripts/postremove.sh"; then
+  echo "build/linux/nfpm/scripts/postremove.sh must skip upgrades and refresh desktop/icon caches on full removal" >&2
+  exit 1
+fi
+test ! -e "$repo_root/build/linux/nfpm/scripts/preinstall.sh"
+test ! -e "$repo_root/build/linux/nfpm/scripts/preremove.sh"
+bash -n "$repo_root/build/linux/appimage/build.sh"
+if grep -Fq 'mv "${APP_NAME}*.AppImage"' "$repo_root/build/linux/appimage/build.sh"; then
+  echo "build/linux/appimage/build.sh must not quote the glob wildcard when renaming AppImage" >&2
   exit 1
 fi
 
@@ -477,6 +509,14 @@ if ! grep -Fq 'test-platform:' "$ci_workflow" ||
   ! grep -Fq "version: ${golangci_lint_version}" "$ci_workflow" ||
   ! grep -Fq "go run golang.org/x/vuln/cmd/govulncheck@${govulncheck_version} ./..." "$ci_workflow"; then
   echo "ordinary CI must run golangci-lint (${golangci_lint_version}), govulncheck (${govulncheck_version}), and native macOS/Windows Go race tests on direct CI runs while skipping duplicate runs in Release/Rolling callers" >&2
+  exit 1
+fi
+
+ci_run_steps="$(grep -Ec '^[[:space:]]*run:' "$ci_workflow")"
+ci_bash_shells="$(grep -Ec '^[[:space:]]*shell:[[:space:]]*bash[[:space:]]*$' "$ci_workflow")"
+ci_strict_pipefail="$(grep -Fc 'set -euo pipefail' "$ci_workflow")"
+if [ "$ci_run_steps" -eq 0 ] || [ "$ci_bash_shells" -ne "$ci_run_steps" ] || [ "$ci_strict_pipefail" -ne "$ci_run_steps" ]; then
+  echo "every run step in .github/workflows/ci.yml must declare shell: bash and set -euo pipefail (run=${ci_run_steps}, bash=${ci_bash_shells}, pipefail=${ci_strict_pipefail})" >&2
   exit 1
 fi
 

@@ -531,7 +531,7 @@ jobs:
             echo "deb package has unexpected architecture" >&2
             exit 1
           fi
-          for required_dep in libgtk-4-1 libwebkitgtk-6.0-4 librsvg2-common postinst prerm; do
+          for required_dep in libgtk-4-1 libwebkitgtk-6.0-4 librsvg2-common postinst postrm; do
             if ! grep -Fq "$required_dep" <<<"$deb_info"; then
               echo "deb package is missing dependency or maintainer script: $required_dep" >&2
               exit 1
@@ -566,7 +566,7 @@ jobs:
             fi
           done
           rpm_scripts="$(rpm -qp --scripts "dist/librikit-$APP_VERSION-linux-amd64.rpm")"
-          for required_script in postinstall preuninstall; do
+          for required_script in "postinstall scriptlet" "postuninstall scriptlet"; do
             if ! grep -Fq "$required_script" <<<"$rpm_scripts"; then
               echo "rpm package is missing scriptlet: $required_script" >&2
               exit 1
@@ -594,6 +594,7 @@ jobs:
           test -f /usr/share/applications/librikit.desktop
           sudo dpkg -r librikit
           test ! -e /usr/bin/librikit
+          test ! -e /usr/share/applications/librikit.desktop
 
       - name: Smoke-test Linux amd64 binary under xvfb
         shell: bash
@@ -724,7 +725,7 @@ jobs:
             echo "deb package has unexpected architecture" >&2
             exit 1
           fi
-          for required_dep in libgtk-4-1 libwebkitgtk-6.0-4 librsvg2-common postinst prerm; do
+          for required_dep in libgtk-4-1 libwebkitgtk-6.0-4 librsvg2-common postinst postrm; do
             if ! grep -Fq "$required_dep" <<<"$deb_info"; then
               echo "deb package is missing dependency or maintainer script: $required_dep" >&2
               exit 1
@@ -759,7 +760,7 @@ jobs:
             fi
           done
           rpm_scripts="$(rpm -qp --scripts "dist/librikit-$APP_VERSION-linux-arm64.rpm")"
-          for required_script in postinstall preuninstall; do
+          for required_script in "postinstall scriptlet" "postuninstall scriptlet"; do
             if ! grep -Fq "$required_script" <<<"$rpm_scripts"; then
               echo "rpm package is missing scriptlet: $required_script" >&2
               exit 1
@@ -787,6 +788,7 @@ jobs:
           test -f /usr/share/applications/librikit.desktop
           sudo dpkg -r librikit
           test ! -e /usr/bin/librikit
+          test ! -e /usr/share/applications/librikit.desktop
 
       - name: Smoke-test Linux arm64 binary under xvfb
         shell: bash

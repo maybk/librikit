@@ -71,24 +71,26 @@ func SyncDir(string) error {
 	return nil
 }
 
-// MarkDataDirNoIndex 在 Windows 上为应用数据根目录设置 FILE_ATTRIBUTE_NOT_CONTENT_INDEXED，
-// 阻止 SearchIndexer 全文扫描内部章节与缓存文件（NTFS 会自动继承给其下新建目录与文件）。
+// MarkDataDirNoIndex 在 Windows 上为常规数据目录幂等设置 FILE_ATTRIBUTE_NOT_CONTENT_INDEXED，
+// 阻止 SearchIndexer 全文扫描内部章节、配置与缓存文件（NTFS 会自动继承给其下新建目录与文件），拒绝非目录与重解析点。
 func MarkDataDirNoIndex(dir string) error {
 	p, err := windows.UTF16PtrFromString(dir)
 	if err != nil {
-		return nil
+		return mapWindowsPathError("open", dir, err)
 	}
 	attrs, err := windows.GetFileAttributes(p)
 	if err != nil {
-		return nil
+		return mapWindowsPathError("stat", dir, err)
 	}
 	if attrs&windows.FILE_ATTRIBUTE_DIRECTORY == 0 || attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return nil
+		return &os.PathError{Op: "open", Path: dir, Err: os.ErrInvalid}
 	}
 	if attrs&windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED != 0 {
 		return nil
 	}
-	_ = windows.SetFileAttributes(p, attrs|windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)
+	if err := windows.SetFileAttributes(p, attrs|windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED); err != nil {
+		return mapWindowsPathError("chmod", dir, err)
+	}
 	return nil
 }
 
