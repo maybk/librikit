@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { RotateCcw, Trash2 } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
@@ -12,25 +12,41 @@ import type { TrashedChapter } from '@/types/workbench'
 
 const open = defineModel<boolean>('open', { required: true })
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     items: readonly TrashedChapter[]
     busy?: boolean
+    restoreChapters?: (chapterIds: string[]) => Promise<boolean> | void
+    emptyTrash?: () => Promise<boolean> | void
   }>(),
-  { busy: false },
+  { busy: false, restoreChapters: undefined, emptyTrash: undefined },
 )
-
-const emit = defineEmits<{
-  restore: [chapterIds: string[]]
-  'empty-trash': []
-}>()
 
 const now = useRelativeNow()
 const confirmEmptyOpen = ref(false)
+const emptying = ref(false)
+const restoring = ref(false)
+const isBusy = computed(() => props.busy || emptying.value || restoring.value)
 
-const handleConfirmEmpty = () => {
-  confirmEmptyOpen.value = false
-  emit('empty-trash')
+const handleRestore = async (chapterIds: string[]) => {
+  if (isBusy.value || !props.restoreChapters) return
+  restoring.value = true
+  try {
+    await props.restoreChapters(chapterIds)
+  } finally {
+    restoring.value = false
+  }
+}
+
+const handleConfirmEmpty = async () => {
+  if (isBusy.value || !props.emptyTrash) return
+  emptying.value = true
+  try {
+    const ok = await props.emptyTrash()
+    if (ok !== false) confirmEmptyOpen.value = false
+  } finally {
+    emptying.value = false
+  }
 }
 </script>
 
@@ -39,7 +55,7 @@ const handleConfirmEmpty = () => {
     v-model:open="open"
     :title="t('workbench.trash.title')"
     :description="t('workbench.trash.desc')"
-    :busy="busy"
+    :busy="isBusy"
     size="md"
     data-testid="outline-trash-dialog"
   >
@@ -76,9 +92,9 @@ const handleConfirmEmpty = () => {
           type="button"
           variant="outline"
           size="xs"
-          :disabled="busy"
+          :disabled="isBusy"
           :data-testid="`trash-restore-${item.id}`"
-          @click="emit('restore', [item.id])"
+          @click="handleRestore([item.id])"
         >
           <RotateCcw class="size-3" aria-hidden="true" />
           <span>{{ t('workbench.trash.restoreBtn') }}</span>
@@ -93,7 +109,7 @@ const handleConfirmEmpty = () => {
           type="button"
           variant="ghost"
           size="sm"
-          :disabled="busy"
+          :disabled="isBusy"
           data-testid="trash-empty-btn"
           class="text-tone-danger-fg hover:bg-tone-danger-soft hover:text-tone-danger-fg"
           @click="confirmEmptyOpen = true"
@@ -109,14 +125,14 @@ const handleConfirmEmpty = () => {
             type="button"
             variant="outline"
             size="sm"
-            :disabled="busy"
+            :disabled="isBusy"
             data-testid="trash-restore-all-btn"
-            @click="emit('restore', [])"
+            @click="handleRestore([])"
           >
             <RotateCcw class="size-3.5" aria-hidden="true" />
             <span>{{ t('workbench.trash.restoreAllBtn') }}</span>
           </AppButton>
-          <AppButton type="button" size="sm" :disabled="busy" @click="open = false">
+          <AppButton type="button" size="sm" :disabled="isBusy" @click="open = false">
             {{ t('common.close') }}
           </AppButton>
         </div>
@@ -130,6 +146,9 @@ const handleConfirmEmpty = () => {
     :description="t('workbench.trash.emptyConfirmDesc', { count: String(items.length) })"
     :confirm-text="t('workbench.trash.emptyTrashBtn')"
     variant="destructive"
+    :busy="isBusy"
+    :confirm-disabled="items.length === 0"
+    :close-on-confirm="false"
     confirm-test-id="trash-empty-confirm-btn"
     @confirm="handleConfirmEmpty"
   />

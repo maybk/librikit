@@ -12,3 +12,4 @@
 - `RecipeEditor.vue`：完整配方编辑器，复用五步表单组件并提示失效引用。
 - `ImportPreviewDialog.vue`：支持 LibriKit 预设包与 Legado JSON 的预检导入弹窗。
 - `ExportPresetDialog.vue`：导出预设 JSON 预览与一键复制弹窗。
+- `PresetDialogs.vue`：恢复内置默认与删除预设的二次确认弹窗。

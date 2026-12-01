@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { presetApi } from '@/api/presets'
 import { router } from '@/router'
 import { useBatchStore } from '@/stores/useBatchStore'
 import { useMergeStore } from '@/stores/useMergeStore'
@@ -115,5 +116,158 @@ describe('Merge, Batch, Tasks, and Presets views', () => {
     await wrapper.find('[data-testid="preset-duplicate-btn"]').trigger('click')
     await flushPromises()
     expect(presetsStore.rules.length).toBe(before + 1)
+
+    wrapper.unmount()
+  })
+
+  it('shows inline reason when BatchView custom output path is empty and clears it once filled', async () => {
+    const presetsStore = usePresetsStore()
+    await presetsStore.loadAll()
+    const batchStore = useBatchStore()
+    batchStore.clear()
+    await batchStore.addPaths(['/books/a.txt'])
+    batchStore.useCustomOutput = true
+    batchStore.outputMode = 'custom'
+    batchStore.outputPath = ''
+
+    const wrapper = mount(BatchView)
+    await flushPromises()
+    try {
+      expect(wrapper.find('[data-testid="batch-custom-output-hint"]').exists()).toBe(true)
+      expect(
+        wrapper.get<HTMLButtonElement>('[data-testid="batch-start-btn"]').element.disabled,
+      ).toBe(true)
+
+      batchStore.outputPath = '/exports/custom'
+      await flushPromises()
+      expect(wrapper.find('[data-testid="batch-custom-output-hint"]').exists()).toBe(false)
+      expect(
+        wrapper.get<HTMLButtonElement>('[data-testid="batch-start-btn"]').element.disabled,
+      ).toBe(false)
+    } finally {
+      wrapper.unmount()
+      batchStore.useCustomOutput = false
+      batchStore.outputPath = ''
+      batchStore.clear()
+    }
+  })
+
+  it('locks PresetsView delete and restore confirm dialogs during async work and keeps delete open on failure', async () => {
+    await router.push({ name: 'presets', params: { tab: 'rules' } })
+    const presetsStore = usePresetsStore()
+    await presetsStore.loadAll()
+    const created = await presetsStore.duplicateItem(presetsStore.rules[0]!.id)
+    expect(created).not.toBeNull()
+
+    const wrapper = mount(PresetsView, { attachTo: document.body })
+    await flushPromises()
+
+    let resolveDelete!: () => void
+    let rejectDelete!: (err: Error) => void
+    const deleteSpy = vi
+      .spyOn(presetApi, 'delete')
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_, reject) => {
+            rejectDelete = reject
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveDelete = resolve
+          }),
+      )
+
+    let resolveRestore!: () => void
+    const restoreSpy = vi.spyOn(presetApi, 'restoreDefaults').mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRestore = resolve
+        }),
+    )
+
+    try {
+      const deleteRowBtn = wrapper.get(
+        `[data-testid="preset-item-${created!.id}"] [data-testid="preset-delete-btn"]`,
+      )
+      await deleteRowBtn.trigger('click')
+      await flushPromises()
+
+      const deleteConfirmBtn = document.body.querySelector<HTMLButtonElement>(
+        '[data-testid="presets-delete-confirm"]',
+      )!
+      expect(deleteConfirmBtn.textContent?.trim()).toBe('删除预设')
+      deleteConfirmBtn.click()
+      await wrapper.vm.$nextTick()
+      expect(deleteConfirmBtn.disabled).toBe(true)
+
+      // Deletion failure keeps confirmation dialog open so user keeps context.
+      rejectDelete(new Error('in use'))
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="presets-delete-confirm"]')).not.toBeNull()
+      expect(deleteConfirmBtn.disabled).toBe(false)
+
+      // Retry succeeds and closes dialog.
+      deleteConfirmBtn.click()
+      await wrapper.vm.$nextTick()
+      resolveDelete()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="presets-delete-confirm"]')).toBeNull()
+
+      // Restore defaults confirmation locks while in flight and closes on success.
+      await wrapper.get('[data-testid="presets-restore-btn"]').trigger('click')
+      await flushPromises()
+      const restoreConfirmBtn = document.body.querySelector<HTMLButtonElement>(
+        '[data-testid="presets-restore-confirm"]',
+      )!
+      restoreConfirmBtn.click()
+      await wrapper.vm.$nextTick()
+      expect(restoreConfirmBtn.disabled).toBe(true)
+
+      resolveRestore()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="presets-restore-confirm"]')).toBeNull()
+
+      // ImportPreviewDialog invalidates stale preview entries if raw JSON is edited after parsing.
+      await wrapper.get('[data-testid="presets-import-btn"]').trigger('click')
+      await flushPromises()
+      const textarea = document.body.querySelector<HTMLTextAreaElement>(
+        '[data-testid="preset-import-textarea"]',
+      )!
+      const sampleJson = JSON.stringify({
+        schema: 'librikit/preset',
+        version: 1,
+        kind: 'rule',
+        id: 'custom:test-import',
+        name: 'Test Import Rule',
+        enabled: true,
+        pattern: '^Chapter \\d+',
+      })
+      textarea.value = sampleJson
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      await wrapper.vm.$nextTick()
+
+      document.body
+        .querySelector<HTMLButtonElement>('[data-testid="preset-import-parse-btn"]')!
+        .click()
+      await flushPromises()
+      const importConfirmBtn = document.body.querySelector<HTMLButtonElement>(
+        '[data-testid="preset-import-confirm-btn"]',
+      )!
+      expect(importConfirmBtn.disabled).toBe(false)
+
+      // Editing JSON after preview clears stale preview and disables confirm until re-parsed.
+      textarea.value = `${sampleJson} `
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      await wrapper.vm.$nextTick()
+      expect(importConfirmBtn.disabled).toBe(true)
+      expect(document.body.querySelector('[data-testid="preset-import-preview-list"]')).toBeNull()
+    } finally {
+      deleteSpy.mockRestore()
+      restoreSpy.mockRestore()
+      wrapper.unmount()
+      document.body.innerHTML = ''
+    }
   })
 })

@@ -15,16 +15,17 @@ const props = defineProps<{
   diff: ChapterDiff | null
   loading: boolean
   reverting: boolean
+  revertChapter?: () => Promise<boolean>
 }>()
 
 const emit = defineEmits<{
   'revert-hunk': [hunkIndex: number]
-  'revert-chapter': []
   close: []
 }>()
 
 const showSlowLoading = useDelayedLoading(() => props.loading)
 const revertConfirmOpen = ref(false)
+const revertSubmitting = ref(false)
 
 const chapterTitle = computed(() => formatChapterTitle(props.chapter, props.diff?.currentTitle))
 
@@ -76,9 +77,15 @@ const spanClass = (op: DiffOp): string => {
   return ''
 }
 
-const confirmRevertAll = () => {
-  revertConfirmOpen.value = false
-  emit('revert-chapter')
+const confirmRevertAll = async () => {
+  if (revertSubmitting.value || props.reverting || !props.revertChapter) return
+  revertSubmitting.value = true
+  try {
+    const ok = await props.revertChapter()
+    if (ok) revertConfirmOpen.value = false
+  } finally {
+    revertSubmitting.value = false
+  }
 }
 </script>
 
@@ -273,6 +280,8 @@ const confirmRevertAll = () => {
       :description="t('workbench.diff.revertConfirmDesc', { title: chapterTitle })"
       :confirm-text="t('workbench.diff.revertConfirmBtn')"
       variant="destructive"
+      :busy="revertSubmitting || reverting"
+      :close-on-confirm="false"
       confirm-test-id="chapter-diff-revert-confirm-btn"
       @confirm="confirmRevertAll"
     />

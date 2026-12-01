@@ -16,6 +16,8 @@ import { useNoticeStore } from '@/stores/useNoticeStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import type { UpdateInfo, UpdateState } from '@/types/update'
 
+const UPDATE_CHECK_NOTICE_KEY = 'update:check'
+
 export const useUpdateStore = defineStore('update', () => {
   const noticeStore = useNoticeStore()
   const settingsStore = useSettingsStore()
@@ -122,17 +124,24 @@ export const useUpdateStore = defineStore('update', () => {
         const latest = await loadState()
         if (inline) {
           if (latest.info?.hasUpdate) {
+            noticeStore.dismissByKey(UPDATE_CHECK_NOTICE_KEY)
             await openUpdater()
           } else if (latest.phase === 'noRelease' || checked.noPublishedRelease) {
-            noticeStore.showInfo(t('settings.about.noPublishedRelease'))
+            noticeStore.showInfo(t('settings.about.noPublishedRelease'), {
+              replaceKey: UPDATE_CHECK_NOTICE_KEY,
+            })
           } else if (latest.phase === 'upToDate') {
+            noticeStore.dismissByKey(UPDATE_CHECK_NOTICE_KEY)
             markUpToDateFeedback()
           }
         }
         return checked
       } catch (err) {
         if (inline) {
-          noticeStore.showError(err, t('settings.about.checkFailed'))
+          noticeStore.showError(err, {
+            title: t('settings.about.checkFailed'),
+            replaceKey: UPDATE_CHECK_NOTICE_KEY,
+          })
         }
         return null
       } finally {

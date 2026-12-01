@@ -12,8 +12,7 @@ import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useMeasuredVirtualizer } from '@/composables/useMeasuredVirtualizer'
 import { t } from '@/lib/i18n'
 import { formatBytes, formatCount } from '@/presentation/format'
-import type { OutputPreviewTarget } from '@/stores/helpers/workbenchPreview'
-import type { OutputPreviewResult, PlannedFile } from '@/types/workbench'
+import type { OutputPreviewResult, OutputPreviewTarget, PlannedFile } from '@/types/workbench'
 
 const props = withDefaults(
   defineProps<{

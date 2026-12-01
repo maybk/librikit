@@ -1,5 +1,5 @@
 import { nextTick } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import OutputPreview from '@/components/workbench/OutputPreview.vue'
 import type { PlanPreview } from '@/types/workbench'
@@ -54,6 +54,67 @@ describe('OutputPreview', () => {
       expect(wrapper.emitted('preview-file')).toEqual([[{ fileIndex: 1, isToc: false }]])
     } finally {
       wrapper.unmount()
+    }
+  })
+
+  it('locks SaveRecipeDialog while saving, preserves input on failure, and closes on success', async () => {
+    let resolveSave!: (ok: boolean) => void
+    const saveRecipe = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveSave = resolve
+        }),
+    )
+    const wrapper = mount(OutputPreview, {
+      attachTo: document.body,
+      props: {
+        plan: makeLargePlan(2),
+        canExecute: true,
+        defaultRecipeName: '默认配方',
+        saveRecipe,
+      },
+    })
+    try {
+      await wrapper.get('[data-testid="workbench-save-recipe-btn"]').trigger('click')
+      await flushPromises()
+
+      const input = document.body.querySelector<HTMLInputElement>(
+        '[data-testid="save-recipe-name-input"]',
+      )!
+      const confirmBtn = document.body.querySelector<HTMLButtonElement>(
+        '[data-testid="save-recipe-confirm-btn"]',
+      )!
+      expect(input.value).toBe('默认配方')
+
+      input.value = '我的精校配方'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await nextTick()
+
+      confirmBtn.click()
+      await nextTick()
+      expect(saveRecipe).toHaveBeenCalledWith('我的精校配方')
+      expect(confirmBtn.disabled).toBe(true)
+      expect(input.disabled).toBe(true)
+
+      // Failure keeps dialog open with user input intact.
+      resolveSave(false)
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="save-recipe-name-input"]')).not.toBeNull()
+      expect(
+        document.body.querySelector<HTMLInputElement>('[data-testid="save-recipe-name-input"]')
+          ?.value,
+      ).toBe('我的精校配方')
+      expect(confirmBtn.disabled).toBe(false)
+
+      // Retry succeeds and closes dialog.
+      confirmBtn.click()
+      await nextTick()
+      resolveSave(true)
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="save-recipe-name-input"]')).toBeNull()
+    } finally {
+      wrapper.unmount()
+      document.body.innerHTML = ''
     }
   })
 })

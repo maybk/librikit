@@ -2,16 +2,13 @@
 import { computed, ref, useTemplateRef } from 'vue'
 import { BookmarkPlus, ChevronDown, ChevronUp, Eye, Loader2, Play } from '@lucide/vue'
 import { useVirtualizer, type VirtualItem } from '@tanstack/vue-virtual'
-import AppInput from '@/components/base/AppInput.vue'
 import AppButton from '@/components/base/button/AppButton.vue'
-import AppDialog from '@/components/common/AppDialog.vue'
-import FieldGroup from '@/components/common/FieldGroup.vue'
 import InlineAlert from '@/components/common/InlineAlert.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
+import SaveRecipeDialog from '@/components/workbench/SaveRecipeDialog.vue'
 import { t } from '@/lib/i18n'
 import { formatBytes, formatCount } from '@/presentation/format'
-import type { OutputPreviewTarget } from '@/stores/helpers/workbenchPreview'
-import type { PlanPreview } from '@/types/workbench'
+import type { OutputPreviewTarget, PlanPreview } from '@/types/workbench'
 
 const props = withDefaults(
   defineProps<{
@@ -20,36 +17,28 @@ const props = withDefaults(
     canExecute: boolean
     executing?: boolean
     defaultRecipeName?: string
+    saveRecipe?: (name: string) => Promise<boolean>
   }>(),
   {
     plan: null,
     blockingMessage: null,
     executing: false,
     defaultRecipeName: '',
+    saveRecipe: undefined,
   },
 )
 
 const emit = defineEmits<{
   execute: []
-  'save-recipe': [name: string]
   'preview-file': [target: OutputPreviewTarget]
 }>()
 
 const expanded = ref(false)
 const saveDialogOpen = ref(false)
-const recipeName = ref('')
 const listScrollRef = useTemplateRef<HTMLElement>('listScrollRef')
 
 const openSaveDialog = () => {
-  recipeName.value = props.defaultRecipeName || ''
   saveDialogOpen.value = true
-}
-
-const confirmSaveRecipe = () => {
-  const trimmed = recipeName.value.trim()
-  if (!trimmed) return
-  emit('save-recipe', trimmed)
-  saveDialogOpen.value = false
 }
 
 const plannedRows = computed(() =>
@@ -242,33 +231,10 @@ const virtualPlannedRows = computed(() => {
       </div>
     </div>
 
-    <AppDialog
+    <SaveRecipeDialog
       v-model:open="saveDialogOpen"
-      :title="t('workbench.outputBar.saveRecipeTitle')"
-      :description="t('workbench.outputBar.saveRecipeDesc')"
-      size="sm"
-    >
-      <FieldGroup :label="t('workbench.outputBar.saveRecipeNameLabel')" vertical>
-        <AppInput
-          v-model="recipeName"
-          data-testid="save-recipe-name-input"
-          :placeholder="t('workbench.outputBar.saveRecipeNamePlaceholder')"
-          @keydown.enter.prevent="confirmSaveRecipe"
-        />
-      </FieldGroup>
-      <template #footer>
-        <AppButton variant="outline" size="sm" @click="saveDialogOpen = false">
-          {{ t('common.cancel') }}
-        </AppButton>
-        <AppButton
-          size="sm"
-          :disabled="!recipeName.trim()"
-          data-testid="save-recipe-confirm-btn"
-          @click="confirmSaveRecipe"
-        >
-          {{ t('common.save') }}
-        </AppButton>
-      </template>
-    </AppDialog>
+      :default-name="defaultRecipeName"
+      :save-recipe="saveRecipe"
+    />
   </footer>
 </template>

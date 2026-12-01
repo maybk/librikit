@@ -242,4 +242,18 @@ describe('usePresetsStore', () => {
     await slow
     expect(store.items).toEqual([freshItem])
   })
+
+  it('reuses a single presets:mutation toast slot across rapid consecutive preset actions', async () => {
+    const store = usePresetsStore()
+    const notice = useNoticeStore()
+    notice.dismiss()
+    await store.loadAll()
+
+    const copy = await store.duplicateItem(store.rules[0]!.id)
+    expect(copy).not.toBeNull()
+    expect(await store.deleteItem(copy!.id)).toBe(true)
+
+    const presetNotices = notice.notices.filter((n) => n.replaceKey === 'presets:mutation')
+    expect(presetNotices).toHaveLength(1)
+  })
 })

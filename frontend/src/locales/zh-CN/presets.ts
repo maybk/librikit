@@ -42,7 +42,7 @@ export const presets = {
     conflictLabel: '重名冲突处理',
     conflictRename: '重命名保留两者',
     conflictSkip: '跳过重名项',
-    confirmBtn: '确认导入 ({count})',
+    confirmBtn: '导入 ({count})',
     statusNew: '新增',
     statusConflict: '重名',
     statusInvalid: '无效',
@@ -62,6 +62,7 @@ export const presets = {
   deleteConfirm: {
     title: '删除预设？',
     description: '将永久删除「{name}」且无法撤销；若有配方引用了该预设，对应配方将标记引用缺失。',
+    confirmBtn: '删除预设',
   },
   builtin: {
     cleanDefault: '标准基础清洗',

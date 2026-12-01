@@ -13,14 +13,11 @@ withDefaults(
     summary: OutlineSummary
     trashedChapters: readonly TrashedChapter[]
     busy?: boolean
+    restoreChapters?: (chapterIds: string[]) => Promise<boolean> | void
+    emptyTrash?: () => Promise<boolean> | void
   }>(),
-  { busy: false },
+  { busy: false, restoreChapters: undefined, emptyTrash: undefined },
 )
-
-const emit = defineEmits<{
-  'restore-chapters': [chapterIds: string[]]
-  'empty-trash': []
-}>()
 
 const trashDialogOpen = ref(false)
 </script>
@@ -60,8 +57,8 @@ const trashDialogOpen = ref(false)
       v-model:open="trashDialogOpen"
       :items="trashedChapters"
       :busy="busy"
-      @restore="emit('restore-chapters', $event)"
-      @empty-trash="emit('empty-trash')"
+      :restore-chapters="restoreChapters"
+      :empty-trash="emptyTrash"
     />
   </div>
 </template>

@@ -140,4 +140,23 @@ describe('settings save queue and cross-window revision guard', () => {
       settings.stopWatching()
     }
   })
+
+  it('replaces repeated save errors in the settings:save slot and dismisses them once a subsequent save succeeds', async () => {
+    const settings = useSettingsStore()
+    const notice = useNoticeStore()
+    notice.dismiss()
+
+    vi.spyOn(settingsApi, 'updateSettings')
+      .mockRejectedValueOnce(new Error('disk full 1'))
+      .mockRejectedValueOnce(new Error('disk full 2'))
+
+    expect(await settings.saveSettings({ theme: 'dark' })).toBe(false)
+    expect(await settings.saveSettings({ accent: 'ink' })).toBe(false)
+    const saveNotices = notice.notices.filter((n) => n.replaceKey === 'settings:save')
+    expect(saveNotices).toHaveLength(1)
+    expect(saveNotices[0]?.message).toContain('disk full 2')
+
+    expect(await settings.saveSettings({ theme: 'light' })).toBe(true)
+    expect(notice.notices.some((n) => n.replaceKey === 'settings:save')).toBe(false)
+  })
 })

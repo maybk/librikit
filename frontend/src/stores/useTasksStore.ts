@@ -12,6 +12,8 @@ function sortTasks(list: readonly TaskRecord[]): TaskRecord[] {
   return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
+const TASKS_ACTION_NOTICE_KEY = 'tasks:action'
+
 export const useTasksStore = defineStore('tasks', () => {
   const noticeStore = useNoticeStore()
   const systemStore = useSystemStore()
@@ -119,7 +121,10 @@ export const useTasksStore = defineStore('tasks', () => {
       const updated = await taskApi.cancel(id)
       upsertTask(updated)
     } catch (err) {
-      noticeStore.showError(err, t('tasks.notices.cancelFailed'))
+      noticeStore.showError(err, {
+        title: t('tasks.notices.cancelFailed'),
+        replaceKey: TASKS_ACTION_NOTICE_KEY,
+      })
     }
   }
 
@@ -127,9 +132,14 @@ export const useTasksStore = defineStore('tasks', () => {
     try {
       const updated = await taskApi.retry(id)
       upsertTask(updated)
-      noticeStore.showInfo(t('tasks.notices.requeued'))
+      noticeStore.showInfo(t('tasks.notices.requeued'), {
+        replaceKey: TASKS_ACTION_NOTICE_KEY,
+      })
     } catch (err) {
-      noticeStore.showError(err, t('tasks.notices.retryFailed'))
+      noticeStore.showError(err, {
+        title: t('tasks.notices.retryFailed'),
+        replaceKey: TASKS_ACTION_NOTICE_KEY,
+      })
     }
   }
 
@@ -138,7 +148,10 @@ export const useTasksStore = defineStore('tasks', () => {
       await taskApi.delete(id)
       tasks.value = tasks.value.filter((item) => item.id !== id)
     } catch (err) {
-      noticeStore.showError(err, t('tasks.notices.deleteFailed'))
+      noticeStore.showError(err, {
+        title: t('tasks.notices.deleteFailed'),
+        replaceKey: TASKS_ACTION_NOTICE_KEY,
+      })
     }
   }
 
@@ -147,11 +160,16 @@ export const useTasksStore = defineStore('tasks', () => {
       const removed = await taskApi.clearFinished()
       tasks.value = tasks.value.filter((item) => !TERMINAL_STATUSES.has(item.status))
       if (removed > 0) {
-        noticeStore.showSuccess(t('tasks.notices.clearedFinished', { count: String(removed) }))
+        noticeStore.showSuccess(t('tasks.notices.clearedFinished', { count: String(removed) }), {
+          replaceKey: TASKS_ACTION_NOTICE_KEY,
+        })
       }
       return removed
     } catch (err) {
-      noticeStore.showError(err, t('tasks.notices.clearFailed'))
+      noticeStore.showError(err, {
+        title: t('tasks.notices.clearFailed'),
+        replaceKey: TASKS_ACTION_NOTICE_KEY,
+      })
       return 0
     }
   }

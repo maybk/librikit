@@ -98,6 +98,7 @@ const handleConfirm = () => {
           :variant="variant"
           size="sm"
           :disabled="busy || confirmDisabled"
+          :aria-busy="busy || undefined"
           :data-testid="confirmTestId"
           @click="handleConfirm"
         >

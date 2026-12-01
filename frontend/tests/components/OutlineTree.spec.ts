@@ -35,6 +35,10 @@ interface OutlineTreeMountProps {
   selectedChapterId?: string | null
   selectedChapterIds?: readonly string[]
   batchSelectMode?: boolean
+  deleteChapters?: (chapterIds: string[]) => Promise<boolean> | void
+  revertChapter?: (chapterId: string) => Promise<boolean> | void
+  restoreChapters?: (chapterIds: string[]) => Promise<boolean> | void
+  emptyTrash?: () => Promise<boolean> | void
 }
 
 describe('OutlineTree virtualization, right-click delete, trash, and keyboard interactions', () => {
@@ -130,45 +134,50 @@ describe('OutlineTree virtualization, right-click delete, trash, and keyboard in
   })
 
   it('deletes single chapter immediately, confirms batch delete, enforces last-chapter guard, and clears multi-select on Escape', async () => {
-    const wrapper = await mountTree({ batchSelectMode: false })
+    const deleteChapters = vi.fn(async () => true)
+    const wrapper = await mountTree({ batchSelectMode: false, deleteChapters })
     const secondBtn = wrapper.find(`[${OUTLINE_SELECT_ATTR}="ch-2"]`)
 
-    // Shift+Delete is ignored; plain Delete emits immediate single-chapter delete.
+    // Shift+Delete is ignored; plain Delete triggers immediate single-chapter delete.
     await secondBtn.trigger('keydown', { key: 'Delete', shiftKey: true })
-    expect(wrapper.emitted('delete-chapters')).toBeUndefined()
+    expect(deleteChapters).not.toHaveBeenCalled()
     await secondBtn.trigger('keydown', { key: 'Delete' })
-    expect(wrapper.emitted('delete-chapters')).toEqual([[['ch-2']]])
+    expect(deleteChapters).toHaveBeenNthCalledWith(1, ['ch-2'])
 
-    // Multi-selection Delete opens destructive ConfirmDialog before emitting delete-chapters.
+    // Multi-selection Delete opens destructive ConfirmDialog before calling deleteChapters.
     await wrapper.setProps({ selectedChapterIds: ['ch-1', 'ch-2', 'ch-3'] })
     await secondBtn.trigger('keydown', { key: 'Backspace' })
     await flushPromises()
-    expect(wrapper.emitted('delete-chapters')).toHaveLength(1)
+    expect(deleteChapters).toHaveBeenCalledTimes(1)
     const confirmBtn = document.body.querySelector<HTMLButtonElement>(
       '[data-testid="outline-delete-batch-confirm-btn"]',
     )
     expect(confirmBtn).not.toBeNull()
     confirmBtn!.click()
     await flushPromises()
-    expect(wrapper.emitted('delete-chapters')?.[1]).toEqual([['ch-1', 'ch-2', 'ch-3']])
+    expect(deleteChapters).toHaveBeenNthCalledWith(2, ['ch-1', 'ch-2', 'ch-3'])
 
     // Escape clears multi-selection.
     await secondBtn.trigger('keydown', { key: 'Escape' })
     expect(wrapper.emitted('clear-multi')).toHaveLength(1)
 
-    // Last-chapter guard: selecting ALL chapters disables batch delete & ignores Delete key.
+    // Last-chapter guard: selecting ALL chapters disables batch delete, renders inline hint, & ignores Delete key.
     await wrapper.setProps({ selectedChapterIds: ['ch-1', 'ch-2', 'ch-3', 'ch-4'] })
     await nextTick()
     const batchDeleteBtn = wrapper.find<HTMLButtonElement>(
       '[data-testid="outline-delete-selected-btn"]',
     )
     expect(batchDeleteBtn.element.disabled).toBe(true)
+    expect(wrapper.find('[data-testid="outline-delete-last-hint"]').exists()).toBe(true)
     await secondBtn.trigger('keydown', { key: 'Delete' })
     await flushPromises()
-    expect(wrapper.emitted('delete-chapters')).toHaveLength(2)
+    expect(deleteChapters).toHaveBeenCalledTimes(2)
   })
 
   it('opens right-click context menu for single and multi-selected chapters and manages trash dialog', async () => {
+    const deleteChapters = vi.fn(async () => true)
+    const restoreChapters = vi.fn(async () => true)
+    const emptyTrash = vi.fn(async () => true)
     const trashed: TrashedChapter[] = [
       {
         ...makeChapter(9),
@@ -176,7 +185,12 @@ describe('OutlineTree virtualization, right-click delete, trash, and keyboard in
         originalIndex: 1,
       },
     ]
-    const wrapper = await mountTree({ trashedChapters: trashed })
+    const wrapper = await mountTree({
+      trashedChapters: trashed,
+      deleteChapters,
+      restoreChapters,
+      emptyTrash,
+    })
 
     // Right-click a single row -> context menu shows Rename, Attach Prev/Next, and Delete Chapter.
     await wrapper
@@ -189,7 +203,7 @@ describe('OutlineTree virtualization, right-click delete, trash, and keyboard in
     expect(deleteItem).not.toBeNull()
     deleteItem!.click()
     await flushPromises()
-    expect(wrapper.emitted('delete-chapters')).toEqual([[['ch-2']]])
+    expect(deleteChapters).toHaveBeenCalledWith(['ch-2'])
 
     // Right-click while multi-selected -> context menu switches to multi-select actions.
     await wrapper.setProps({ selectedChapterIds: ['ch-1', 'ch-2'] })
@@ -210,7 +224,7 @@ describe('OutlineTree virtualization, right-click delete, trash, and keyboard in
     expect(document.body.querySelector('[data-testid="outline-trash-dialog"]')).not.toBeNull()
     document.body.querySelector<HTMLButtonElement>('[data-testid="trash-restore-ch-9"]')!.click()
     await flushPromises()
-    expect(wrapper.emitted('restore-chapters')).toEqual([[['ch-9']]])
+    expect(restoreChapters).toHaveBeenCalledWith(['ch-9'])
 
     document.body.querySelector<HTMLButtonElement>('[data-testid="trash-empty-btn"]')!.click()
     await flushPromises()
@@ -218,7 +232,7 @@ describe('OutlineTree virtualization, right-click delete, trash, and keyboard in
       .querySelector<HTMLButtonElement>('[data-testid="trash-empty-confirm-btn"]')!
       .click()
     await flushPromises()
-    expect(wrapper.emitted('empty-trash')).toHaveLength(1)
+    expect(emptyTrash).toHaveBeenCalledTimes(1)
   })
 
   it('jumps between diagnostics with j/k and guards F2 inline rename against IME composition Enter', async () => {
@@ -259,8 +273,9 @@ describe('OutlineTree virtualization, right-click delete, trash, and keyboard in
   })
 
   it('hides inline F2 shortcut text in header and offers diff/revert actions on edited chapters', async () => {
+    const revertChapter = vi.fn(async () => true)
     const chapters: ChapterEntry[] = [{ ...makeChapter(1), edited: true }, makeChapter(2)]
-    const wrapper = await mountTree({ chapters })
+    const wrapper = await mountTree({ chapters, revertChapter })
 
     expect(wrapper.text()).not.toContain('F2')
 
@@ -301,7 +316,7 @@ describe('OutlineTree virtualization, right-click delete, trash, and keyboard in
     expect(confirmBtn).not.toBeNull()
     confirmBtn!.click()
     await flushPromises()
-    expect(wrapper.emitted('revert-chapter')).toEqual([['ch-1']])
+    expect(revertChapter).toHaveBeenCalledWith('ch-1')
   })
 
   it('never leaks raw chapter UUIDs for untitled front_matter in context menu, revert dialog, trash, or search', async () => {
@@ -356,5 +371,82 @@ describe('OutlineTree virtualization, right-click delete, trash, and keyboard in
     const trashDialog = document.body.querySelector('[data-testid="outline-trash-dialog"]')
     expect(trashDialog?.textContent).not.toContain(trashedRawId)
     expect(trashDialog?.textContent).toContain('全文')
+  })
+
+  it('locks batch delete and empty trash dialogs during async mutations and keeps them open on failure', async () => {
+    let resolveDelete!: (ok: boolean) => void
+    const confirmDeleteChapters = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveDelete = resolve
+        }),
+    )
+    let resolveEmpty!: (ok: boolean) => void
+    const confirmEmptyTrash = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveEmpty = resolve
+        }),
+    )
+    const trashed: TrashedChapter[] = [
+      {
+        ...makeChapter(9),
+        deletedAt: new Date(Date.now() - 60_000).toISOString(),
+        originalIndex: 1,
+      },
+    ]
+    const wrapper = await mountTree({
+      selectedChapterIds: ['ch-1', 'ch-2'],
+      trashedChapters: trashed,
+      deleteChapters: confirmDeleteChapters,
+      emptyTrash: confirmEmptyTrash,
+    })
+
+    await wrapper.find('[data-testid="outline-delete-selected-btn"]').trigger('click')
+    await flushPromises()
+    const deleteConfirmBtn = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="outline-delete-batch-confirm-btn"]',
+    )!
+    deleteConfirmBtn.click()
+    await nextTick()
+    expect(confirmDeleteChapters).toHaveBeenCalledWith(['ch-1', 'ch-2'])
+    expect(deleteConfirmBtn.disabled).toBe(true)
+
+    resolveDelete(false)
+    await flushPromises()
+    expect(
+      document.body.querySelector('[data-testid="outline-delete-batch-confirm-btn"]'),
+    ).not.toBeNull()
+
+    deleteConfirmBtn.click()
+    await nextTick()
+    resolveDelete(true)
+    await flushPromises()
+    expect(
+      document.body.querySelector('[data-testid="outline-delete-batch-confirm-btn"]'),
+    ).toBeNull()
+
+    // Empty trash inner confirm dialog stays locked during async work and stays open on failure.
+    await wrapper.find('[data-testid="outline-trash-btn"]').trigger('click')
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="trash-empty-btn"]')!.click()
+    await flushPromises()
+    const emptyConfirmBtn = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="trash-empty-confirm-btn"]',
+    )!
+    emptyConfirmBtn.click()
+    await nextTick()
+    expect(confirmEmptyTrash).toHaveBeenCalledTimes(1)
+    expect(emptyConfirmBtn.disabled).toBe(true)
+
+    resolveEmpty(false)
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="trash-empty-confirm-btn"]')).not.toBeNull()
+
+    emptyConfirmBtn.click()
+    await nextTick()
+    resolveEmpty(true)
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="trash-empty-confirm-btn"]')).toBeNull()
   })
 })

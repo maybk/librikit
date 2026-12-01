@@ -3,15 +3,15 @@ import { workbenchApi } from '@/api/workbench'
 import { readUserError } from '@/domain/error'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
 import type { Recipe } from '@/types/recipe'
-import type { BookCleanReport, OutputPreviewResult, PreviewViewMode } from '@/types/workbench'
+import type {
+  BookCleanReport,
+  OutputPreviewResult,
+  OutputPreviewTarget,
+  PreviewViewMode,
+} from '@/types/workbench'
 import { validateRecipeDraft } from '@/validate/recipe'
 
 const OUTPUT_PREVIEW_BYTES = 128 * 1024
-
-export interface OutputPreviewTarget {
-  fileIndex: number
-  isToc: boolean
-}
 
 export function createWorkbenchPlanFlow(
   state: WorkbenchRuntimeState,

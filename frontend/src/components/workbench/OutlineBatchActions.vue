@@ -61,7 +61,17 @@ const emit = defineEmits<{
       </AppButton>
     </div>
     <p
-      v-if="selectedCount >= 2 && mergeCheck.reason === 'nonAdjacent'"
+      v-if="totalChapters > 0 && selectedCount >= totalChapters"
+      role="status"
+      data-testid="outline-delete-last-hint"
+      class="text-micro text-muted-foreground"
+    >
+      {{ t('workbench.outline.deleteLastProtectedHint') }}
+    </p>
+    <p
+      v-else-if="selectedCount >= 2 && mergeCheck.reason === 'nonAdjacent'"
+      role="status"
+      data-testid="outline-merge-adjacent-hint"
       class="text-micro text-muted-foreground"
     >
       {{ t('workbench.outline.mergeAdjacentHint') }}

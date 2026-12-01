@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { FileUp } from '@lucide/vue'
+import { FileUp, Loader2 } from '@lucide/vue'
 import AppTextarea from '@/components/base/AppTextarea.vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
@@ -20,6 +20,7 @@ const props = defineProps<{
 }>()
 
 const rawJson = ref('')
+const parsedRawJson = ref('')
 const entries = ref<ImportPreviewEntry[]>([])
 const conflictStrategy = ref<ImportConflictStrategy>('rename')
 const busy = ref(false)
@@ -29,6 +30,15 @@ const fileInputEl = ref<HTMLInputElement | null>(null)
 watch(open, (isOpen) => {
   if (!isOpen) {
     rawJson.value = ''
+    parsedRawJson.value = ''
+    entries.value = []
+    localError.value = ''
+  }
+})
+
+watch(rawJson, (next) => {
+  if (parsedRawJson.value && next !== parsedRawJson.value) {
+    parsedRawJson.value = ''
     entries.value = []
     localError.value = ''
   }
@@ -57,16 +67,21 @@ const handleFileSelected = async (ev: Event) => {
 }
 
 const handleParse = async () => {
-  const issue = validateImportPayload(rawJson.value)
+  if (busy.value) return
+  const payload = rawJson.value
+  const issue = validateImportPayload(payload)
   if (issue) {
     localError.value = t('presets.notices.importFailed')
+    parsedRawJson.value = ''
     entries.value = []
     return
   }
   localError.value = ''
   busy.value = true
   try {
-    const res = await props.previewImport(rawJson.value)
+    const res = await props.previewImport(payload)
+    if (rawJson.value !== payload) return
+    parsedRawJson.value = res ? payload : ''
     entries.value = res ?? []
   } finally {
     busy.value = false
@@ -74,10 +89,10 @@ const handleParse = async () => {
 }
 
 const handleConfirm = async () => {
-  if (validCount.value === 0) return
+  if (busy.value || validCount.value === 0 || rawJson.value !== parsedRawJson.value) return
   busy.value = true
   try {
-    const ok = await props.confirmImport(rawJson.value, conflictStrategy.value)
+    const ok = await props.confirmImport(parsedRawJson.value, conflictStrategy.value)
     if (ok) open.value = false
   } finally {
     busy.value = false
@@ -99,6 +114,7 @@ const handleConfirm = async () => {
           v-model="rawJson"
           rows="6"
           mono
+          :disabled="busy"
           data-testid="preset-import-textarea"
           :placeholder="t('presets.importDialog.pastePlaceholder')"
         />
@@ -138,6 +154,7 @@ const handleConfirm = async () => {
           v-if="entries.length > 0"
           v-model="conflictStrategy"
           :options="conflictOptions"
+          :disabled="busy"
           size="xs"
         />
       </div>
@@ -198,11 +215,13 @@ const handleConfirm = async () => {
       </AppButton>
       <AppButton
         size="sm"
-        :disabled="validCount === 0 || busy"
+        :disabled="validCount === 0 || busy || rawJson !== parsedRawJson"
+        :aria-busy="busy || undefined"
         data-testid="preset-import-confirm-btn"
         @click="handleConfirm"
       >
-        {{ t('presets.importDialog.confirmBtn', { count: String(validCount) }) }}
+        <Loader2 v-if="busy" class="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
+        <span>{{ t('presets.importDialog.confirmBtn', { count: String(validCount) }) }}</span>
       </AppButton>
     </template>
   </AppDialog>

@@ -7,7 +7,6 @@ import CleanDiffView from '@/components/workbench/CleanDiffView.vue'
 import OutputFilePreview from '@/components/workbench/OutputFilePreview.vue'
 import SourcePreviewToolbar from '@/components/workbench/SourcePreviewToolbar.vue'
 import SourceTextViewer from '@/components/workbench/SourceTextViewer.vue'
-import type { OutputPreviewTarget } from '@/stores/helpers/workbenchPreview'
 import type { HeadingLevel } from '@/types/recipe'
 import type {
   BookCleanReport,
@@ -15,9 +14,10 @@ import type {
   ChapterEditorViewState,
   ChapterEntry,
   ContentViewMode,
-  OutputPreviewResult,
-  PlannedFile,
+  OutputPreviewTarget,
+  OutputPreviewViewState,
   PreviewViewMode,
+  SourceWindowViewState,
 } from '@/types/workbench'
 
 const props = withDefaults(
@@ -25,36 +25,27 @@ const props = withDefaults(
     bookId?: string
     chapters?: readonly ChapterEntry[]
     chapter: ChapterEntry | null
-    contentChapter?: ChapterEntry | null
-    lines: readonly string[]
-    startLine: number
-    totalLines?: number
-    hasPrev?: boolean
-    truncated: boolean
-    loading: boolean
-    loadingMore?: boolean
     previewMode: PreviewViewMode
     contentMode: ContentViewMode
+    sourceWindow: SourceWindowViewState
     editor?: ChapterEditorViewState
     chapterDiff?: ChapterDiffViewState
-    highlightLine: number | null
+    outputPreview?: OutputPreviewViewState
     canPrevChapter?: boolean
     canNextChapter?: boolean
     cleanReport?: BookCleanReport | null
-    plannedFiles?: readonly PlannedFile[]
-    activeOutputTarget?: OutputPreviewTarget | null
-    outputPreview?: OutputPreviewResult | null
-    outputPreviewLoading?: boolean
     blockingMessage?: string | null
     busy?: boolean
+    revertChapter?: () => Promise<boolean>
+    splitAtLine?: (payload: {
+      line: number
+      title: string
+      level: HeadingLevel
+    }) => Promise<boolean>
   }>(),
   {
     bookId: '',
     chapters: () => [],
-    contentChapter: undefined,
-    totalLines: 0,
-    hasPrev: false,
-    loadingMore: false,
     editor: () => ({
       hasTitleLine: true,
       draftTitle: '',
@@ -70,15 +61,19 @@ const props = withDefaults(
       loading: false,
       reverting: false,
     }),
+    outputPreview: () => ({
+      files: [],
+      activeTarget: null,
+      preview: null,
+      loading: false,
+    }),
     canPrevChapter: false,
     canNextChapter: false,
     cleanReport: null,
-    plannedFiles: () => [],
-    activeOutputTarget: null,
-    outputPreview: null,
-    outputPreviewLoading: false,
     blockingMessage: null,
     busy: false,
+    revertChapter: undefined,
+    splitAtLine: undefined,
   },
 )
 
@@ -90,18 +85,16 @@ const emit = defineEmits<{
   'save-edit': []
   'toggle-chapter-diff': []
   'revert-hunk': [hunkIndex: number]
-  'revert-chapter': []
   'load-more': []
   'load-prev': []
   'jump-hit': [payload: { chapterId: string; line: number }]
   'prev-chapter': []
   'next-chapter': []
-  'split-at-line': [payload: { line: number; title: string; level: HeadingLevel }]
   'select-output-target': [target: OutputPreviewTarget]
 }>()
 
 const viewerChapter = computed(() =>
-  props.contentChapter === undefined ? props.chapter : props.contentChapter,
+  props.sourceWindow.chapter === undefined ? props.chapter : props.sourceWindow.chapter,
 )
 
 const splitDialogOpen = ref(false)
@@ -144,10 +137,10 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
 
     <OutputFilePreview
       v-else-if="previewMode === 'output'"
-      :files="plannedFiles"
-      :active-target="activeOutputTarget"
-      :preview="outputPreview"
-      :loading="outputPreviewLoading"
+      :files="outputPreview.files"
+      :active-target="outputPreview.activeTarget"
+      :preview="outputPreview.preview"
+      :loading="outputPreview.loading"
       :blocking-message="blockingMessage"
       @select-target="emit('select-output-target', $event)"
     />
@@ -158,8 +151,8 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
       :diff="chapterDiff.data"
       :loading="chapterDiff.loading"
       :reverting="chapterDiff.reverting"
+      :revert-chapter="revertChapter"
       @revert-hunk="emit('revert-hunk', $event)"
-      @revert-chapter="emit('revert-chapter')"
       @close="emit('toggle-chapter-diff')"
     />
 
@@ -183,14 +176,14 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
     <SourceTextViewer
       v-else
       :chapter="viewerChapter"
-      :lines="lines"
-      :start-line="startLine"
-      :total-lines="totalLines"
-      :has-prev="hasPrev"
-      :truncated="truncated"
-      :loading="loading"
-      :loading-more="loadingMore"
-      :highlight-line="highlightLine"
+      :lines="sourceWindow.lines"
+      :start-line="sourceWindow.startLine"
+      :total-lines="sourceWindow.totalLines ?? 0"
+      :has-prev="sourceWindow.hasPrev ?? false"
+      :truncated="sourceWindow.truncated"
+      :loading="sourceWindow.loading"
+      :loading-more="sourceWindow.loadingMore ?? false"
+      :highlight-line="sourceWindow.highlightLine"
       :mono-font="contentMode === 'raw'"
       :busy="busy"
       @load-more="emit('load-more')"
@@ -203,7 +196,7 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
       :line="splitCandidateLine"
       :line-text="splitCandidateText"
       :busy="busy"
-      @confirm="emit('split-at-line', $event)"
+      :split-at-line="splitAtLine"
     />
   </section>
 </template>

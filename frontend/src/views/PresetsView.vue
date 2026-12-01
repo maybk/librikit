@@ -6,20 +6,19 @@ import AppTabs from '@/components/base/AppTabs.vue'
 import AppTabsList from '@/components/base/AppTabsList.vue'
 import AppTabsTrigger from '@/components/base/AppTabsTrigger.vue'
 import AppButton from '@/components/base/button/AppButton.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DataPanel from '@/components/common/DataPanel.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import CleanSetEditor from '@/components/presets/CleanSetEditor.vue'
 import ExportPresetDialog from '@/components/presets/ExportPresetDialog.vue'
 import ImportPreviewDialog from '@/components/presets/ImportPreviewDialog.vue'
 import NamingEditor from '@/components/presets/NamingEditor.vue'
+import PresetDialogs from '@/components/presets/PresetDialogs.vue'
 import PresetList from '@/components/presets/PresetList.vue'
 import RecipeEditor from '@/components/presets/RecipeEditor.vue'
 import RuleEditor from '@/components/presets/RuleEditor.vue'
 import { DEFAULT_RECIPE_ID } from '@/domain/settings'
 import { createPresetDraft } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
-import { getPresetDisplayName } from '@/presentation/task'
 import type { PresetTabKey } from '@/router'
 import { usePresetsStore } from '@/stores/usePresetsStore'
 import { useSystemStore } from '@/stores/useSystemStore'
@@ -46,6 +45,7 @@ const exportOpen = ref(false)
 const exportJson = ref('')
 const restoreConfirmOpen = ref(false)
 const deleteTarget = ref<PresetItem | null>(null)
+const confirmBusy = ref(false)
 
 onMounted(async () => {
   await Promise.all([
@@ -77,6 +77,7 @@ const activeItem = computed<PresetItem | null>(() => {
 watch(activeTab, () => {
   draftNewItem.value = null
   selectedId.value = activeList.value[0]?.id ?? null
+  if (!confirmBusy.value) deleteTarget.value = null
 })
 
 const handleTabChange = (next: string | number) => {
@@ -118,12 +119,30 @@ const handleExport = async () => {
   }
 }
 
+const handleConfirmRestore = async () => {
+  if (confirmBusy.value) return
+  confirmBusy.value = true
+  try {
+    const ok = await presetsStore.restoreDefaults()
+    if (ok) restoreConfirmOpen.value = false
+  } finally {
+    confirmBusy.value = false
+  }
+}
+
 const handleConfirmDelete = async () => {
-  if (!deleteTarget.value) return
+  if (!deleteTarget.value || confirmBusy.value) return
   const id = deleteTarget.value.id
-  const ok = await presetsStore.deleteItem(id)
-  if (ok && selectedId.value === id) selectedId.value = null
-  deleteTarget.value = null
+  confirmBusy.value = true
+  try {
+    const ok = await presetsStore.deleteItem(id)
+    if (ok) {
+      if (selectedId.value === id) selectedId.value = null
+      deleteTarget.value = null
+    }
+  } finally {
+    confirmBusy.value = false
+  }
 }
 
 const handleReorder = (oldIndex: number, newIndex: number) => {
@@ -265,27 +284,13 @@ const handlePickDir = async (onPicked: (path: string) => void) => {
 
     <ExportPresetDialog v-model:open="exportOpen" :json="exportJson" />
 
-    <ConfirmDialog
-      v-model:open="restoreConfirmOpen"
-      :title="t('presets.restoreConfirm.title')"
-      :description="t('presets.restoreConfirm.description')"
-      :confirm-text="t('presets.restoreConfirm.confirmBtn')"
-      variant="default"
-      confirm-test-id="presets-restore-confirm"
-      @confirm="presetsStore.restoreDefaults()"
-    />
-
-    <ConfirmDialog
-      :open="Boolean(deleteTarget)"
-      :title="t('presets.deleteConfirm.title')"
-      :description="
-        t('presets.deleteConfirm.description', {
-          name: deleteTarget ? getPresetDisplayName(deleteTarget) : '',
-        })
-      "
-      variant="destructive"
-      @update:open="!$event && (deleteTarget = null)"
-      @confirm="handleConfirmDelete"
+    <PresetDialogs
+      v-model:restore-open="restoreConfirmOpen"
+      :delete-target="deleteTarget"
+      :busy="confirmBusy"
+      @confirm-restore="handleConfirmRestore"
+      @confirm-delete="handleConfirmDelete"
+      @cancel-delete="deleteTarget = null"
     />
   </div>
 </template>

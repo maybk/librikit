@@ -10,7 +10,9 @@ import type { HeadingLevel, RecognitionSpec } from '@/types/recipe'
 import type {
   ChapterDiffViewState,
   ChapterEditorViewState,
+  OutputPreviewViewState,
   ReRecognizeImpact,
+  SourceWindowViewState,
 } from '@/types/workbench'
 
 /** 编排单书工作台页面的路由同步、离开保存、重切影响确认与批处理动作。 */
@@ -21,7 +23,8 @@ export function useWorkbenchSession() {
   const presetsStore = usePresetsStore()
   const workbenchStore = useWorkbenchStore()
 
-  const isSlowBusy = useDelayedLoading(() => workbenchStore.isBusy)
+  const isInspectingImpact = ref(false)
+  const isSlowBusy = useDelayedLoading(() => workbenchStore.isBusy || isInspectingImpact.value)
   const canExecuteAction = computed(() => workbenchStore.isReadyToExecute && !isSlowBusy.value)
   const routeBookId = computed(() => String(route.params.bookId ?? '').trim())
 
@@ -67,6 +70,11 @@ export function useWorkbenchSession() {
   watch(
     () => workbenchStore.activeBookId,
     (nextId, prevId) => {
+      if (nextId !== prevId) {
+        reRecognizeDialogOpen.value = false
+        pendingReRecognize.value = null
+        reRecognizeImpact.value = null
+      }
       if (prevId && !nextId) void router.replace({ name: 'workbench' })
     },
   )
@@ -97,6 +105,18 @@ export function useWorkbenchSession() {
       selectedChapterIndex.value < workbenchStore.chapters.length - 1,
   )
 
+  const sourceWindowViewState = computed<SourceWindowViewState>(() => ({
+    chapter: workbenchStore.previewChapter,
+    lines: workbenchStore.previewLines,
+    startLine: workbenchStore.previewStartLine,
+    totalLines: workbenchStore.previewTotalLines,
+    hasPrev: workbenchStore.previewHasPrev,
+    truncated: workbenchStore.previewTruncated,
+    loading: workbenchStore.previewLoading,
+    loadingMore: workbenchStore.previewLoadingMore,
+    highlightLine: workbenchStore.highlightLine,
+  }))
+
   const editorViewState = computed<ChapterEditorViewState>(() => ({
     hasTitleLine: workbenchStore.editorHasTitleLine,
     draftTitle: workbenchStore.draftTitle,
@@ -114,36 +134,56 @@ export function useWorkbenchSession() {
     reverting: workbenchStore.chapterDiffReverting,
   }))
 
+  const outputPreviewViewState = computed<OutputPreviewViewState>(() => ({
+    files: workbenchStore.plan?.files ?? [],
+    activeTarget: workbenchStore.activeOutputTarget,
+    preview: workbenchStore.outputPreview,
+    loading: workbenchStore.outputPreviewLoading,
+  }))
+
   const requestReRecognize = async (encoding: string, spec: RecognitionSpec) => {
-    const impact = await workbenchStore.inspectReRecognizeImpact()
-    if (!impact) return
-    if (impact.editedChapters > 0 || impact.trashedChapters > 0 || impact.cleanAppliedCount > 0) {
-      reRecognizeDialogMode.value = 're-recognize'
-      pendingReRecognize.value = { encoding, spec }
-      reRecognizeImpact.value = impact
-      reRecognizeDialogOpen.value = true
-      return
+    const bookId = workbenchStore.activeBookId
+    if (!bookId || isInspectingImpact.value || workbenchStore.isBusy) return
+    isInspectingImpact.value = true
+    try {
+      const impact = await workbenchStore.inspectReRecognizeImpact()
+      if (!impact || workbenchStore.activeBookId !== bookId) return
+      if (impact.editedChapters > 0 || impact.trashedChapters > 0 || impact.cleanAppliedCount > 0) {
+        reRecognizeDialogMode.value = 're-recognize'
+        pendingReRecognize.value = { encoding, spec }
+        reRecognizeImpact.value = impact
+        reRecognizeDialogOpen.value = true
+        return
+      }
+      await workbenchStore.reRecognize(encoding, spec, false)
+    } finally {
+      isInspectingImpact.value = false
     }
-    await workbenchStore.reRecognize(encoding, spec, false)
   }
 
   const requestResetBook = async () => {
     const book = workbenchStore.activeBook
-    if (!book) return
-    const impact = await workbenchStore.inspectReRecognizeImpact()
-    if (!impact) return
-    reRecognizeDialogMode.value = 'reset'
-    pendingReRecognize.value = {
-      encoding: book.source.encoding.charset,
-      spec: { mode: 'auto' },
+    if (!book || isInspectingImpact.value || workbenchStore.isBusy) return
+    const bookId = book.id
+    isInspectingImpact.value = true
+    try {
+      const impact = await workbenchStore.inspectReRecognizeImpact()
+      if (!impact || workbenchStore.activeBookId !== bookId) return
+      reRecognizeDialogMode.value = 'reset'
+      pendingReRecognize.value = {
+        encoding: book.source.encoding.charset,
+        spec: { mode: 'auto' },
+      }
+      reRecognizeImpact.value = impact
+      reRecognizeDialogOpen.value = true
+    } finally {
+      isInspectingImpact.value = false
     }
-    reRecognizeImpact.value = impact
-    reRecognizeDialogOpen.value = true
   }
 
   const handleConfirmReRecognize = async () => {
     const pending = pendingReRecognize.value
-    if (!pending) return
+    if (!pending || workbenchStore.isBusy) return
     const notice =
       reRecognizeDialogMode.value === 'reset' ? t('workbench.notices.bookRestored') : undefined
     const ok = await workbenchStore.reRecognize(pending.encoding, pending.spec, true, notice)
@@ -163,10 +203,14 @@ export function useWorkbenchSession() {
     if (id) workbenchStore.jumpToChapterLine(id, line >= 0 ? line : 0)
   }
 
-  const handleSplitAtLine = (payload: { line: number; title: string; level: HeadingLevel }) => {
+  const handleSplitAtLine = async (payload: {
+    line: number
+    title: string
+    level: HeadingLevel
+  }): Promise<boolean> => {
     const chapterId = workbenchStore.selectedChapterId
-    if (!chapterId) return
-    void workbenchStore.splitChapter(chapterId, payload.line, payload.title, payload.level)
+    if (!chapterId) return false
+    return workbenchStore.splitChapter(chapterId, payload.line, payload.title, payload.level)
   }
 
   const handleAttachSuspicious = async (chapterIds: string[]) => {
@@ -218,8 +262,10 @@ export function useWorkbenchSession() {
     blockingMessage,
     canPrevChapter,
     canNextChapter,
+    sourceWindowViewState,
     editorViewState,
     chapterDiffViewState,
+    outputPreviewViewState,
     reRecognizeDialogOpen,
     reRecognizeDialogMode,
     reRecognizeImpact,

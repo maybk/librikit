@@ -1,10 +1,8 @@
 import { ref } from 'vue'
 import { workbenchApi } from '@/api/workbench'
-import { createWorkbenchPlanFlow, type OutputPreviewTarget } from '@/stores/helpers/workbenchPlan'
+import { createWorkbenchPlanFlow } from '@/stores/helpers/workbenchPlan'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
 import type { ChapterEntry, ChapterWindow, PreviewViewMode } from '@/types/workbench'
-
-export type { OutputPreviewTarget }
 
 const PREVIEW_WINDOW_LINES = 400
 const PREVIEW_WINDOW_BYTES = 256 * 1024

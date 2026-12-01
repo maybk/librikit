@@ -1,11 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { resetPreviewWorkbench } from '@/api/preview/workbench'
+import { workbenchApi } from '@/api/workbench'
 import WorkbenchLayout from '@/layouts/WorkbenchLayout.vue'
 import { router } from '@/router'
 import { useSystemStore } from '@/stores/useSystemStore'
 import { useTasksStore } from '@/stores/useTasksStore'
 import { useWorkbenchStore } from '@/stores/useWorkbenchStore'
+import type { ReRecognizeImpact } from '@/types/workbench'
 
 describe('Workbench managed library hub, outline delete, editor, and workflow', () => {
   it('supports hub search/edit/add/drop/confirm-delete, outline right-click delete across modes, 3-mode editor, clean apply, and export', async () => {
@@ -174,5 +176,86 @@ describe('Workbench managed library hub, outline delete, editor, and workflow', 
 
     wrapper.unmount()
     vi.restoreAllMocks()
+  })
+
+  it('locks CleanApplyCard during async applyClean and prevents duplicate impact inspection on rapid reset clicks', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(320)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500)
+    resetPreviewWorkbench()
+    const workbenchStore = useWorkbenchStore()
+    await workbenchStore.closeBook()
+    await workbenchStore.loadMetadata()
+    const targetBookId = workbenchStore.books[0]!.id
+    await router.push({ name: 'workbench-book', params: { bookId: targetBookId } })
+    await router.isReady()
+
+    const wrapper = mount(WorkbenchLayout, { attachTo: document.body })
+    await flushPromises()
+
+    let rejectApply!: (err: Error) => void
+    const applySpy = vi.spyOn(workbenchApi, 'applyClean').mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectApply = reject
+        }),
+    )
+
+    let resolveInspect!: (val: ReRecognizeImpact) => void
+    const inspectSpy = vi.spyOn(workbenchApi, 'inspectReRecognizeImpact').mockImplementationOnce(
+      () =>
+        new Promise<ReRecognizeImpact>((resolve) => {
+          resolveInspect = resolve
+        }),
+    )
+
+    try {
+      // Open Clean step and trigger apply clean confirmation.
+      await wrapper.get('[data-testid="step-tab-clean"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-testid="clean-apply-btn"]').trigger('click')
+      await flushPromises()
+
+      const cleanConfirmBtn = document.body.querySelector<HTMLButtonElement>(
+        '[data-testid="clean-apply-confirm-btn"]',
+      )!
+      expect(cleanConfirmBtn.textContent?.trim()).toBe('应用清洗')
+      cleanConfirmBtn.click()
+      await wrapper.vm.$nextTick()
+      expect(cleanConfirmBtn.disabled).toBe(true)
+
+      // Failed apply keeps confirmation dialog open.
+      rejectApply(new Error('write failed'))
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="clean-apply-confirm-btn"]')).not.toBeNull()
+      expect(cleanConfirmBtn.disabled).toBe(false)
+
+      // Retry with real preview implementation closes dialog and marks book as cleaned.
+      cleanConfirmBtn.click()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="clean-apply-confirm-btn"]')).toBeNull()
+      expect(workbenchStore.activeBook?.stats.cleanAppliedCount).toBe(1)
+
+      // Double clicking Reset Book while inspectReRecognizeImpact is in flight fires only one inspection.
+      const resetBtn = wrapper.get('[data-testid="workbench-reset-book-btn"]')
+      await resetBtn.trigger('click')
+      await resetBtn.trigger('click')
+      await wrapper.vm.$nextTick()
+      expect(inspectSpy).toHaveBeenCalledTimes(1)
+
+      resolveInspect({
+        editedChapters: 0,
+        trashedChapters: 0,
+        cleanAppliedCount: 1,
+        runningTasks: 0,
+      })
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="re-recognize-confirm-btn"]')).not.toBeNull()
+    } finally {
+      applySpy.mockRestore()
+      inspectSpy.mockRestore()
+      wrapper.unmount()
+      document.body.innerHTML = ''
+      vi.restoreAllMocks()
+    }
   })
 })

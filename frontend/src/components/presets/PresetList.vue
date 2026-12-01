@@ -117,6 +117,7 @@ const { containerAttrs } = useSortableList(listRef, {
               type="button"
               variant="ghost"
               size="icon-xs"
+              data-testid="preset-delete-btn"
               :aria-label="t('common.delete')"
               :title="t('common.delete')"
               @click="emit('delete', item)"

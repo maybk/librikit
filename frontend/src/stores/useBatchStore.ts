@@ -30,14 +30,16 @@ export const useBatchStore = defineStore('batch', () => {
 
   const hasBrokenRecipeRefs = computed(() => (selectedRecipe.value?.brokenRefs?.length ?? 0) > 0)
 
+  const needsCustomOutputPath = computed(
+    () => useCustomOutput.value && outputMode.value === 'custom' && !outputPath.value.trim(),
+  )
+
   const canSubmit = computed(
     () =>
       files.value.length > 0 &&
       Boolean(recipeId.value) &&
       !hasBrokenRecipeRefs.value &&
-      (!useCustomOutput.value ||
-        outputMode.value !== 'custom' ||
-        Boolean(outputPath.value.trim())) &&
+      !needsCustomOutputPath.value &&
       !isSubmitting.value,
   )
 
@@ -110,6 +112,7 @@ export const useBatchStore = defineStore('batch', () => {
     isSubmitting,
     selectedRecipe,
     hasBrokenRecipeRefs,
+    needsCustomOutputPath,
     canSubmit,
     ensureDefaultRecipe,
     addPaths,

@@ -2,14 +2,14 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { workbenchApi } from '@/api/workbench'
 import { createWorkbenchBookFlow } from '@/stores/helpers/workbenchBook'
-import { createWorkbenchChaptersFlow } from '@/stores/helpers/workbenchChapters'
+import {
+  createWorkbenchChaptersFlow,
+  OUTLINE_UNDO_NOTICE_KEY,
+} from '@/stores/helpers/workbenchChapters'
 import { createChapterDiffFlow } from '@/stores/helpers/workbenchDiff'
 import { createChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
 import { createLibraryFlow } from '@/stores/helpers/workbenchLibrary'
-import {
-  createChapterPreviewFlow,
-  type OutputPreviewTarget,
-} from '@/stores/helpers/workbenchPreview'
+import { createChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
 import { createWorkbenchState } from '@/stores/helpers/workbenchState'
 import { useNoticeStore } from '@/stores/useNoticeStore'
 import { usePresetsStore } from '@/stores/usePresetsStore'
@@ -20,10 +20,10 @@ import type {
   BuiltinCleanDef,
   ChapterEntry,
   ContentViewMode,
+  OutputPreviewTarget,
   PreviewViewMode,
+  WorkbenchStepKey,
 } from '@/types/workbench'
-
-export type WorkbenchStepKey = 'recognition' | 'clean' | 'filter' | 'split' | 'output'
 
 export const useWorkbenchStore = defineStore('workbench', () => {
   const noticeStore = useNoticeStore()
@@ -60,6 +60,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     onError: (err) => noticeStore.showError(err),
     onInfo: (msg, options) => noticeStore.showInfo(msg, options),
     onSuccess: (msg) => noticeStore.showSuccess(msg),
+    dismissByKey: (replaceKey) => noticeStore.dismissByKey(replaceKey),
   })
 
   const bookFlow = createWorkbenchBookFlow(state, preview, editorFlow, diffFlow, {
@@ -70,6 +71,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     onError: (err, fallback) => noticeStore.showError(err, fallback),
     onInfo: (msg) => noticeStore.showInfo(msg),
     onSuccess: (msg, options) => noticeStore.showSuccess(msg, options),
+    dismissOutlineUndo: () => noticeStore.dismissByKey(OUTLINE_UNDO_NOTICE_KEY),
   })
 
   const activeBook = computed(() => state.bookState.value?.book ?? null)

@@ -22,6 +22,8 @@ function mergeSettingsPatch(base: Settings, patch: SettingsPatch): Settings {
   }
 }
 
+const SETTINGS_SAVE_NOTICE_KEY = 'settings:save'
+
 export const useSettingsStore = defineStore('settings', () => {
   const appearanceStore = useAppearanceStore()
   const noticeStore = useNoticeStore()
@@ -122,9 +124,13 @@ export const useSettingsStore = defineStore('settings', () => {
         if (!isStaleSnapshot) {
           confirmedBaseline = cloneSettings(saved)
         }
+        noticeStore.dismissByKey(SETTINGS_SAVE_NOTICE_KEY)
         return true
       } catch (err) {
-        noticeStore.showError(err, t('notices.saveSettingsFailed'))
+        noticeStore.showError(err, {
+          title: t('notices.saveSettingsFailed'),
+          replaceKey: SETTINGS_SAVE_NOTICE_KEY,
+        })
         return false
       } finally {
         const index = pendingChanges.indexOf(patch)

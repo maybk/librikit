@@ -8,7 +8,22 @@ import {
   estimateSourceLineHeight,
   getLineGutterWidthClass,
 } from '@/components/workbench/lineGutter'
-import type { ChapterDiff, ChapterEntry } from '@/types/workbench'
+import type { ChapterDiff, ChapterEntry, SourceWindowViewState } from '@/types/workbench'
+
+function makeSourceWindow(
+  lines: readonly string[],
+  overrides: Partial<SourceWindowViewState> = {},
+): SourceWindowViewState {
+  return {
+    lines,
+    startLine: 0,
+    totalLines: lines.length,
+    truncated: false,
+    loading: false,
+    highlightLine: null,
+    ...overrides,
+  }
+}
 
 const chapterOne: ChapterEntry = {
   id: 'ch-1',
@@ -73,14 +88,13 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
       attachTo: document.body,
       props: {
         chapter: chapterOne,
-        lines: ['First body paragraph', 'Long wrapped paragraph line', 'Second wrapped paragraph'],
-        startLine: 0,
-        totalLines: 3,
-        truncated: false,
-        loading: false,
+        sourceWindow: makeSourceWindow([
+          'First body paragraph',
+          'Long wrapped paragraph line',
+          'Second wrapped paragraph',
+        ]),
         previewMode: 'source',
         contentMode: 'reading',
-        highlightLine: null,
       },
     })
     await nextTick()
@@ -103,34 +117,33 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
       attachTo: document.body,
       props: {
         chapter: chapterOne,
-        lines: ['First body line', 'Second body line', 'Hidden Heading'],
-        startLine: 0,
-        totalLines: 3,
-        truncated: false,
-        loading: false,
+        sourceWindow: makeSourceWindow(['First body line', 'Second body line', 'Hidden Heading']),
         previewMode: 'source',
         contentMode: 'reading',
-        highlightLine: null,
-        plannedFiles: [
-          {
-            index: 1,
+        outputPreview: {
+          files: [
+            {
+              index: 1,
+              fileName: '001_Chapter 1.txt',
+              estimatedLen: 512,
+              chapters: 1,
+              firstTitle: 'Chapter 1',
+            },
+          ],
+          activeTarget: null,
+          preview: {
+            fileIndex: 1,
             fileName: '001_Chapter 1.txt',
+            format: 'txt',
+            encoding: 'UTF-8',
+            lineEnding: 'LF',
+            text: 'Chapter 1\nFirst body line',
+            truncated: false,
             estimatedLen: 512,
             chapters: 1,
             firstTitle: 'Chapter 1',
           },
-        ],
-        outputPreview: {
-          fileIndex: 1,
-          fileName: '001_Chapter 1.txt',
-          format: 'txt',
-          encoding: 'UTF-8',
-          lineEnding: 'LF',
-          text: 'Chapter 1\nFirst body line',
-          truncated: false,
-          estimatedLen: 512,
-          chapters: 1,
-          firstTitle: 'Chapter 1',
+          loading: false,
         },
       },
     })
@@ -157,8 +170,7 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
     // For an unheaded chapter (hasTitleLine = false), line 0 (1-based line 1) cannot be split.
     await wrapper.setProps({
       chapter: chapterTwo,
-      lines: ['Front line 1', 'Front line 2', 'Front line 3'],
-      totalLines: 3,
+      sourceWindow: makeSourceWindow(['Front line 1', 'Front line 2', 'Front line 3']),
     })
     await nextTick()
     expect(wrapper.find('[data-testid="source-chapter-heading"]').exists()).toBe(false)
@@ -178,11 +190,7 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
       attachTo: document.body,
       props: {
         chapter: chapterOne,
-        lines: ['　　第一段正文内容。', '   ', '    第二段带半角空格。'],
-        startLine: 0,
-        totalLines: 3,
-        truncated: false,
-        loading: false,
+        sourceWindow: makeSourceWindow(['　　第一段正文内容。', '   ', '    第二段带半角空格。']),
         previewMode: 'source',
         contentMode: 'reading',
         editor: {
@@ -194,7 +202,6 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
           oversize: false,
           error: '',
         },
-        highlightLine: null,
       },
     })
     await nextTick()
@@ -319,16 +326,13 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
       ],
     }
 
+    const revertChapter = vi.fn(async () => true)
     const wrapper = mount(SourcePreview, {
       attachTo: document.body,
       props: {
         bookId: 'book-1',
         chapter: { ...chapterOne, edited: true },
-        lines: ['新正文一段'],
-        startLine: 0,
-        totalLines: 1,
-        truncated: false,
-        loading: false,
+        sourceWindow: makeSourceWindow(['新正文一段']),
         previewMode: 'source',
         contentMode: 'reading',
         chapterDiff: {
@@ -337,7 +341,7 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
           loading: false,
           reverting: false,
         },
-        highlightLine: null,
+        revertChapter,
       },
     })
     await nextTick()
@@ -364,7 +368,7 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
     expect(confirmBtn).not.toBeNull()
     confirmBtn!.click()
     await flushPromises()
-    expect(wrapper.emitted('revert-chapter')).toHaveLength(1)
+    expect(revertChapter).toHaveBeenCalledTimes(1)
 
     // Untitled front_matter chapter diff revert confirmation must display "前言", never the raw UUID.
     const rawId = '01a22cc5-d85e-7306-9339-c158538c4570'
@@ -440,5 +444,117 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
       containerWidth: 520,
     })
     expect(longBody).toBeGreaterThan(shortBody * 2)
+  })
+
+  it('locks ChapterDiffView revert confirm and ChapterBreakDialog during async confirmation and keeps open on failure', async () => {
+    stubViewport(520, 400)
+    let resolveRevert!: (ok: boolean) => void
+    const confirmRevertChapter = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveRevert = resolve
+        }),
+    )
+    let resolveSplit!: (ok: boolean) => void
+    const confirmSplitAtLine = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveSplit = resolve
+        }),
+    )
+
+    const wrapper = mount(SourcePreview, {
+      attachTo: document.body,
+      props: {
+        chapter: { ...chapterOne, edited: true },
+        sourceWindow: makeSourceWindow(['First body line', 'Second body line', 'New Heading Line']),
+        previewMode: 'source',
+        contentMode: 'reading',
+        chapterDiff: {
+          open: true,
+          data: {
+            bookId: 'book-1',
+            bookRevision: 2,
+            chapterId: 'ch-1',
+            canRevert: true,
+            titleChanged: false,
+            bodyChanged: true,
+            hunks: [
+              {
+                index: 0,
+                oldStart: 0,
+                oldLines: 1,
+                newStart: 0,
+                newLines: 1,
+                lines: [{ op: 'insert', oldLine: 0, newLine: 1, text: 'Edited' }],
+              },
+            ],
+          },
+          loading: false,
+          reverting: false,
+        },
+        revertChapter: confirmRevertChapter,
+        splitAtLine: confirmSplitAtLine,
+      },
+    })
+    await nextTick()
+
+    await wrapper.get('[data-testid="chapter-diff-revert-all-btn"]').trigger('click')
+    await flushPromises()
+    const revertConfirmBtn = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="chapter-diff-revert-confirm-btn"]',
+    )!
+    revertConfirmBtn.click()
+    await nextTick()
+    expect(confirmRevertChapter).toHaveBeenCalledTimes(1)
+    expect(revertConfirmBtn.disabled).toBe(true)
+
+    resolveRevert(false)
+    await flushPromises()
+    expect(
+      document.body.querySelector('[data-testid="chapter-diff-revert-confirm-btn"]'),
+    ).not.toBeNull()
+
+    revertConfirmBtn.click()
+    await nextTick()
+    resolveRevert(true)
+    await flushPromises()
+    expect(
+      document.body.querySelector('[data-testid="chapter-diff-revert-confirm-btn"]'),
+    ).toBeNull()
+
+    // Switch back to reading viewer and test ChapterBreakDialog async lock & failure preservation.
+    await wrapper.setProps({
+      chapterDiff: { open: false, data: null, loading: false, reverting: false },
+    })
+    await nextTick()
+    await nextTick()
+    await wrapper.get('[data-testid="source-split-line-3"]').trigger('click')
+    await flushPromises()
+
+    const splitBtn = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="chapter-break-confirm-btn"]',
+    )!
+    const splitInput = document.body.querySelector<HTMLInputElement>(
+      '[data-testid="chapter-break-title-input"]',
+    )!
+    splitBtn.click()
+    await nextTick()
+    expect(confirmSplitAtLine).toHaveBeenCalledTimes(1)
+    expect(splitBtn.disabled).toBe(true)
+    expect(splitInput.disabled).toBe(true)
+
+    resolveSplit(false)
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="chapter-break-dialog"]')).not.toBeNull()
+    expect(splitBtn.disabled).toBe(false)
+
+    splitBtn.click()
+    await nextTick()
+    resolveSplit(true)
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="chapter-break-dialog"]')).toBeNull()
+
+    wrapper.unmount()
   })
 })

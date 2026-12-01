@@ -39,6 +39,10 @@ const props = withDefaults(
     matchedNodeIds?: ReadonlySet<string> | null
     plan?: PlanPreview | null
     busy?: boolean
+    deleteChapters?: (chapterIds: string[]) => Promise<boolean> | void
+    revertChapter?: (chapterId: string) => Promise<boolean> | void
+    restoreChapters?: (chapterIds: string[]) => Promise<boolean> | void
+    emptyTrash?: () => Promise<boolean> | void
   }>(),
   {
     trashedChapters: () => [],
@@ -46,6 +50,10 @@ const props = withDefaults(
     matchedNodeIds: null,
     plan: null,
     busy: false,
+    deleteChapters: undefined,
+    revertChapter: undefined,
+    restoreChapters: undefined,
+    emptyTrash: undefined,
   },
 )
 
@@ -58,11 +66,7 @@ const emit = defineEmits<{
   'merge-selected': []
   'edit-chapter': [chapterId: string, title: string | null, level: HeadingLevel | null]
   'view-diff': [chapterId: string]
-  'revert-chapter': [chapterId: string]
   'attach-chapter': [chapterId: string, direction: AttachDirection]
-  'delete-chapters': [chapterIds: string[]]
-  'restore-chapters': [chapterIds: string[]]
-  'empty-trash': []
 }>()
 
 const query = ref('')
@@ -85,8 +89,8 @@ const selectedIdSet = computed(() => new Set(props.selectedChapterIds))
 
 const dialogs = useOutlineDialogs({
   chapters: toRef(props, 'chapters'),
-  onDelete: (targets) => emit('delete-chapters', targets),
-  onRevert: (id) => emit('revert-chapter', id),
+  onDelete: (targets) => props.deleteChapters?.(targets),
+  onRevert: (id) => props.revertChapter?.(id),
 })
 
 const commitEdit = (chapterId: string, nextTitle: string) => {
@@ -264,17 +268,21 @@ const handleKeydown = createOutlineKeydownHandler({
       :summary="summary"
       :trashed-chapters="trashedChapters"
       :busy="busy"
-      @restore-chapters="emit('restore-chapters', $event)"
-      @empty-trash="emit('empty-trash')"
+      :restore-chapters="restoreChapters"
+      :empty-trash="emptyTrash"
     />
 
     <OutlineDialogs
       v-model:batch-delete-open="dialogs.batchDeleteOpen.value"
       v-model:revert-open="dialogs.revertOpen.value"
       :batch-delete-count="dialogs.pendingDeleteIds.value.length"
+      :batch-delete-busy="dialogs.batchDeleteBusy.value"
       :revert-title="formatChapterTitle(dialogs.pendingRevertChapter.value)"
+      :revert-busy="dialogs.revertBusy.value"
       @confirm-batch-delete="dialogs.confirmBatchDelete"
+      @cancel-batch-delete="dialogs.cancelBatchDelete"
       @confirm-revert="dialogs.confirmRevert"
+      @cancel-revert="dialogs.cancelRevert"
     />
   </aside>
 </template>

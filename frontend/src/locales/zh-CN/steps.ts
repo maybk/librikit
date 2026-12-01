@@ -73,7 +73,7 @@ export const steps = {
     applyConfirmTitle: '将清洗规则应用到本书？',
     applyConfirmDesc:
       '将直接更新 {count} 个受影响章节的正文。原始归档保持不变，可随时通过重新识别还原。',
-    applyConfirmBtn: '确认应用',
+    applyConfirmBtn: '应用清洗',
     appliedSummary: '已应用 {count} 次全文清洗',
     previewSummary: '预计影响 {count} 个章节',
   },

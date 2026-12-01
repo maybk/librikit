@@ -10,7 +10,7 @@ export interface NoticeOptions {
   duration?: number
   replaceKey?: string
   actionLabel?: string
-  onAction?: () => false | void | Promise<void>
+  onAction?: () => false | void | Promise<false | void>
 }
 
 export interface NoticeItem {
@@ -21,10 +21,10 @@ export interface NoticeItem {
   duration: number
   replaceKey?: string
   actionLabel?: string
-  onAction?: () => false | void | Promise<void>
+  onAction?: () => false | void | Promise<false | void>
 }
 
-export type NoticePauseReason = 'hover' | 'focus'
+export type NoticePauseReason = 'hover' | 'focus' | 'action'
 
 interface NoticeTimerState {
   timer?: ReturnType<typeof setTimeout>
@@ -125,6 +125,23 @@ export const useNoticeStore = defineStore('notice', () => {
     message.value = notices.value[0]?.message ?? ''
   }
 
+  const dismissByKey = (replaceKey: string) => {
+    if (!replaceKey) return
+    let removed = false
+    const remaining: NoticeItem[] = []
+    for (const item of notices.value) {
+      if (item.replaceKey === replaceKey) {
+        clearTimer(item.id)
+        removed = true
+      } else {
+        remaining.push(item)
+      }
+    }
+    if (!removed) return
+    notices.value = remaining
+    message.value = remaining[0]?.message ?? ''
+  }
+
   const push = (tone: NoticeTone, text: string, titleOrOptions: string | NoticeOptions = '') => {
     const cleanText = text.trim()
     if (!cleanText) return
@@ -145,6 +162,7 @@ export const useNoticeStore = defineStore('notice', () => {
       if (existingIndex >= 0) {
         const existing = notices.value[existingIndex]!
         const pauseReasons = new Set(timers.get(existing.id)?.pauseReasons ?? [])
+        pauseReasons.delete('action')
         clearTimer(existing.id)
         const updated: NoticeItem = {
           id: existing.id,
@@ -246,5 +264,6 @@ export const useNoticeStore = defineStore('notice', () => {
     resumeTimer,
     extendTimer,
     dismiss,
+    dismissByKey,
   }
 })

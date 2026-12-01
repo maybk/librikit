@@ -25,6 +25,7 @@ export interface WorkbenchBookDeps {
   onError: (err: unknown, fallback?: string) => void
   onInfo: (message: string) => void
   onSuccess: (message: string, options?: { actionLabel?: string; onAction?: () => void }) => void
+  dismissOutlineUndo: () => void
 }
 
 export function buildRecipeFromPreset(settings: Settings, preset: PresetItem | undefined): Recipe {
@@ -129,6 +130,7 @@ export function createWorkbenchBookFlow(
         evictChapterEditorCacheForBook(prior.book.id)
         void workbenchApi.closeBook(prior.book.id).catch(() => {})
       }
+      deps.dismissOutlineUndo()
       pendingOperations = 0
       state.isBusy.value = false
       state.recipe.value = opened.recipe
@@ -179,6 +181,7 @@ export function createWorkbenchBookFlow(
     preview.clearPreview()
     editor.clearEditor()
     diff.closeChapterDiff()
+    deps.dismissOutlineUndo()
     if (current) {
       evictChapterEditorCacheForBook(current.book.id)
       await workbenchApi.closeBook(current.book.id).catch(() => {})
@@ -217,6 +220,7 @@ export function createWorkbenchBookFlow(
       evictChapterEditorCacheForBook(bookId)
       editor.clearEditor()
       diff.closeChapterDiff()
+      deps.dismissOutlineUndo()
       state.recipe.value.recognition = next.book.recognition
       state.acceptBookState(next, true)
       refreshSelectedContent()

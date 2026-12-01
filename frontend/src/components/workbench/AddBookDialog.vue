@@ -171,11 +171,12 @@ const handleSubmit = () => {
       <AppButton
         size="sm"
         :disabled="busy || picking"
+        :aria-busy="busy || undefined"
         data-testid="add-book-confirm-btn"
         @click="handleSubmit"
       >
         <Loader2 v-if="busy" class="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
-        <span>{{ busy ? t('workbench.bookDialog.addingBtn') : t('common.confirm') }}</span>
+        <span>{{ busy ? t('workbench.bookDialog.addingBtn') : t('workbench.addBookBtn') }}</span>
       </AppButton>
     </template>
   </AppDialog>

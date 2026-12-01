@@ -2,6 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { resetPreviewWorkbench } from '@/api/preview/workbench'
 import { workbenchApi } from '@/api/workbench'
+import { OUTLINE_UNDO_NOTICE_KEY } from '@/stores/helpers/workbenchChapters'
 import { useNoticeStore } from '@/stores/useNoticeStore'
 import { usePresetsStore } from '@/stores/usePresetsStore'
 import { useTasksStore } from '@/stores/useTasksStore'
@@ -312,6 +313,48 @@ describe('useWorkbenchStore (managed library, chapter editing, trash & clean)', 
       expect(cleanSpy).toHaveBeenCalledTimes(2)
     } finally {
       cleanSpy.mockRestore()
+    }
+  })
+
+  it('replaces chapter-delete undo slot in place, dismisses on trash empty/book switch/close, and blocks cross-book undo', async () => {
+    const store = useWorkbenchStore()
+    const noticeStore = useNoticeStore()
+    noticeStore.dismiss()
+    await store.loadMetadata()
+    expect(await store.openBook(BOOK_SANGUO_ID)).toBe(true)
+
+    // Consecutive deletes replace the same undo slot instead of stacking multiple undo toasts.
+    const [firstId, secondId, thirdId] = store.chapters.slice(0, 3).map((ch) => ch.id)
+    expect(await store.deleteChapters([firstId!])).toBe(true)
+    expect(await store.deleteChapters([secondId!])).toBe(true)
+    const undoToasts = noticeStore.notices.filter((n) => n.replaceKey === OUTLINE_UNDO_NOTICE_KEY)
+    expect(undoToasts).toHaveLength(1)
+
+    // Emptying trash clears stale undo toast.
+    expect(await store.emptyTrash()).toBe(true)
+    expect(noticeStore.notices.some((n) => n.replaceKey === OUTLINE_UNDO_NOTICE_KEY)).toBe(false)
+
+    // Capture undo callback before switching to another book; switching dismisses the toast,
+    // and invoking the captured stale callback must never restore against the new book.
+    expect(await store.deleteChapters([thirdId!])).toBe(true)
+    const staleUndo = noticeStore.notices.find((n) => n.replaceKey === OUTLINE_UNDO_NOTICE_KEY)
+    expect(staleUndo?.onAction).toBeTypeOf('function')
+
+    const restoreSpy = vi.spyOn(workbenchApi, 'restoreChapters')
+    try {
+      expect(await store.openBook(BOOK_PRIDE_ID)).toBe(true)
+      expect(noticeStore.notices.some((n) => n.replaceKey === OUTLINE_UNDO_NOTICE_KEY)).toBe(false)
+
+      await staleUndo!.onAction!()
+      expect(restoreSpy).not.toHaveBeenCalled()
+
+      // Closing the active book also clears any active undo toast.
+      expect(await store.deleteChapters([store.chapters[0]!.id])).toBe(true)
+      expect(noticeStore.notices.some((n) => n.replaceKey === OUTLINE_UNDO_NOTICE_KEY)).toBe(true)
+      await store.closeBook()
+      expect(noticeStore.notices.some((n) => n.replaceKey === OUTLINE_UNDO_NOTICE_KEY)).toBe(false)
+    } finally {
+      restoreSpy.mockRestore()
     }
   })
 })

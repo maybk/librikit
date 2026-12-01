@@ -25,8 +25,10 @@ const {
   blockingMessage,
   canPrevChapter,
   canNextChapter,
+  sourceWindowViewState,
   editorViewState,
   chapterDiffViewState,
+  outputPreviewViewState,
   reRecognizeDialogOpen,
   reRecognizeDialogMode,
   reRecognizeImpact,
@@ -95,6 +97,10 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :matched-node-ids="workbenchStore.activeFilterMatchedIds"
         :plan="workbenchStore.plan"
         :busy="isSlowBusy"
+        :delete-chapters="(ids) => workbenchStore.deleteChapters(ids)"
+        :revert-chapter="(id) => workbenchStore.revertChapter(id)"
+        :restore-chapters="(ids) => workbenchStore.restoreChapters(ids)"
+        :empty-trash="() => workbenchStore.emptyTrash()"
         @select="workbenchStore.selectChapter($event)"
         @toggle-multi="workbenchStore.toggleChapterSelection($event)"
         @range-select="workbenchStore.selectChapterRange($event)"
@@ -103,39 +109,26 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         @merge-selected="workbenchStore.mergeSelectedChapters()"
         @edit-chapter="(id, title, level) => workbenchStore.editChapterMeta(id, title, level)"
         @view-diff="workbenchStore.openChapterDiff($event)"
-        @revert-chapter="workbenchStore.revertChapter($event)"
         @attach-chapter="(id, dir) => workbenchStore.attachChapter(id, dir)"
-        @delete-chapters="workbenchStore.deleteChapters($event)"
-        @restore-chapters="workbenchStore.restoreChapters($event)"
-        @empty-trash="workbenchStore.emptyTrash()"
       />
 
       <SourcePreview
         :book-id="workbenchStore.activeBook.id"
         :chapters="workbenchStore.chapters"
         :chapter="workbenchStore.selectedChapter"
-        :content-chapter="workbenchStore.previewChapter"
-        :lines="workbenchStore.previewLines"
-        :start-line="workbenchStore.previewStartLine"
-        :total-lines="workbenchStore.previewTotalLines"
-        :has-prev="workbenchStore.previewHasPrev"
-        :truncated="workbenchStore.previewTruncated"
-        :loading="workbenchStore.previewLoading"
-        :loading-more="workbenchStore.previewLoadingMore"
         :preview-mode="workbenchStore.previewMode"
         :content-mode="workbenchStore.contentMode"
+        :source-window="sourceWindowViewState"
         :editor="editorViewState"
         :chapter-diff="chapterDiffViewState"
-        :highlight-line="workbenchStore.highlightLine"
+        :output-preview="outputPreviewViewState"
         :can-prev-chapter="canPrevChapter"
         :can-next-chapter="canNextChapter"
         :clean-report="workbenchStore.cleanReport"
-        :planned-files="workbenchStore.plan?.files ?? []"
-        :active-output-target="workbenchStore.activeOutputTarget"
-        :output-preview="workbenchStore.outputPreview"
-        :output-preview-loading="workbenchStore.outputPreviewLoading"
         :blocking-message="blockingMessage"
         :busy="isSlowBusy"
+        :revert-chapter="() => workbenchStore.revertChapter()"
+        :split-at-line="handleSplitAtLine"
         @update:preview-mode="workbenchStore.setPreviewMode($event)"
         @update:content-mode="workbenchStore.setContentMode($event)"
         @update:draft-title="workbenchStore.updateDraft({ title: $event })"
@@ -143,13 +136,11 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         @save-edit="workbenchStore.flushPendingEdit()"
         @toggle-chapter-diff="workbenchStore.toggleChapterDiff()"
         @revert-hunk="workbenchStore.revertChapterHunk($event)"
-        @revert-chapter="workbenchStore.revertChapter()"
         @load-more="workbenchStore.loadMorePreview()"
         @load-prev="workbenchStore.loadPrevPreview()"
         @jump-hit="(hit) => workbenchStore.jumpToChapterLine(hit.chapterId, hit.line)"
         @prev-chapter="workbenchStore.selectAdjacentChapter(-1)"
         @next-chapter="workbenchStore.selectAdjacentChapter(1)"
-        @split-at-line="handleSplitAtLine"
         @select-output-target="workbenchStore.openOutputFilePreview($event)"
       />
 
@@ -171,13 +162,13 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :naming-presets="presetsStore.naming"
         :builtin-clean-defs="workbenchStore.builtinCleanDefs"
         :busy="isSlowBusy"
+        :apply-clean="() => workbenchStore.applyClean()"
         @update:active-step="workbenchStore.setActiveStep($event)"
         @update:recipe="workbenchStore.recipe = $event"
         @recognition-change="
           requestReRecognize(workbenchStore.activeBook.source.encoding.charset, $event)
         "
         @clean-change="handleCleanChange"
-        @apply-clean="workbenchStore.applyClean()"
         @filter-change="handleRecipePlanChange"
         @split-change="handleRecipePlanChange"
         @output-change="handleRecipePlanChange"
@@ -192,8 +183,8 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
       :can-execute="canExecuteAction"
       :executing="workbenchStore.isExecuting"
       :default-recipe-name="workbenchStore.activeBookName"
+      :save-recipe="(name) => workbenchStore.saveCurrentAsRecipe(name)"
       @execute="handleExecute"
-      @save-recipe="workbenchStore.saveCurrentAsRecipe($event)"
       @preview-file="workbenchStore.openOutputFilePreview($event)"
     />
 

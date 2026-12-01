@@ -1,14 +1,30 @@
 <script setup lang="ts">
-import { computed, type Component } from 'vue'
+import { computed, ref, type Component } from 'vue'
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
 import { t } from '@/lib/i18n'
 import { useNoticeStore, type NoticeItem } from '@/stores/useNoticeStore'
 
+type NoticeAction = NonNullable<NoticeItem['onAction']>
+
 const noticeStore = useNoticeStore()
 const { notices } = storeToRefs(noticeStore)
 const { dismiss, pauseTimer, resumeTimer, extendTimer } = noticeStore
-const triggeredIds = new Set<string>()
+const triggeredActions = new Set<NoticeAction>()
+const pendingActions = ref<Set<NoticeAction>>(new Set())
+
+const setPending = (action: NoticeAction, pending: boolean) => {
+  const next = new Set(pendingActions.value)
+  if (pending) {
+    next.add(action)
+  } else {
+    next.delete(action)
+  }
+  pendingActions.value = next
+}
+
+const isSameActiveAction = (id: string, action: NoticeAction) =>
+  notices.value.some((n) => n.id === id && n.onAction === action)
 
 const NOTICE_TONE_ICON: Record<NoticeItem['tone'], Component> = {
   success: CheckCircle2,
@@ -37,28 +53,54 @@ const renderedNotices = computed(() =>
 )
 
 const triggerAction = (item: NoticeItem) => {
-  if (triggeredIds.has(item.id)) return
   const action = item.onAction
   if (!action) {
     dismiss(item.id)
     return
   }
-  triggeredIds.add(item.id)
+  if (triggeredActions.has(action)) return
+  triggeredActions.add(action)
   try {
     const result = action()
+    if (result && typeof result === 'object' && typeof result.then === 'function') {
+      setPending(action, true)
+      pauseTimer(item.id, 'action')
+      void result.then(
+        (resolved) => {
+          triggeredActions.delete(action)
+          setPending(action, false)
+          if (!isSameActiveAction(item.id, action)) return
+          if (resolved === false) {
+            resumeTimer(item.id, 'action')
+            extendTimer(item.id, 2000)
+            return
+          }
+          dismiss(item.id)
+        },
+        (error) => {
+          triggeredActions.delete(action)
+          setPending(action, false)
+          if (isSameActiveAction(item.id, action)) {
+            dismiss(item.id)
+          }
+          noticeStore.showError(error)
+        },
+      )
+      return
+    }
     if (result === false) {
-      triggeredIds.delete(item.id)
+      triggeredActions.delete(action)
       extendTimer(item.id, 2000)
       return
     }
   } catch (error) {
-    triggeredIds.delete(item.id)
+    triggeredActions.delete(action)
     dismiss(item.id)
     noticeStore.showError(error)
     return
   }
   dismiss(item.id)
-  triggeredIds.delete(item.id)
+  triggeredActions.delete(action)
 }
 
 const handleFocusOut = (id: string, event: FocusEvent) => {
@@ -120,7 +162,9 @@ const handleFocusOut = (id: string, event: FocusEvent) => {
           v-if="item.actionLabel && item.onAction"
           type="button"
           data-testid="notice-action-btn"
-          class="inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-md bg-tone-brand-soft px-2.5 text-caption leading-none font-semibold text-tone-brand-fg transition-[color,background-color,scale] duration-150 hover:bg-tone-brand-border/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none active:scale-[0.96]"
+          :disabled="pendingActions.has(item.onAction)"
+          :aria-busy="pendingActions.has(item.onAction) || undefined"
+          class="inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-md bg-tone-brand-soft px-2.5 text-caption leading-none font-semibold text-tone-brand-fg transition-[color,background-color,scale] duration-150 hover:bg-tone-brand-border/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none active:scale-[0.96] disabled:pointer-events-none disabled:opacity-60"
           @click.stop="triggerAction(item)"
         >
           {{ item.actionLabel }}

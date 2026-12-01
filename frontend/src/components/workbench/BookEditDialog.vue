@@ -98,6 +98,7 @@ const handleSave = () => {
       <AppButton
         size="sm"
         :disabled="busy || !hasChanged"
+        :aria-busy="busy || undefined"
         data-testid="edit-book-save-btn"
         @click="handleSave"
       >

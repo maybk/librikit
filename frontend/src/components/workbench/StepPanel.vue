@@ -9,7 +9,6 @@ import OutputStep from '@/components/steps/OutputStep.vue'
 import RecognitionStep from '@/components/steps/RecognitionStep.vue'
 import SplitStep from '@/components/steps/SplitStep.vue'
 import { buildRecipeStepTabs } from '@/presentation/task'
-import type { WorkbenchStepKey } from '@/stores/useWorkbenchStore'
 import type { PresetItem } from '@/types/preset'
 import type {
   CleanSpec,
@@ -24,6 +23,7 @@ import type {
   BookManifest,
   BuiltinCleanDef,
   ChapterEntry,
+  WorkbenchStepKey,
 } from '@/types/workbench'
 
 const props = withDefaults(
@@ -38,8 +38,9 @@ const props = withDefaults(
     namingPresets: readonly PresetItem[]
     builtinCleanDefs: readonly BuiltinCleanDef[]
     busy?: boolean
+    applyClean?: () => Promise<boolean>
   }>(),
-  { cleanReport: null, busy: false },
+  { cleanReport: null, busy: false, applyClean: undefined },
 )
 
 const emit = defineEmits<{
@@ -47,7 +48,6 @@ const emit = defineEmits<{
   'update:recipe': [recipe: Recipe]
   'recognition-change': [spec: RecognitionSpec]
   'clean-change': [spec: CleanSpec]
-  'apply-clean': []
   'filter-change': [spec: FilterSpec | null]
   'split-change': [spec: SplitSpec]
   'output-change': [spec: OutputSpec]
@@ -120,11 +120,11 @@ const sampleLastTitle = computed(
             :report="cleanReport"
             :clean-applied-count="book.stats.cleanAppliedCount"
             :applying="busy"
+            :apply-clean="applyClean"
             show-apply-action
             @update:model-value="updatePart('clean', $event)"
             @change="emit('clean-change', $event)"
             @jump-hit="emit('jump-hit', $event)"
-            @apply-clean="emit('apply-clean')"
           />
         </AppTabsContent>
 

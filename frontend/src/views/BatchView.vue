@@ -205,23 +205,34 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
                 size="xs"
                 block
               />
-              <div v-if="batchStore.outputMode === 'custom'" class="flex items-center gap-1.5">
-                <AppInput
-                  v-model="batchStore.outputPath"
-                  size="sm"
-                  mono
-                  :placeholder="t('settings.general.noPathSelected')"
-                />
-                <AppButton
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  :aria-label="t('settings.general.chooseDir')"
-                  :title="t('settings.general.chooseDir')"
-                  @click="handlePickDir"
+              <div v-if="batchStore.outputMode === 'custom'" class="space-y-1.5">
+                <div class="flex items-center gap-1.5">
+                  <AppInput
+                    v-model="batchStore.outputPath"
+                    size="sm"
+                    mono
+                    data-testid="batch-custom-output-input"
+                    :placeholder="t('settings.general.noPathSelected')"
+                  />
+                  <AppButton
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    :aria-label="t('settings.general.chooseDir')"
+                    :title="t('settings.general.chooseDir')"
+                    @click="handlePickDir"
+                  >
+                    <FolderOpen class="size-3.5" aria-hidden="true" />
+                  </AppButton>
+                </div>
+                <p
+                  v-if="batchStore.needsCustomOutputPath"
+                  role="status"
+                  data-testid="batch-custom-output-hint"
+                  class="text-micro text-tone-warning-fg"
                 >
-                  <FolderOpen class="size-3.5" aria-hidden="true" />
-                </AppButton>
+                  {{ t('workbench.blocking.missingCustomOutputDir') }}
+                </p>
               </div>
             </template>
           </OptionRow>

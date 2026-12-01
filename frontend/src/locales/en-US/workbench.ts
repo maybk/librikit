@@ -226,7 +226,7 @@ export const workbench: MessageSchema['workbench'] = {
       'Large changes combined into one block. You can still revert this block or the chapter.',
     revertConfirmTitle: 'Revert chapter?',
     revertConfirmDesc: 'Discard current edits to "{title}" and restore its previous content.',
-    revertConfirmBtn: 'Revert',
+    revertConfirmBtn: 'Revert Chapter',
     hunkRevertedNotice: 'Reverted change block',
     revertedToOriginalNotice: 'Chapter restored to original',
     chapterRevertedNotice: 'Chapter reverted',

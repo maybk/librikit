@@ -1,17 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Loader2, Plus, Sparkles } from '@lucide/vue'
+import { Plus } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import OptionGroup from '@/components/common/OptionGroup.vue'
 import PanelSection from '@/components/common/PanelSection.vue'
 import SelectField, { type SelectOption } from '@/components/common/SelectField.vue'
+import CleanApplyCard from '@/components/steps/CleanApplyCard.vue'
 import CleanBuiltinRuleRow from '@/components/steps/CleanBuiltinRuleRow.vue'
 import CleanUserRuleRow from '@/components/steps/CleanUserRuleRow.vue'
 import { useDebouncedRecompute } from '@/composables/useDebouncedRecompute'
 import { buildCleanRulesFromDefs } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
-import { formatCount } from '@/presentation/format'
 import { getPresetDisplayName } from '@/presentation/task'
 import type { PresetItem } from '@/types/preset'
 import type { CleanRuleSpec, CleanSpec } from '@/types/recipe'
@@ -26,6 +25,7 @@ const props = withDefaults(
     cleanAppliedCount?: number
     showApplyAction?: boolean
     applying?: boolean
+    applyClean?: () => Promise<boolean>
     showPresetPicker?: boolean
     disabled?: boolean
   }>(),
@@ -35,6 +35,7 @@ const props = withDefaults(
     cleanAppliedCount: 0,
     showApplyAction: false,
     applying: false,
+    applyClean: undefined,
     showPresetPicker: true,
     disabled: false,
   },
@@ -44,11 +45,9 @@ const emit = defineEmits<{
   'update:modelValue': [value: CleanSpec]
   change: [value: CleanSpec]
   'jump-hit': [payload: { chapterId: string; line: number }]
-  'apply-clean': []
 }>()
 
 const hitCursors = ref<Record<string, number>>({})
-const applyConfirmOpen = ref(false)
 
 const effectiveRules = computed<CleanRuleSpec[]>(() => {
   if (props.modelValue.rules && props.modelValue.rules.length > 0) return props.modelValue.rules
@@ -180,11 +179,6 @@ const handleJumpHit = (ruleId: string) => {
   hitCursors.value = { ...hitCursors.value, [ruleId]: (cursor + 1) % hits.length }
   emit('jump-hit', { chapterId: hit.chapterId, line: hit.line })
 }
-
-const handleConfirmApply = () => {
-  applyConfirmOpen.value = false
-  emit('apply-clean')
-}
 </script>
 
 <template>
@@ -204,34 +198,14 @@ const handleConfirmApply = () => {
       />
     </PanelSection>
 
-    <div v-if="showApplyAction" class="space-y-2 rounded-lg border border-border bg-card p-3">
-      <div
-        class="flex flex-wrap items-center justify-between gap-2 text-micro text-muted-foreground tabular-nums"
-      >
-        <span v-if="report?.changed">
-          {{ t('steps.clean.previewSummary', { count: formatCount(report.changedChapters) }) }}
-        </span>
-        <span v-else>{{ t('workbench.notices.cleanNoChanges') }}</span>
-        <span v-if="cleanAppliedCount > 0" class="text-tone-info-fg">
-          {{ t('steps.clean.appliedSummary', { count: String(cleanAppliedCount) }) }}
-        </span>
-      </div>
-      <AppButton
-        type="button"
-        size="sm"
-        variant="secondary"
-        class="w-full"
-        data-testid="clean-apply-btn"
-        :disabled="disabled || applying || !report?.changed"
-        @click="applyConfirmOpen = true"
-      >
-        <Loader2 v-if="applying" class="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
-        <Sparkles v-else class="size-3.5" aria-hidden="true" />
-        <span>
-          {{ applying ? t('steps.clean.applyingBtn') : t('steps.clean.applyToBookBtn') }}
-        </span>
-      </AppButton>
-    </div>
+    <CleanApplyCard
+      v-if="showApplyAction"
+      :report="report"
+      :clean-applied-count="cleanAppliedCount"
+      :applying="applying"
+      :disabled="disabled"
+      :apply-clean="applyClean"
+    />
 
     <PanelSection :title="t('steps.clean.builtinRulesLabel')">
       <OptionGroup>
@@ -274,18 +248,5 @@ const handleConfirmApply = () => {
         <span>{{ t('steps.clean.addUserRuleBtn') }}</span>
       </AppButton>
     </PanelSection>
-
-    <ConfirmDialog
-      v-if="showApplyAction"
-      v-model:open="applyConfirmOpen"
-      :title="t('steps.clean.applyConfirmTitle')"
-      :description="
-        t('steps.clean.applyConfirmDesc', { count: formatCount(report?.changedChapters ?? 0) })
-      "
-      :confirm-text="t('steps.clean.applyConfirmBtn')"
-      variant="default"
-      confirm-test-id="clean-apply-confirm-btn"
-      @confirm="handleConfirmApply"
-    />
   </div>
 </template>

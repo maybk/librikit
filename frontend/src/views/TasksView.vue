@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ListChecks, Trash2, X } from '@lucide/vue'
+import { ListChecks, Loader2, Trash2, X } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import DataPanel from '@/components/common/DataPanel.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -24,6 +24,7 @@ const query = ref('')
 const statusFilter = ref<string[]>([])
 const kindFilter = ref<string[]>([])
 const selectedTaskId = ref<string | undefined>(undefined)
+const clearingFinished = ref(false)
 const scrollRef = ref<HTMLElement | null>(null)
 
 onMounted(() => {
@@ -76,6 +77,16 @@ const { virtualizer, measureRow } = useMeasuredVirtualizer({
 const clearBatchFilter = () => {
   void router.replace({ name: 'tasks', query: {} })
 }
+
+const handleClearFinished = async () => {
+  if (clearingFinished.value) return
+  clearingFinished.value = true
+  try {
+    await tasksStore.clearFinished()
+  } finally {
+    clearingFinished.value = false
+  }
+}
 </script>
 
 <template>
@@ -117,11 +128,18 @@ const clearBatchFilter = () => {
         <AppButton
           v-if="tasksStore.finishedCount > 0"
           size="sm"
-          variant="outline"
+          variant="ghost"
+          :disabled="clearingFinished"
+          :aria-busy="clearingFinished || undefined"
           data-testid="tasks-clear-finished-btn"
-          @click="tasksStore.clearFinished()"
+          @click="handleClearFinished"
         >
-          <Trash2 class="size-3.5" aria-hidden="true" />
+          <Loader2
+            v-if="clearingFinished"
+            class="size-3.5 motion-safe:animate-spin"
+            aria-hidden="true"
+          />
+          <Trash2 v-else class="size-3.5" aria-hidden="true" />
           <span>{{ t('tasks.clearFinishedBtn') }}</span>
         </AppButton>
       </template>

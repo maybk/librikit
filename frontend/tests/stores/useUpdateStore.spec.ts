@@ -87,11 +87,11 @@ describe('useUpdateStore', () => {
     expect(noticeStore.notices[0]).toMatchObject({
       tone: 'info',
       message: '当前暂无已发布版本',
+      replaceKey: 'update:check',
     })
 
-    // Up to date sets temporary 2.5s feedback without adding a toast
+    // Up to date sets temporary 2.5s feedback and automatically dismisses stale update:check notice
     vi.useFakeTimers()
-    noticeStore.dismiss()
     const upToDateInfo: UpdateInfo = {
       hasUpdate: false,
       currentVersion: '0.1.0',

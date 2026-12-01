@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Loader2 } from '@lucide/vue'
 import AppInput from '@/components/base/AppInput.vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
@@ -11,18 +12,23 @@ import type { HeadingLevel } from '@/types/recipe'
 
 const open = defineModel<boolean>('open', { required: true })
 
+export interface SplitBreakPayload {
+  line: number
+  title: string
+  level: HeadingLevel
+}
+
 const props = defineProps<{
   line: number
   lineText: string
   busy?: boolean
-}>()
-
-const emit = defineEmits<{
-  confirm: [payload: { line: number; title: string; level: HeadingLevel }]
+  splitAtLine?: (payload: SplitBreakPayload) => Promise<boolean>
 }>()
 
 const title = ref('')
 const level = ref<HeadingLevel>(3)
+const submitting = ref(false)
+const isBusy = computed(() => Boolean(props.busy || submitting.value))
 
 const levelOptions = computed<SelectOption[]>(() => [
   { value: '1', label: t('workbench.outline.levelPart') },
@@ -42,11 +48,17 @@ watch(
   { immediate: true },
 )
 
-const handleConfirm = () => {
+const handleConfirm = async () => {
+  if (isBusy.value || !props.splitAtLine) return
   const trimmed = title.value.trim()
   if (!trimmed) return
-  emit('confirm', { line: props.line, title: trimmed, level: level.value })
-  open.value = false
+  submitting.value = true
+  try {
+    const ok = await props.splitAtLine({ line: props.line, title: trimmed, level: level.value })
+    if (ok) open.value = false
+  } finally {
+    submitting.value = false
+  }
 }
 
 const handleLevelChange = (val: string) => {
@@ -62,7 +74,7 @@ const handleLevelChange = (val: string) => {
     v-model:open="open"
     :title="t('workbench.preview.splitDialogTitle')"
     :description="t('workbench.preview.splitDialogDesc', { line: String(line + 1) })"
-    :busy="busy"
+    :busy="isBusy"
     size="sm"
     data-testid="chapter-break-dialog"
   >
@@ -82,6 +94,7 @@ const handleLevelChange = (val: string) => {
         <AppInput
           v-model="title"
           size="sm"
+          :disabled="isBusy"
           data-testid="chapter-break-title-input"
           :placeholder="t('workbench.preview.splitTitlePlaceholder')"
           @keydown.enter.prevent="handleConfirm"
@@ -92,6 +105,7 @@ const handleLevelChange = (val: string) => {
         <SelectField
           size="sm"
           class="w-full"
+          :disabled="isBusy"
           :options="levelOptions"
           :model-value="String(level)"
           test-id="chapter-break-level-select"
@@ -101,16 +115,18 @@ const handleLevelChange = (val: string) => {
     </div>
 
     <template #footer>
-      <AppButton variant="outline" size="sm" :disabled="busy" @click="open = false">
+      <AppButton variant="outline" size="sm" :disabled="isBusy" @click="open = false">
         {{ t('common.cancel') }}
       </AppButton>
       <AppButton
         size="sm"
-        :disabled="busy || !title.trim()"
+        :disabled="isBusy || !title.trim()"
+        :aria-busy="isBusy || undefined"
         data-testid="chapter-break-confirm-btn"
         @click="handleConfirm"
       >
-        {{ t('workbench.preview.splitConfirmBtn') }}
+        <Loader2 v-if="isBusy" class="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
+        <span>{{ t('workbench.preview.splitConfirmBtn') }}</span>
       </AppButton>
     </template>
   </AppDialog>

@@ -334,10 +334,35 @@ export interface OutputPreviewResult {
   lastTitle?: string
 }
 
+export type WorkbenchStepKey = 'recognition' | 'clean' | 'filter' | 'split' | 'output'
 export type ContentViewMode = 'reading' | 'raw' | 'edit'
 export type PreviewViewMode = 'source' | 'diff' | 'output'
 export type ChapterEditorStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
 export type AttachDirection = 'previous' | 'next'
+
+export interface OutputPreviewTarget {
+  fileIndex: number
+  isToc: boolean
+}
+
+export interface SourceWindowViewState {
+  chapter?: ChapterEntry | null
+  lines: readonly string[]
+  startLine: number
+  totalLines?: number
+  hasPrev?: boolean
+  truncated: boolean
+  loading: boolean
+  loadingMore?: boolean
+  highlightLine: number | null
+}
+
+export interface OutputPreviewViewState {
+  files: readonly PlannedFile[]
+  activeTarget: OutputPreviewTarget | null
+  preview: OutputPreviewResult | null
+  loading: boolean
+}
 
 export interface ChapterEditorViewState {
   hasTitleLine: boolean

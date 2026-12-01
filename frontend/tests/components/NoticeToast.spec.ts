@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import NoticeToast from '@/components/common/NoticeToast.vue'
 import { useNoticeStore } from '@/stores/useNoticeStore'
@@ -179,6 +179,111 @@ describe('NoticeToast', () => {
     expect(store.notices.some((item) => item.message === '已开启登录时启动')).toBe(true)
     vi.advanceTimersByTime(1000)
     expect(store.notices.some((item) => item.message === '已开启登录时启动')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('dismisses matching slot via dismissByKey without disturbing unrelated notices', () => {
+    const store = useNoticeStore()
+    store.showInfo('Undo delete', { replaceKey: 'workbench:outline-undo' })
+    store.showSuccess('Other message')
+
+    store.dismissByKey('workbench:outline-undo')
+    expect(store.notices).toHaveLength(1)
+    expect(store.notices[0]?.message).toBe('Other message')
+    expect(store.message).toBe('Other message')
+
+    store.dismissByKey('non-existent-slot')
+    expect(store.notices).toHaveLength(1)
+  })
+
+  it('handles async onAction pending lock, pause/resume, rejection fallback, and slot replacement safely', async () => {
+    vi.useFakeTimers()
+    const store = useNoticeStore()
+    const wrapper = mount(NoticeToast)
+
+    // 1. Async rejection is caught and forwarded to noticeStore.showError without unhandled rejection.
+    let rejectAction!: (err: Error) => void
+    const failingAction = vi.fn(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectAction = reject
+        }),
+    )
+    store.showInfo('Chapter deleted', {
+      replaceKey: 'workbench:outline-undo',
+      actionLabel: '撤销',
+      onAction: failingAction,
+      duration: 3000,
+    })
+    await wrapper.vm.$nextTick()
+
+    const actionBtn = wrapper.get<HTMLButtonElement>('[data-testid="notice-action-btn"]')
+    await actionBtn.trigger('click')
+    await actionBtn.trigger('click')
+    expect(failingAction).toHaveBeenCalledTimes(1)
+    expect(actionBtn.element.disabled).toBe(true)
+    expect(actionBtn.attributes('aria-busy')).toBe('true')
+
+    // Timer stays paused while async action is in flight.
+    vi.advanceTimersByTime(10_000)
+    expect(store.notices).toHaveLength(1)
+
+    rejectAction(new Error('restore failed'))
+    await flushPromises()
+    expect(store.notices.some((n) => n.message === 'Chapter deleted')).toBe(false)
+    expect(
+      store.notices.some((n) => n.tone === 'error' && n.message.includes('restore failed')),
+    ).toBe(true)
+
+    // 2. Async action returning false keeps notice open and extends timer.
+    store.dismiss()
+    const retryAction = vi.fn(async () => false as const)
+    store.showInfo('Busy item', { actionLabel: '重试', onAction: retryAction, duration: 2500 })
+    await wrapper.vm.$nextTick()
+    vi.advanceTimersByTime(2_200)
+    await wrapper.get('[data-testid="notice-action-btn"]').trigger('click')
+    await flushPromises()
+    expect(store.notices).toHaveLength(1)
+    vi.advanceTimersByTime(1_500)
+    expect(store.notices).toHaveLength(1)
+    vi.advanceTimersByTime(700)
+    expect(store.notices).toHaveLength(0)
+
+    // 3. Replacing the same replaceKey while an earlier async action is pending does not dismiss the new notice.
+    let resolveFirst!: () => void
+    const firstAction = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirst = resolve
+        }),
+    )
+    const secondAction = vi.fn()
+    store.showInfo('First undo', {
+      replaceKey: 'workbench:outline-undo',
+      actionLabel: '撤销',
+      onAction: firstAction,
+    })
+    await wrapper.vm.$nextTick()
+    await wrapper.get('[data-testid="notice-action-btn"]').trigger('click')
+
+    store.showInfo('Second undo', {
+      replaceKey: 'workbench:outline-undo',
+      actionLabel: '撤销',
+      onAction: secondAction,
+    })
+    await wrapper.vm.$nextTick()
+
+    resolveFirst()
+    await flushPromises()
+    expect(store.notices).toHaveLength(1)
+    expect(store.notices[0]?.message).toBe('Second undo')
+
+    const nextBtn = wrapper.get<HTMLButtonElement>('[data-testid="notice-action-btn"]')
+    expect(nextBtn.element.disabled).toBe(false)
+    await nextBtn.trigger('click')
+    expect(secondAction).toHaveBeenCalledTimes(1)
+    expect(store.notices).toHaveLength(0)
+
     wrapper.unmount()
   })
 })

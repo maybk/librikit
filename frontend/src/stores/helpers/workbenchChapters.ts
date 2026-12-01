@@ -7,13 +7,17 @@ import type { ChapterDiffFlow } from '@/stores/helpers/workbenchDiff'
 import type { ChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
 import type { ChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
+import type { NoticeOptions } from '@/stores/useNoticeStore'
 import type { HeadingLevel } from '@/types/recipe'
 import type { AttachDirection } from '@/types/workbench'
 
+export const OUTLINE_UNDO_NOTICE_KEY = 'workbench:outline-undo'
+
 export interface ChapterFlowNotices {
   onError: (err: unknown) => void
-  onInfo: (message: string, options?: { actionLabel?: string; onAction?: () => void }) => void
+  onInfo: (message: string, options?: NoticeOptions) => void
   onSuccess: (message: string) => void
+  dismissByKey: (replaceKey: string) => void
 }
 
 export function createWorkbenchChaptersFlow(
@@ -249,28 +253,21 @@ export function createWorkbenchChaptersFlow(
         }
       }
 
-      if (deletedEntries.length === 1) {
-        const deleted = deletedEntries[0]!
-        notices.onInfo(
-          t('workbench.outline.deletedChapterToast', { title: formatChapterTitle(deleted) }),
-          {
-            actionLabel: t('common.undo'),
-            onAction: () => {
-              void restoreChapters([deleted.id])
-            },
-          },
-        )
-      } else {
-        notices.onInfo(
-          t('workbench.outline.deletedChaptersToast', { count: String(deletedEntries.length) }),
-          {
-            actionLabel: t('common.undo'),
-            onAction: () => {
-              void restoreChapters(deletedEntries.map((c) => c.id))
-            },
-          },
-        )
-      }
+      const deletedBookId = bookId
+      const deletedIds = deletedEntries.map((c) => c.id)
+      const undoMessage =
+        deletedEntries.length === 1
+          ? t('workbench.outline.deletedChapterToast', {
+              title: formatChapterTitle(deletedEntries[0]!),
+            })
+          : t('workbench.outline.deletedChaptersToast', { count: String(deletedEntries.length) })
+      notices.onInfo(undoMessage, {
+        replaceKey: OUTLINE_UNDO_NOTICE_KEY,
+        actionLabel: t('common.undo'),
+        onAction: async () => {
+          await restoreChapters(deletedIds, deletedBookId)
+        },
+      })
       preview.markCleanStale()
       await preview.recomputePlan()
       return true
@@ -280,13 +277,17 @@ export function createWorkbenchChaptersFlow(
     }
   }
 
-  const restoreChapters = async (chapterIds: string[] = []): Promise<boolean> => {
+  const restoreChapters = async (
+    chapterIds: string[] = [],
+    expectedBookId?: string,
+  ): Promise<boolean> => {
     const bookId = state.bookState.value?.book.id
-    if (!bookId) return false
+    if (!bookId || (expectedBookId && bookId !== expectedBookId)) return false
     try {
       const next = await workbenchApi.restoreChapters(bookId, chapterIds)
       if (!state.isCurrent(bookId)) return false
       state.acceptBookState(next)
+      notices.dismissByKey(OUTLINE_UNDO_NOTICE_KEY)
       if (chapterIds.length === 1 && next.outline.chapters.some((c) => c.id === chapterIds[0])) {
         selectChapter(chapterIds[0]!)
       }
@@ -307,6 +308,7 @@ export function createWorkbenchChaptersFlow(
       const next = await workbenchApi.emptyTrash(bookId)
       if (!state.isCurrent(bookId)) return false
       state.acceptBookState(next)
+      notices.dismissByKey(OUTLINE_UNDO_NOTICE_KEY)
       notices.onSuccess(t('workbench.outline.trashEmptiedNotice'))
       return true
     } catch (err) {

@@ -21,6 +21,8 @@ function sortPresets(list: readonly PresetItem[]): PresetItem[] {
   })
 }
 
+const PRESET_MUTATION_NOTICE_KEY = 'presets:mutation'
+
 export const usePresetsStore = defineStore('presets', () => {
   const noticeStore = useNoticeStore()
   const items = ref<PresetItem[]>([])
@@ -127,10 +129,15 @@ export const usePresetsStore = defineStore('presets', () => {
       const saved = await presetApi.save(draft)
       toggleSeqById.delete(saved.id)
       upsertLocal(saved)
-      noticeStore.showSuccess(t('presets.notices.saved'))
+      noticeStore.showSuccess(t('presets.notices.saved'), {
+        replaceKey: PRESET_MUTATION_NOTICE_KEY,
+      })
       return saved
     } catch (err) {
-      noticeStore.showError(err, t('presets.notices.saveFailed'))
+      noticeStore.showError(err, {
+        title: t('presets.notices.saveFailed'),
+        replaceKey: PRESET_MUTATION_NOTICE_KEY,
+      })
       return null
     }
   }
@@ -150,7 +157,10 @@ export const usePresetsStore = defineStore('presets', () => {
       if (toggleSeqById.get(item.id) === seq) {
         upsertLocal(previous)
       }
-      noticeStore.showError(err, t('presets.notices.saveFailed'))
+      noticeStore.showError(err, {
+        title: t('presets.notices.saveFailed'),
+        replaceKey: PRESET_MUTATION_NOTICE_KEY,
+      })
     }
   }
 
@@ -192,7 +202,10 @@ export const usePresetsStore = defineStore('presets', () => {
         }
         succeeded = true
       } catch (err) {
-        noticeStore.showError(err, t('presets.notices.reorderFailed'))
+        noticeStore.showError(err, {
+          title: t('presets.notices.reorderFailed'),
+          replaceKey: PRESET_MUTATION_NOTICE_KEY,
+        })
         if (pendingByKind[kind] === 1) {
           const rollback =
             stateSeqByKind[kind] === reqSeq ? rollbackSnapshotByKind[kind] : undefined
@@ -230,10 +243,15 @@ export const usePresetsStore = defineStore('presets', () => {
     try {
       const copy = await presetApi.duplicate(id, newName)
       upsertLocal(copy)
-      noticeStore.showSuccess(t('presets.notices.duplicated'))
+      noticeStore.showSuccess(t('presets.notices.duplicated'), {
+        replaceKey: PRESET_MUTATION_NOTICE_KEY,
+      })
       return copy
     } catch (err) {
-      noticeStore.showError(err, t('presets.notices.duplicateFailed'))
+      noticeStore.showError(err, {
+        title: t('presets.notices.duplicateFailed'),
+        replaceKey: PRESET_MUTATION_NOTICE_KEY,
+      })
       return null
     }
   }
@@ -244,10 +262,15 @@ export const usePresetsStore = defineStore('presets', () => {
       toggleSeqById.delete(id)
       items.value = items.value.filter((i) => i.id !== id)
       await loadAll(true)
-      noticeStore.showSuccess(t('presets.notices.deleted'))
+      noticeStore.showSuccess(t('presets.notices.deleted'), {
+        replaceKey: PRESET_MUTATION_NOTICE_KEY,
+      })
       return true
     } catch (err) {
-      noticeStore.showError(err, t('presets.notices.deleteFailed'))
+      noticeStore.showError(err, {
+        title: t('presets.notices.deleteFailed'),
+        replaceKey: PRESET_MUTATION_NOTICE_KEY,
+      })
       return false
     }
   }
@@ -256,10 +279,15 @@ export const usePresetsStore = defineStore('presets', () => {
     try {
       await presetApi.restoreDefaults()
       await loadAll(true)
-      noticeStore.showSuccess(t('presets.notices.restoredDefaults'))
+      noticeStore.showSuccess(t('presets.notices.restoredDefaults'), {
+        replaceKey: PRESET_MUTATION_NOTICE_KEY,
+      })
       return true
     } catch (err) {
-      noticeStore.showError(err, t('presets.notices.restoreFailed'))
+      noticeStore.showError(err, {
+        title: t('presets.notices.restoreFailed'),
+        replaceKey: PRESET_MUTATION_NOTICE_KEY,
+      })
       return false
     }
   }
@@ -298,10 +326,14 @@ export const usePresetsStore = defineStore('presets', () => {
           imported: String(res.imported.length),
           skipped: String(res.skipped),
         }),
+        { replaceKey: PRESET_MUTATION_NOTICE_KEY },
       )
       return res
     } catch (err) {
-      noticeStore.showError(err, t('presets.notices.importFailed'))
+      noticeStore.showError(err, {
+        title: t('presets.notices.importFailed'),
+        replaceKey: PRESET_MUTATION_NOTICE_KEY,
+      })
       return null
     }
   }
