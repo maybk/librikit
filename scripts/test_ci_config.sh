@@ -92,6 +92,84 @@ if ! grep -Fq 'bash scripts/package_macos_dmg.sh' "$release_assets_workflow" ||
   exit 1
 fi
 
+read_taskfile_var() {
+  local name="$1"
+  awk -v key="$name" '
+    { sub(/\015$/, "") }
+    /^[^[:space:]#]/ { in_vars = ($1 == "vars:") }
+    in_vars && $0 ~ ("^[[:space:]]+" key ":[[:space:]]*") {
+      sub("^[[:space:]]+" key ":[[:space:]]*", "")
+      sub(/[[:space:]]+#.*$/, "")
+      sub(/[[:space:]]+$/, "")
+      gsub(/^["'\'']|["'\'']$/, "")
+      print
+      exit
+    }
+  ' "$repo_root/Taskfile.yml"
+}
+
+macos_min_version="$(read_taskfile_var MACOS_MIN_VERSION)"
+if [[ ! "$macos_min_version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+  echo "Taskfile.yml must define a valid MACOS_MIN_VERSION; got: ${macos_min_version:-<missing>}" >&2
+  exit 1
+fi
+if [[ "$macos_min_version" =~ ^[0-9]+\.[0-9]+$ ]]; then
+  macos_min_plist_version="${macos_min_version}.0"
+else
+  macos_min_plist_version="$macos_min_version"
+fi
+
+for mac_plist in "$repo_root/build/darwin/Info.plist" "$repo_root/build/darwin/Info.dev.plist"; do
+  if ! grep -Fq "<string>${macos_min_plist_version}</string>" "$mac_plist"; then
+    echo "macOS plist must match MACOS_MIN_PLIST_VERSION (${macos_min_plist_version}): ${mac_plist#"$repo_root/"}" >&2
+    exit 1
+  fi
+done
+
+darwin_taskfile="$repo_root/build/darwin/Taskfile.yml"
+common_taskfile="$repo_root/build/Taskfile.yml"
+if ! grep -Fq 'MACOS_MIN_PLIST_VERSION:' "$repo_root/Taskfile.yml" ||
+  ! grep -Fq 'MACOSX_DEPLOYMENT_TARGET: "{{.MACOS_MIN_VERSION}}"' "$darwin_taskfile" ||
+  ! grep -Fq 'CGO_CFLAGS: "-O2 -g -mmacosx-version-min={{.MACOS_MIN_VERSION}}"' "$darwin_taskfile" ||
+  ! grep -Fq 'CGO_CXXFLAGS: "-O2 -g -mmacosx-version-min={{.MACOS_MIN_VERSION}}"' "$darwin_taskfile" ||
+  ! grep -Fq 'CGO_LDFLAGS: "-O2 -g -mmacosx-version-min={{.MACOS_MIN_VERSION}}"' "$darwin_taskfile" ||
+  [ "$(grep -Fc 'Set :LSMinimumSystemVersion {{.MACOS_MIN_PLIST_VERSION}}' "$darwin_taskfile")" -ne 2 ] ||
+  [ "$(grep -Fc 'Set :LSMinimumSystemVersion {{.MACOS_MIN_PLIST_VERSION}}' "$common_taskfile")" -ne 2 ] ||
+  ! grep -Fq 'prepare:macos:output:' "$darwin_taskfile"; then
+  echo "macOS build Taskfiles must derive deployment target, CGO flags, and LSMinimumSystemVersion from Taskfile.yml MACOS_MIN_VERSION and keep single-run output prep" >&2
+  exit 1
+fi
+
+macos_verify_script="$repo_root/scripts/verify_macos_bundle.sh"
+if [ ! -f "$macos_verify_script" ] ||
+  ! grep -Fq 'Print :LSMinimumSystemVersion' "$macos_verify_script" ||
+  ! grep -Fq 'vtool -arch' "$macos_verify_script" ||
+  [ "$(grep -Fc 'bash scripts/verify_macos_bundle.sh' "$release_assets_workflow")" -ne 3 ]; then
+  echo "scripts/verify_macos_bundle.sh must verify Info.plist LSMinimumSystemVersion and Mach-O minos via vtool and be invoked in all 3 macOS release jobs" >&2
+  exit 1
+fi
+bash -n "$macos_verify_script"
+
+if grep -Eq 'MACOSX_DEPLOYMENT_TARGET|mmacosx-version-min=' "$release_assets_workflow"; then
+  echo "release-assets.yml must not duplicate hardcoded MACOSX_DEPLOYMENT_TARGET or -mmacosx-version-min (managed by Taskfile.yml)" >&2
+  exit 1
+fi
+
+if ! grep -Fq "macOS-${macos_min_version}+" "$repo_root/README.md" ||
+  ! grep -Fq "macOS ${macos_min_version}" "$repo_root/README.md" ||
+  ! grep -Fq "macOS \`${macos_min_version}+\`" "$repo_root/docs/guide/development.md" ||
+  ! grep -Fq 'MACOS_MIN_VERSION' "$repo_root/scripts/render_release_notes.sh"; then
+  echo "README.md, docs/guide/development.md, and scripts/render_release_notes.sh must stay aligned with MACOS_MIN_VERSION (${macos_min_version})" >&2
+  exit 1
+fi
+
+go_wails_version="$(awk '/github\.com\/wailsapp\/wails\/v3 / {sub(/^v/, "", $2); print $2; exit}' "$repo_root/go.mod")"
+fe_wails_version="$(sed -n 's/^[[:space:]]*"@wailsio\/runtime":[[:space:]]*"\([^"]*\)".*/\1/p' "$repo_root/frontend/package.json" | head -n 1)"
+if [ -z "$go_wails_version" ] || [ "$go_wails_version" != "$fe_wails_version" ]; then
+  echo "go.mod Wails v3 version (${go_wails_version:-<missing>}) must match frontend/package.json @wailsio/runtime (${fe_wails_version:-<missing>})" >&2
+  exit 1
+fi
+
 for workflow in "$ci_workflow" "$release_workflow" "$release_assets_workflow" "$rolling_workflow"; do
   if [ ! -f "$workflow" ]; then
     echo "missing workflow: ${workflow#"$repo_root/"}"
@@ -195,6 +273,19 @@ if ! grep -Fq 'rpm -qp --requires' "$release_assets_workflow" ||
   ! grep -Fq 'postinst prerm' "$release_assets_workflow" ||
   [ "$(grep -Fc 'sudo dpkg -i "dist/librikit-$APP_VERSION-linux-' "$release_assets_workflow" || true)" -ne 2 ]; then
   echo "Linux release workflows must verify deb/rpm metadata and deb package install/remove lifecycle"
+  exit 1
+fi
+
+pwsh_inline_count="$(awk '
+  /^[[:space:]]*shell:[[:space:]]*pwsh[[:space:]]*$/ { in_pwsh = 1; next }
+  in_pwsh && /^[[:space:]]*run:[[:space:]]*\|[[:space:]]*$/ { count++; in_pwsh = 0; next }
+  { in_pwsh = 0 }
+  END { print count + 0 }
+' "$release_assets_workflow")"
+pwsh_stop_count="$(grep -Fc '$ErrorActionPreference = "Stop"' "$release_assets_workflow")"
+pwsh_native_count="$(grep -Fc '$PSNativeCommandUseErrorActionPreference = $true' "$release_assets_workflow")"
+if [ "$pwsh_inline_count" -eq 0 ] || [ "$pwsh_stop_count" -ne "$pwsh_inline_count" ] || [ "$pwsh_native_count" -ne "$pwsh_inline_count" ]; then
+  echo "every inline shell: pwsh block in release-assets.yml must set both ErrorActionPreference=Stop and PSNativeCommandUseErrorActionPreference=\$true (inline=${pwsh_inline_count}, stop=${pwsh_stop_count}, native=${pwsh_native_count})" >&2
   exit 1
 fi
 
@@ -358,6 +449,10 @@ for nfpm_script in \
   "$repo_root/build/linux/nfpm/scripts/preremove.sh"; do
   sh -n "$nfpm_script"
 done
+if ! grep -Fq 'upgrade|deconfigure|failed-upgrade|[1-9]*) exit 0 ;;' "$repo_root/build/linux/nfpm/scripts/preremove.sh"; then
+  echo "build/linux/nfpm/scripts/preremove.sh must match multi-digit RPM upgrade counts via [1-9]*" >&2
+  exit 1
+fi
 
 if ! grep -Fq 'StartupWMClass=com.librikit.app' "$repo_root/build/linux/desktop" ||
   ! grep -Fq "STARTUP_WM_CLASS: 'com.librikit.app'" "$repo_root/build/linux/Taskfile.yml" ||
@@ -366,9 +461,11 @@ if ! grep -Fq 'StartupWMClass=com.librikit.app' "$repo_root/build/linux/desktop"
   exit 1
 fi
 
-if ! grep -Fq 'for target in darwin/arm64 windows/amd64 windows/arm64; do' "$ci_workflow" ||
-  ! grep -Fq 'GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go vet' "$ci_workflow"; then
-  echo "ordinary CI must cross-vet macOS and Windows pure-Go packages" >&2
+golangci_lint_version="$(read_taskfile_var GOLANGCI_LINT_VERSION)"
+govulncheck_version="$(read_taskfile_var GOVULNCHECK_VERSION)"
+if [[ ! "$golangci_lint_version" =~ ^v2\.[0-9]+\.[0-9]+$ ]] ||
+  [[ ! "$govulncheck_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Taskfile.yml must define valid GOLANGCI_LINT_VERSION (v2.x) and GOVULNCHECK_VERSION; got: golangci-lint=${golangci_lint_version:-<missing>}, govulncheck=${govulncheck_version:-<missing>}" >&2
   exit 1
 fi
 
@@ -377,17 +474,15 @@ if ! grep -Fq 'test-platform:' "$ci_workflow" ||
   ! grep -Fq 'os: [macos-latest, windows-latest]' "$ci_workflow" ||
   ! grep -Fq 'go test -race ./libricore/... ./internal/...' "$ci_workflow" ||
   ! grep -Fq 'golangci/golangci-lint-action@' "$ci_workflow" ||
-  ! grep -Fq 'version: v2.15.0' "$ci_workflow" ||
-  ! grep -Fq 'go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...' "$ci_workflow"; then
-  echo "ordinary CI must run golangci-lint v2, govulncheck, and native macOS/Windows Go race tests on direct CI runs while skipping duplicate runs in Release/Rolling callers" >&2
+  ! grep -Fq "version: ${golangci_lint_version}" "$ci_workflow" ||
+  ! grep -Fq "go run golang.org/x/vuln/cmd/govulncheck@${govulncheck_version} ./..." "$ci_workflow"; then
+  echo "ordinary CI must run golangci-lint (${golangci_lint_version}), govulncheck (${govulncheck_version}), and native macOS/Windows Go race tests on direct CI runs while skipping duplicate runs in Release/Rolling callers" >&2
   exit 1
 fi
 
 if [ ! -f "$repo_root/.golangci.yml" ] ||
-  ! grep -Fq 'version: "2"' "$repo_root/.golangci.yml" ||
-  ! grep -Fq 'GOLANGCI_LINT_VERSION: v2.15.0' "$repo_root/Taskfile.yml" ||
-  ! grep -Fq 'GOVULNCHECK_VERSION: v1.10.0' "$repo_root/Taskfile.yml"; then
-  echo "local .golangci.yml v2 and Taskfile.yml lint fallback versions must stay aligned with ci.yml" >&2
+  ! grep -Fq 'version: "2"' "$repo_root/.golangci.yml"; then
+  echo "local .golangci.yml must declare v2 configuration" >&2
   exit 1
 fi
 
@@ -432,6 +527,34 @@ if ! grep -Fq 'task: check:frontend' <<<"$check_task_block" ||
   echo "Taskfile.yml must expose check:frontend and check:go, compose check from both, and ensure frontend/dist via an internal helper before standalone Go checks" >&2
   exit 1
 fi
+
+ci_go_vet_block="$(awk '
+  /^      - name: Check Go formatting and static analysis$/ { flag = 1; next }
+  flag && /^      - name:/ { exit }
+  flag { print }
+' "$ci_workflow")"
+if ! grep -Fq 'for target in darwin/arm64 windows/amd64 windows/arm64 linux/arm64; do' <<<"$ci_go_vet_block" ||
+  ! grep -Fq 'GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go vet' <<<"$ci_go_vet_block" ||
+  ! grep -Fq 'for target in darwin/arm64 windows/amd64 windows/arm64 linux/amd64 linux/arm64; do' <<<"$lint_go_block" ||
+  ! grep -Fq 'GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go vet' <<<"$lint_go_block"; then
+  echo "ci.yml and Taskfile.yml lint:go must run cross-platform CGO_ENABLED=0 go vet across macOS, Windows, and Linux targets" >&2
+  exit 1
+fi
+if ! grep -Fq './libricore/...' <<<"$ci_go_vet_block" || ! grep -Fq './libricore/...' <<<"$lint_go_block"; then
+  echo "cross-platform go vet in ci.yml and Taskfile.yml must include ./libricore/..." >&2
+  exit 1
+fi
+for pkg_dir in "$repo_root"/internal/*/; do
+  pkg_name="$(basename "$pkg_dir")"
+  if [ "$pkg_name" = "app" ]; then
+    continue
+  fi
+  cross_pkg="./internal/${pkg_name}/..."
+  if ! grep -Fq "$cross_pkg" <<<"$ci_go_vet_block" || ! grep -Fq "$cross_pkg" <<<"$lint_go_block"; then
+    echo "cross-platform go vet in ci.yml and Taskfile.yml must include $cross_pkg" >&2
+    exit 1
+  fi
+done
 
 for versioned_workflow in "$release_workflow" "$rolling_workflow"; do
   if ! grep -Fq 'in_info=($1=="info:")' "$versioned_workflow"; then
@@ -503,10 +626,12 @@ fi
 if [ ! -f "$dependabot_config" ] ||
   ! grep -Fq 'package-ecosystem: "github-actions"' "$dependabot_config" ||
   ! grep -Fq 'interval: "weekly"' "$dependabot_config" ||
+  ! grep -Fq 'cooldown:' "$dependabot_config" ||
+  ! grep -Fq 'default-days: 7' "$dependabot_config" ||
   ! grep -Fq 'groups:' "$dependabot_config" ||
   ! grep -Fq 'github-actions:' "$dependabot_config" ||
   ! grep -Fq -- '- "*"' "$dependabot_config"; then
-  echo "Dependabot must group reviewed weekly updates for pinned GitHub Actions"
+  echo "Dependabot must group reviewed weekly updates with a 7-day cooldown for pinned GitHub Actions"
   exit 1
 fi
 

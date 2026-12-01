@@ -26,10 +26,6 @@ jobs:
     timeout-minutes: 30
     env:
       APP_VERSION: ${{ inputs.version }}
-      MACOSX_DEPLOYMENT_TARGET: "13.0"
-      CGO_CFLAGS: "-O2 -g -mmacosx-version-min=13.0"
-      CGO_CXXFLAGS: "-O2 -g -mmacosx-version-min=13.0"
-      CGO_LDFLAGS: "-O2 -g -mmacosx-version-min=13.0"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,13 +68,7 @@ jobs:
           wails3 task common:update:build-assets
           wails3 task darwin:package:arm64
 
-          bin_path="bin/librikit-darwin-arm64.app/Contents/MacOS/librikit"
-          test -x "$bin_path"
-          actual_archs="$(lipo -archs "$bin_path")"
-          if [[ " $actual_archs " != *" arm64 "* ]]; then
-            echo "$bin_path is missing arm64 (actual: $actual_archs)" >&2
-            exit 1
-          fi
+          bash scripts/verify_macos_bundle.sh "bin/librikit-darwin-arm64.app" arm64
 
           bash scripts/package_macos_dmg.sh "bin/librikit-darwin-arm64.app" "dist/librikit-$APP_VERSION-macos-arm64.dmg"
           test -s "dist/librikit-$APP_VERSION-macos-arm64.dmg"
@@ -109,10 +99,6 @@ jobs:
     timeout-minutes: 30
     env:
       APP_VERSION: ${{ inputs.version }}
-      MACOSX_DEPLOYMENT_TARGET: "13.0"
-      CGO_CFLAGS: "-O2 -g -mmacosx-version-min=13.0"
-      CGO_CXXFLAGS: "-O2 -g -mmacosx-version-min=13.0"
-      CGO_LDFLAGS: "-O2 -g -mmacosx-version-min=13.0"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -155,13 +141,7 @@ jobs:
           wails3 task common:update:build-assets
           wails3 task darwin:package:amd64
 
-          bin_path="bin/librikit-darwin-amd64.app/Contents/MacOS/librikit"
-          test -x "$bin_path"
-          actual_archs="$(lipo -archs "$bin_path")"
-          if [[ " $actual_archs " != *" x86_64 "* ]]; then
-            echo "$bin_path is missing x86_64 (actual: $actual_archs)" >&2
-            exit 1
-          fi
+          bash scripts/verify_macos_bundle.sh "bin/librikit-darwin-amd64.app" x86_64
 
           bash scripts/package_macos_dmg.sh "bin/librikit-darwin-amd64.app" "dist/librikit-$APP_VERSION-macos-amd64.dmg"
           test -s "dist/librikit-$APP_VERSION-macos-amd64.dmg"
@@ -181,10 +161,6 @@ jobs:
     timeout-minutes: 35
     env:
       APP_VERSION: ${{ inputs.version }}
-      MACOSX_DEPLOYMENT_TARGET: "13.0"
-      CGO_CFLAGS: "-O2 -g -mmacosx-version-min=13.0"
-      CGO_CXXFLAGS: "-O2 -g -mmacosx-version-min=13.0"
-      CGO_LDFLAGS: "-O2 -g -mmacosx-version-min=13.0"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -227,15 +203,7 @@ jobs:
           wails3 task common:update:build-assets
           wails3 task darwin:package:universal
 
-          bin_path="bin/librikit.app/Contents/MacOS/librikit"
-          test -x "$bin_path"
-          actual_archs="$(lipo -archs "$bin_path")"
-          for expected_arch in arm64 x86_64; do
-            if [[ " $actual_archs " != *" $expected_arch "* ]]; then
-              echo "$bin_path is missing $expected_arch (actual: $actual_archs)" >&2
-              exit 1
-            fi
-          done
+          bash scripts/verify_macos_bundle.sh "bin/librikit.app" arm64 x86_64
 
           bash scripts/package_macos_dmg.sh "bin/librikit.app" "dist/librikit-$APP_VERSION-macos-universal.dmg"
           test -s "dist/librikit-$APP_VERSION-macos-universal.dmg"

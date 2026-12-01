@@ -26,6 +26,13 @@ tasks:
       DEFAULT_OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}'
       OUTPUT: '{{ .OUTPUT | default .DEFAULT_OUTPUT }}'
 
+  prepare:macos:output:
+    summary: Prepares macOS output directory once per build invocation
+    internal: true
+    run: once
+    cmds:
+      - wails3 tool prepare-macos-output --dir "{{.BIN_DIR}}"
+
   build:native:
     summary: Builds the application natively (on macOS, or anywhere with -tags purego)
     internal: true
@@ -40,11 +47,11 @@ tasks:
           DEV:
             ref: .DEV
       - task: common:generate:icons
+      - task: prepare:macos:output
     preconditions:
       - sh: '{{if eq .OBFUSCATED "true"}}command -v garble >/dev/null 2>&1{{else}}true{{end}}'
         msg: "garble is required for obfuscated builds. Install it with: go install mvdan.cc/garble@v0.18.0 (requires Go 1.27+). See https://github.com/burrowers/garble/releases for version/toolchain compatibility."
     cmds:
-      - wails3 tool prepare-macos-output --dir "{{.BIN_DIR}}"
       # Go cannot overwrite a universal Mach-O with a native binary.
       - '{{if eq .OBFUSCATED "true"}}garble {{.GARBLE_ARGS}} build{{else}}go build{{end}} {{.BUILD_FLAGS}} -o "{{.OUTPUT}}.tmp"'
       - mv -f "{{.OUTPUT}}.tmp" "{{.OUTPUT}}"
@@ -56,10 +63,10 @@ tasks:
       GOOS: darwin
       CGO_ENABLED: '{{if (has "purego" (splitList "," (.EXTRA_TAGS | default "")))}}0{{else}}1{{end}}'
       GOARCH: '{{.ARCH | default ARCH}}'
-      CGO_CFLAGS: "-mmacosx-version-min=13.3"
-      CGO_CXXFLAGS: "-mmacosx-version-min=13.3"
-      CGO_LDFLAGS: "-mmacosx-version-min=13.3"
-      MACOSX_DEPLOYMENT_TARGET: "13.3"
+      MACOSX_DEPLOYMENT_TARGET: "{{.MACOS_MIN_VERSION}}"
+      CGO_CFLAGS: "-O2 -g -mmacosx-version-min={{.MACOS_MIN_VERSION}}"
+      CGO_CXXFLAGS: "-O2 -g -mmacosx-version-min={{.MACOS_MIN_VERSION}}"
+      CGO_LDFLAGS: "-O2 -g -mmacosx-version-min={{.MACOS_MIN_VERSION}}"
 
   build:docker:
     summary: Cross-compiles for macOS using Docker (for Linux/Windows hosts)
@@ -186,7 +193,7 @@ tasks:
         fi
       - cp "{{.APP_BINARY}}" "{{.BUNDLE_PATH}}/Contents/MacOS/{{.APP_NAME}}"
       - cp build/darwin/Info.plist "{{.BUNDLE_PATH}}/Contents"
-      - cmd: /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 13.3.0" "{{.BUNDLE_PATH}}/Contents/Info.plist"
+      - cmd: /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion {{.MACOS_MIN_PLIST_VERSION}}" "{{.BUNDLE_PATH}}/Contents/Info.plist"
         platforms: [darwin]
       - task: '{{if eq OS "darwin"}}codesign:adhoc{{else}}codesign:skip{{end}}'
         vars:
@@ -210,7 +217,7 @@ tasks:
 
   run:
     cmds:
-      - wails3 tool prepare-macos-output --dir "{{.BIN_DIR}}"
+      - task: prepare:macos:output
       - test -n "{{.BIN_DIR}}" && test -n "{{.APP_NAME}}" && rm -rf -- "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app"
       - mkdir -p "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/MacOS"
       - mkdir -p "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/Resources"
@@ -221,7 +228,7 @@ tasks:
         fi
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/MacOS"
       - cp "build/darwin/Info.dev.plist" "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/Info.plist"
-      - /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 13.3.0" "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/Info.plist"
+      - /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion {{.MACOS_MIN_PLIST_VERSION}}" "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/Info.plist"
       - xattr -cr "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app"
       - codesign --force --deep --sign - "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app"
       - codesign --verify --deep --strict "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app"

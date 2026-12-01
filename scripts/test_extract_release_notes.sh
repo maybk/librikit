@@ -6,6 +6,20 @@ extractor="$repo_root/scripts/extract_release_notes.sh"
 renderer="$repo_root/scripts/render_release_notes.sh"
 ci_workflow="$repo_root/.github/workflows/ci.yml"
 release_workflow="$repo_root/.github/workflows/release.yml"
+macos_min_version="$(awk '
+  { sub(/\015$/, "") }
+  /^[^[:space:]#]/ { in_vars = ($1 == "vars:") }
+  in_vars && /^[[:space:]]+MACOS_MIN_VERSION:[[:space:]]*"/ {
+    sub(/^[^"]*"/, "")
+    sub(/".*$/, "")
+    print
+    exit
+  }
+' "$repo_root/Taskfile.yml")"
+if [[ ! "$macos_min_version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+  echo "Invalid MACOS_MIN_VERSION in Taskfile.yml: ${macos_min_version:-<missing>}" >&2
+  exit 1
+fi
 
 if ! grep -Eq '^## \[[0-9]+\.[0-9]+\.[0-9]+\] - 未发布$' "$repo_root/CHANGELOG.md"; then
   echo "CHANGELOG.md must keep a pending semantic version for incoming changes"
@@ -153,7 +167,7 @@ for required_formal in \
   '<th align="left">系统版本</th>' \
   '<th align="left">安装包下载</th>' \
   '<td>Windows 10 / 11</td>' \
-  '<td>macOS 13.3+</td>' \
+  "<td>macOS ${macos_min_version}+</td>" \
   '<td rowspan="2"><strong>Linux</strong></td>' \
   '<td>Ubuntu 24.04+ / Debian 13+</td>' \
   '<td>Fedora / RHEL</td>' \

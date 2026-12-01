@@ -2,7 +2,7 @@
 
 ## 环境与安装
 
-- Node.js `>= 26.5.0`、pnpm `^12.18.0`、Vite+（`vp`）以及与 `@wailsio/runtime` 版本一致的 Wails v3 CLI。
+- Node.js `>= 26.5.0`、pnpm `^12.25.1`、Vite+（`vp`）以及与 `@wailsio/runtime` 版本一致的 Wails v3 CLI。
 
 ```bash
 pnpm install --frozen-lockfile
@@ -17,7 +17,7 @@ pnpm install --frozen-lockfile
 在 `frontend/` 执行检查与构建（未安装全局 `vp` 时加 `pnpm exec` 前缀）：
 
 ```bash
-vp check          # Oxfmt 格式检查 + Oxlint 静态检查 + tsgolint 类型检查
+vp check          # Oxfmt 格式检查 + Oxlint 静态检查 + tsrs 类型检查
 vp check --fix    # 自动格式化并修复 Lint 问题
 vp test run       # 运行 Vitest 单元测试
 vp run build      # 执行 vue-tsc -b 与生产构建（严格校验 wails 模式，排除 preview 数据）

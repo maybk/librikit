@@ -86,7 +86,7 @@ jobs:
             exit 1
           fi
           go vet ./...
-          for target in darwin/arm64 windows/amd64 windows/arm64; do
+          for target in darwin/arm64 windows/amd64 windows/arm64 linux/arm64; do
             goos="${target%/*}"
             goarch="${target#*/}"
             GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go vet \
@@ -94,6 +94,7 @@ jobs:
               ./internal/api/... \
               ./internal/apperr/... \
               ./internal/i18n/... \
+              ./internal/library/... \
               ./internal/logging/... \
               ./internal/platform/... \
               ./internal/redact/... \

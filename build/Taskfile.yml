@@ -216,8 +216,8 @@ tasks:
       - cmd: |
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName LibriKit" darwin/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName LibriKit" darwin/Info.dev.plist
-          /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 13.3.0" darwin/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 13.3.0" darwin/Info.dev.plist
+          /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion {{.MACOS_MIN_PLIST_VERSION}}" darwin/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion {{.MACOS_MIN_PLIST_VERSION}}" darwin/Info.dev.plist
         platforms: [darwin]
       - cmd: |
           target_ver="${APP_VERSION:-$(sed -n 's/^[[:space:]]*version:[[:space:]]*"\([^"]*\)".*/\1/p' config.yml | head -n 1)}"
