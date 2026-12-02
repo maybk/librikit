@@ -37,7 +37,7 @@ func (m *Manager) InspectReRecognizeImpact(bookID string, runningTasks int) (ReR
 	}, nil
 }
 
-// ReRecognize 基于 raw/original 重新解码与识别切分，通过可恢复目录替换事务原子更新整本书。
+// ReRecognize 基于 raw/original.<ext> 重新解码与识别切分，通过可恢复目录替换事务原子更新整本书。
 // 若书籍存在未确认的编辑/清洗/回收站影响且 acknowledgeReset 为 false，则返回影响摘要并拒绝执行。
 func (m *Manager) ReRecognize(
 	ctx context.Context,
@@ -74,8 +74,9 @@ func (m *Manager) ReRecognize(
 		return BookState{}, impact, apperr.New(apperr.CodeResetConfirmationRequired, "re-recognition requires confirmation to reset book edits")
 	}
 
-	origSrc := filepath.Join(dir, rawDirName, originalFileName)
-	origHash, origSize, err := storage.FileSHA256AndSize(origSrc)
+	origName := originalFileNameForFormat(state.Book.Source.Format)
+	origSrc := filepath.Join(dir, rawDirName, origName)
+	origHash, origSize, err := storage.FileSHA256AndSizeContext(ctx, origSrc)
 	if err != nil {
 		return BookState{}, impact, apperr.Wrap(apperr.CodeInputNotFound, "archived original source missing", err)
 	}
@@ -98,7 +99,7 @@ func (m *Manager) ReRecognize(
 	}
 	defer stage.cleanup()
 
-	stagedOrig := stage.path(rawDirName, originalFileName)
+	stagedOrig := stage.path(rawDirName, origName)
 	if err := storage.LinkOrCopyStagedContext(ctx, origSrc, stagedOrig, 0o600); err != nil {
 		return BookState{}, impact, mapCopyError(err)
 	}
@@ -132,7 +133,7 @@ func (m *Manager) ReRecognize(
 	if err := stage.writeMetadata(nextBook, nextOutline); err != nil {
 		return BookState{}, impact, err
 	}
-	if err := stage.replaceExisting(dir); err != nil {
+	if err := stage.replaceExisting(dir, m.journalsDir); err != nil {
 		return BookState{}, impact, err
 	}
 	return BookState{Book: nextBook, Outline: nextOutline}, impact, nil
@@ -232,7 +233,7 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 			return err
 		}
 		stage = s
-		if err := linkCleanStaticAssets(ctx, dir, stage, state.Outline.Trash); err != nil {
+		if err := linkCleanStaticAssets(ctx, dir, stage, state.Book.Source.Format, state.Outline.Trash); err != nil {
 			return err
 		}
 		for k := range priorCount {
@@ -331,18 +332,24 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 	if err := stage.writeMetadata(nextBook, nextOutline); err != nil {
 		return BookState{}, BookCleanReport{}, err
 	}
-	if err := stage.replaceExisting(dir); err != nil {
+	if err := stage.replaceExisting(dir, m.journalsDir); err != nil {
 		return BookState{}, BookCleanReport{}, err
 	}
 	return BookState{Book: nextBook, Outline: nextOutline}, report, nil
 }
 
-func linkCleanStaticAssets(ctx context.Context, dir string, stage *bookStage, trash []TrashedChapter) error {
-	if err := storage.LinkOrCopyStagedContext(ctx, filepath.Join(dir, rawDirName, originalFileName), stage.path(rawDirName, originalFileName), 0o600); err != nil {
+func linkCleanStaticAssets(ctx context.Context, dir string, stage *bookStage, format libricore.Format, trash []TrashedChapter) error {
+	origName := originalFileNameForFormat(format)
+	if err := storage.LinkOrCopyStagedContext(ctx, filepath.Join(dir, rawDirName, origName), stage.path(rawDirName, origName), 0o600); err != nil {
 		return mapCopyError(err)
 	}
 	if err := linkOrCopyOptionalStagedFile(ctx, filepath.Join(dir, recipeFileName), stage.path(recipeFileName)); err != nil {
 		return mapCopyError(err)
+	}
+	if len(trash) > 0 {
+		if err := os.MkdirAll(stage.path(trashDirName), 0o700); err != nil {
+			return apperr.Wrap(apperr.CodeInternal, "prepare clean staging trash dir", err)
+		}
 	}
 	for _, trashed := range trash {
 		src, sErr := trashFilePath(dir, trashed.ID)

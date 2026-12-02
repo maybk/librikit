@@ -18,8 +18,6 @@ import (
 	"librikit/libricore/textio"
 )
 
-const taskSnapshotsDirName = "task-snapshots"
-
 // BatchSubmitRequest 描述批量处理页提交的多文件批处理参数。
 type BatchSubmitRequest struct {
 	Paths            []string                  `json:"paths"`
@@ -118,27 +116,29 @@ func (s *Service) PreviewBookOutput(
 }
 
 // ExecuteBookExport 先预检规划并冻结受管书籍当前活跃章节到独立快照目录，再提交至后台任务队列。
-func (s *Service) ExecuteBookExport(ctx context.Context, bookID string, recipe libricore.Recipe) (task.Record, error) {
+func (s *Service) ExecuteBookExport(ctx context.Context, bookID string, recipe libricore.Recipe) (task.Summary, error) {
 	s.taskMgr.Start()
 
 	resolved, extra, err := s.presetStore.ResolveRecipe(recipe)
 	if err != nil {
-		return task.Record{}, err
+		return task.Summary{}, err
 	}
 	if err := s.guardOutputOutsideLibrary(resolved); err != nil {
-		return task.Record{}, err
+		return task.Summary{}, err
 	}
 	fallbackDir := s.fallbackOutputDir(resolved)
 	if err := s.sessionMgr.PreflightExport(ctx, bookID, resolved, extra, fallbackDir); err != nil {
-		return task.Record{}, err
+		return task.Summary{}, err
 	}
 	_ = s.libraryMgr.SaveBookRecipe(bookID, recipe)
 
-	snapshotDir, state, err := s.freezeBookExportSnapshot(ctx, bookID, resolved)
+	snapshotDir, state, releaseSnapshot, err := s.freezeBookExportSnapshot(ctx, bookID, resolved)
 	if err != nil {
-		return task.Record{}, err
+		return task.Summary{}, err
 	}
-	rec, err := s.taskMgr.Submit(task.SubmitRequest{
+	defer releaseSnapshot()
+
+	summary, err := s.taskMgr.Submit(task.SubmitRequest{
 		Kind:       task.KindSingle,
 		BookID:     bookID,
 		Name:       state.Book.Name,
@@ -152,22 +152,25 @@ func (s *Service) ExecuteBookExport(ctx context.Context, bookID string, recipe l
 	})
 	if err != nil {
 		_ = removeDirQuietly(snapshotDir)
-		return task.Record{}, err
+		return task.Summary{}, err
 	}
-	return rec, nil
+	return summary, nil
 }
 
-func (s *Service) freezeBookExportSnapshot(ctx context.Context, bookID string, recipe libricore.Recipe) (string, library.BookState, error) {
-	snapshotDir := filepath.Join(storage.CacheDir(s.rootDir), taskSnapshotsDirName, uuid.NewV7().String())
+func (s *Service) freezeBookExportSnapshot(ctx context.Context, bookID string, recipe libricore.Recipe) (string, library.BookState, func(), error) {
+	snapshotDir := filepath.Join(storage.SnapshotsDir(s.rootDir), uuid.NewV7().String())
+	release := s.trackInFlightSnapshot(snapshotDir)
 	input, state, err := s.libraryMgr.FreezeChaptersInput(ctx, bookID, s.fallbackOutputDir(recipe), snapshotDir)
 	if err != nil {
-		return "", library.BookState{}, err
+		release()
+		return "", library.BookState{}, nil, err
 	}
 	if err := task.WriteBookSnapshot(snapshotDir, input); err != nil {
 		_ = removeDirQuietly(snapshotDir)
-		return "", library.BookState{}, err
+		release()
+		return "", library.BookState{}, nil, err
 	}
-	return snapshotDir, state, nil
+	return snapshotDir, state, release, nil
 }
 
 func (s *Service) guardOutputOutsideLibrary(recipe libricore.Recipe) error {
@@ -218,7 +221,7 @@ func (s *Service) PreviewMergeFile(ctx context.Context, path, encoding string) (
 
 // --- 任务队列与批量 ---
 
-func (s *Service) ListTasks() ([]task.Record, error) {
+func (s *Service) ListTasks() ([]task.Summary, error) {
 	return s.taskMgr.List(), s.taskMgr.LoadError()
 }
 
@@ -226,7 +229,7 @@ func (s *Service) GetTask(id string) (task.Record, error) {
 	return s.taskMgr.Get(id)
 }
 
-func (s *Service) SubmitBatchTasks(ctx context.Context, req BatchSubmitRequest) ([]task.Record, error) {
+func (s *Service) SubmitBatchTasks(ctx context.Context, req BatchSubmitRequest) ([]task.Summary, error) {
 	s.taskMgr.Start()
 	if len(req.Paths) == 0 {
 		return nil, apperr.New(apperr.CodeInputEmpty, "batch requires at least one file")
@@ -288,11 +291,11 @@ func (s *Service) SubmitBatchTasks(ctx context.Context, req BatchSubmitRequest) 
 	return s.taskMgr.SubmitMany(reqs)
 }
 
-func (s *Service) CancelTask(id string) (task.Record, error) {
+func (s *Service) CancelTask(id string) (task.Summary, error) {
 	return s.taskMgr.Cancel(id)
 }
 
-func (s *Service) RetryTask(id string) (task.Record, error) {
+func (s *Service) RetryTask(id string) (task.Summary, error) {
 	s.taskMgr.Start()
 	return s.taskMgr.Retry(id)
 }

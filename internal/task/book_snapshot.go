@@ -39,8 +39,8 @@ func ReadBookSnapshot(snapshotDir string) (pipeline.ChaptersInput, error) {
 	return input, nil
 }
 
-func cleanupBookSnapshotDir(dir string) {
-	if dir == "" {
+func cleanupBookSnapshotDir(rootDir, dir string) {
+	if !isManagedSnapshotDir(rootDir, dir) {
 		return
 	}
 	_ = storage.RemoveAllWithRetry(dir)

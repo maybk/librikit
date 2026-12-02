@@ -127,7 +127,7 @@ func (e *bookCacheEntry) closePipe() {
 type Manager struct {
 	mu         sync.Mutex
 	lib        *library.Manager
-	cacheDir   string
+	scratchDir string
 	entries    map[string]*bookCacheEntry
 	nowFn      func() time.Time
 	idleTTL    time.Duration
@@ -137,14 +137,14 @@ type Manager struct {
 	closed     bool
 }
 
-// NewManager 创建受管书籍计算缓存管理器。
-func NewManager(lib *library.Manager, cacheDir string) *Manager {
+// NewManager 创建受管书籍计算缓存管理器（scratchDir 为当前进程瞬态文件目录）。
+func NewManager(lib *library.Manager, scratchDir string) *Manager {
 	return &Manager{
-		lib:      lib,
-		cacheDir: cacheDir,
-		entries:  make(map[string]*bookCacheEntry),
-		nowFn:    time.Now,
-		idleTTL:  sessionIdleTTL,
+		lib:        lib,
+		scratchDir: scratchDir,
+		entries:    make(map[string]*bookCacheEntry),
+		nowFn:      time.Now,
+		idleTTL:    sessionIdleTTL,
 	}
 }
 
@@ -347,8 +347,8 @@ func (m *Manager) ensurePipeLocked(
 	if err != nil {
 		return nil, 0, err
 	}
-	if input.CacheDir == "" {
-		input.CacheDir = m.cacheDir
+	if m.scratchDir != "" {
+		input.CacheDir = m.scratchDir
 	}
 	newPipe, err := pipeline.InspectChapters(ctx, input)
 	if err != nil {

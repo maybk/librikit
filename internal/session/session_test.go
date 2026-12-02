@@ -31,8 +31,8 @@ func TestSessionPreviewPlanOutputAndRevisionInvalidation(t *testing.T) {
 	root := t.TempDir()
 	extDir := t.TempDir()
 	outDir := filepath.Join(t.TempDir(), "exports")
-	lib := library.NewManager(root)
-	mgr := session.NewManager(lib, storage.CacheDir(root))
+	lib := library.NewManager(root, "session-test")
+	mgr := session.NewManager(lib, storage.RunScratchDir(root, "session-test"))
 	defer mgr.CloseAll()
 
 	state := importSampleBook(t, lib, extDir, "a.txt")
@@ -106,8 +106,8 @@ func TestSessionPreviewPlanFastPathSkipsBookAssembly(t *testing.T) {
 	root := t.TempDir()
 	extDir := t.TempDir()
 	outDir := filepath.Join(t.TempDir(), "exports")
-	cacheDir := storage.CacheDir(root)
-	lib := library.NewManager(root)
+	cacheDir := storage.RunScratchDir(root, "session-test")
+	lib := library.NewManager(root, "session-test")
 	mgr := session.NewManager(lib, cacheDir)
 	defer mgr.CloseAll()
 

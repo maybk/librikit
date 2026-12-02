@@ -2,13 +2,18 @@ package service
 
 import (
 	"context"
+	"encoding/json/v2"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	"librikit/internal/apperr"
 	"librikit/internal/settings"
@@ -16,38 +21,83 @@ import (
 	"librikit/internal/task"
 	"librikit/libricore"
 	"librikit/libricore/merge"
+	"librikit/libricore/outline/builtin"
 )
 
-func TestServiceBootstrapAndSettingsSync(t *testing.T) {
+func TestServiceBootstrapFiveDomainLayoutLegacyMarkersAndShutdown(t *testing.T) {
 	root := t.TempDir()
-	cacheDir := storage.CacheDir(root)
-	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+
+	// 预置旧 run 沙箱、杂物文件与遗留 .metadata_never_index 标记。
+	oldRunDir := storage.RunTmpDir(root, "old-crashed-run")
+	if err := os.MkdirAll(filepath.Join(oldRunDir, "scratch"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	staleFile := filepath.Join(cacheDir, "stale.txt")
-	freshFile := filepath.Join(cacheDir, "fresh.txt")
-	if err := os.WriteFile(staleFile, []byte("old"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(oldRunDir, "scratch", "leftover.transcode.txt"), []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(freshFile, []byte("new"), 0o600); err != nil {
+	strayTmpFile := filepath.Join(storage.TmpDir(root), "stray.tmp")
+	if err := os.WriteFile(strayTmpFile, []byte("junk"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	oldTime := time.Now().Add(-48 * time.Hour)
-	if err := os.Chtimes(staleFile, oldTime, oldTime); err != nil {
+	rootMarker := filepath.Join(root, legacyNoIndexMarkerName)
+	if err := os.WriteFile(rootMarker, nil, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	logsDir := storage.LogsDir(root)
+	if err := os.MkdirAll(logsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	logsMarker := filepath.Join(logsDir, legacyNoIndexMarkerName)
+	if err := os.WriteFile(logsMarker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 符号链接形式的标记文件绝不能被清理误删。
+	outsideTarget := filepath.Join(t.TempDir(), "keep.txt")
+	if err := os.WriteFile(outsideTarget, []byte("safe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stateDir := storage.StateDir(root)
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	symlinkMarker := filepath.Join(stateDir, legacyNoIndexMarkerName)
+	createdSymlink := false
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(outsideTarget, symlinkMarker); err == nil {
+			createdSymlink = true
+		}
 	}
 
 	level := &slog.LevelVar{}
 	svc := New(root, "0.1.0", settings.NewStore(root))
 	svc.SetLogger(slog.Default(), level)
 	svc.Bootstrap(context.Background())
-	defer func() { _ = svc.Shutdown(context.Background()) }()
 
-	if _, err := os.Stat(staleFile); !os.IsNotExist(err) {
-		t.Fatalf("expected stale cache file removed, err=%v", err)
+	// 旧 run 目录、杂物与常规 .metadata_never_index 应被立即清扫；当前进程 run 目录必须保留。
+	if _, err := os.Stat(oldRunDir); !os.IsNotExist(err) {
+		t.Fatalf("expected old run dir removed, err=%v", err)
 	}
-	if _, err := os.Stat(freshFile); err != nil {
-		t.Fatalf("expected fresh cache file preserved, err=%v", err)
+	if _, err := os.Stat(strayTmpFile); !os.IsNotExist(err) {
+		t.Fatalf("expected stray tmp file removed, err=%v", err)
+	}
+	if _, err := os.Stat(rootMarker); !os.IsNotExist(err) {
+		t.Fatalf("expected legacy root .metadata_never_index removed, err=%v", err)
+	}
+	if _, err := os.Stat(logsMarker); !os.IsNotExist(err) {
+		t.Fatalf("expected legacy logs .metadata_never_index removed, err=%v", err)
+	}
+	if createdSymlink {
+		if _, err := os.Lstat(symlinkMarker); err != nil {
+			t.Fatalf("symlink marker should not be removed: %v", err)
+		}
+	}
+	if _, err := os.Stat(svc.runTmpDir); err != nil {
+		t.Fatalf("expected current runTmpDir preserved during run: %v", err)
+	}
+	cacheTagPath := filepath.Join(storage.TmpDir(root), storage.CacheDirTagFileName)
+	tagRaw, err := os.ReadFile(cacheTagPath)
+	if err != nil || !strings.HasPrefix(string(tagRaw), "Signature: 8a477f597d28d172789f06886806bc55") {
+		t.Fatalf("expected valid tmp/CACHEDIR.TAG preserved after Bootstrap, got (%q, %v)", string(tagRaw), err)
 	}
 
 	debug := true
@@ -57,6 +107,9 @@ func TestServiceBootstrapAndSettingsSync(t *testing.T) {
 	}
 	if !updated.DebugLogging || level.Level() != slog.LevelDebug {
 		t.Fatalf("expected debug log level enabled, got %v", level.Level())
+	}
+	if _, err := os.Stat(storage.SettingsPath(root)); err != nil {
+		t.Fatalf("expected settings persisted under config/settings.json: %v", err)
 	}
 
 	var openedDir string
@@ -70,20 +123,23 @@ func TestServiceBootstrapAndSettingsSync(t *testing.T) {
 	if openedDir != storage.LogsDir(root) {
 		t.Fatalf("opened %q, want %q", openedDir, storage.LogsDir(root))
 	}
+
+	// 正常退出后当前 run-<runId> 目录必须清零。
+	if err := svc.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	if _, err := os.Stat(svc.runTmpDir); !os.IsNotExist(err) {
+		t.Fatalf("expected current runTmpDir removed after clean Shutdown, err=%v", err)
+	}
+	if _, err := os.Stat(cacheTagPath); err != nil {
+		t.Fatalf("expected tmp/CACHEDIR.TAG preserved after Shutdown: %v", err)
+	}
 }
 
 func TestServiceBootstrapRespectsCanceledContext(t *testing.T) {
 	root := t.TempDir()
-	cacheDir := storage.CacheDir(root)
-	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	staleFile := filepath.Join(cacheDir, "stale.txt")
-	if err := os.WriteFile(staleFile, []byte("old"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	oldTime := time.Now().Add(-48 * time.Hour)
-	if err := os.Chtimes(staleFile, oldTime, oldTime); err != nil {
+	oldRunDir := storage.RunTmpDir(root, "old-run")
+	if err := os.MkdirAll(oldRunDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,7 +149,7 @@ func TestServiceBootstrapRespectsCanceledContext(t *testing.T) {
 	svc := New(root, "0.1.0", settings.NewStore(root))
 	svc.Bootstrap(ctx)
 
-	if _, err := os.Stat(staleFile); err != nil {
+	if _, err := os.Stat(oldRunDir); err != nil {
 		t.Fatalf("canceled Bootstrap should not clean files, stat err=%v", err)
 	}
 }
@@ -112,7 +168,6 @@ func TestManagedLibraryImportEditExportAndDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 导入单书，自动解析书名与作者。
 	imported, err := svc.ImportBook(context.Background(), bookPath, storage.BookMetadataPatch{}, "")
 	if err != nil {
 		t.Fatalf("ImportBook: %v", err)
@@ -121,7 +176,6 @@ func TestManagedLibraryImportEditExportAndDelete(t *testing.T) {
 		t.Fatalf("unexpected imported book: %+v chapters=%d", imported.Book, len(imported.Outline.Chapters))
 	}
 
-	// 编辑元数据并校验空书名拦截。
 	updatedMeta, err := svc.UpdateBookMeta(imported.Book.ID, storage.BookMetadataPatch{
 		Name:   "星港夜行笔记",
 		Author: "晚舟",
@@ -134,7 +188,6 @@ func TestManagedLibraryImportEditExportAndDelete(t *testing.T) {
 		t.Fatal("expected error for blank book title")
 	}
 
-	// 打开书籍并修改第一章正文与删除第二章后恢复。
 	snap, err := svc.OpenBook(context.Background(), imported.Book.ID)
 	if err != nil || len(snap.Outline.Chapters) != 2 {
 		t.Fatalf("OpenBook failed: %+v err=%v", snap, err)
@@ -144,21 +197,20 @@ func TestManagedLibraryImportEditExportAndDelete(t *testing.T) {
 		t.Fatalf("SaveChapterContent failed: %+v err=%v", edited, err)
 	}
 
-	// 导出受管书籍并等待后台任务完成，确认导出文本包含最新编辑内容。
 	recipe := libricore.DefaultRecipe()
 	recipe.Output.Location = libricore.OutputLocation{Mode: libricore.OutputLocationCustom, Path: outDir}
-	rec, err := svc.ExecuteBookExport(context.Background(), imported.Book.ID, recipe)
+	summary, err := svc.ExecuteBookExport(context.Background(), imported.Book.ID, recipe)
 	if err != nil {
 		t.Fatalf("ExecuteBookExport: %v", err)
 	}
-	if rec.BookID != imported.Book.ID {
-		t.Fatalf("expected task.BookID=%q, got %q", imported.Book.ID, rec.BookID)
+	if summary.BookID != imported.Book.ID || summary.OutputFormat != string(recipe.Output.Format) {
+		t.Fatalf("unexpected task summary: %+v", summary)
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
 	var finalRec task.Record
 	for time.Now().Before(deadline) {
-		cur, gErr := svc.GetTask(rec.ID)
+		cur, gErr := svc.GetTask(summary.ID)
 		if gErr == nil && cur.Status.IsTerminal() {
 			finalRec = cur
 			break
@@ -173,7 +225,6 @@ func TestManagedLibraryImportEditExportAndDelete(t *testing.T) {
 		t.Fatalf("exported content mismatch: text=%q err=%v", string(exportedRaw), err)
 	}
 
-	// 合并导入生成受管书籍。
 	merged, err := svc.ImportMergedBook(context.Background(), MergeOpenRequest{
 		Name:    "合集测试",
 		Files:   []merge.InputFile{{Path: bookPath}},
@@ -183,7 +234,6 @@ func TestManagedLibraryImportEditExportAndDelete(t *testing.T) {
 		t.Fatalf("ImportMergedBook failed: %+v err=%v", merged, err)
 	}
 
-	// 书库列表应有 2 本书；删除原导入书籍后外部原件完好。
 	books, err := svc.ListBooks()
 	if err != nil || len(books) != 2 {
 		t.Fatalf("expected 2 books, got %d err=%v", len(books), err)
@@ -240,14 +290,15 @@ func TestOutputInsideManagedLibraryBlocked(t *testing.T) {
 	}
 }
 
-func TestServiceCleanupStaleTaskSnapshotsAndCrashRecovery(t *testing.T) {
+func TestServiceImmediateOrphanSnapshotCleanupInFlightGuardAndRecoveryOrder(t *testing.T) {
 	root := t.TempDir()
-	snapshotsRoot := filepath.Join(storage.CacheDir(root), taskSnapshotsDirName)
-	staleOrphan := filepath.Join(snapshotsRoot, "stale-orphan")
-	freshOrphan := filepath.Join(snapshotsRoot, "fresh-orphan")
-	activeStale := filepath.Join(snapshotsRoot, "active-stale")
-	crashedDir := filepath.Join(snapshotsRoot, "crashed-running")
-	for _, dir := range []string{staleOrphan, freshOrphan, activeStale, crashedDir} {
+	snapshotsRoot := storage.SnapshotsDir(root)
+	orphanSnap := filepath.Join(snapshotsRoot, "fresh-orphan")
+	activeSnap := filepath.Join(snapshotsRoot, "active-queued")
+	crashedSnap := filepath.Join(snapshotsRoot, "crashed-running")
+	inFlightSnap := filepath.Join(snapshotsRoot, "in-flight-creating")
+
+	for _, dir := range []string{orphanSnap, activeSnap, crashedSnap, inFlightSnap} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -256,52 +307,208 @@ func TestServiceCleanupStaleTaskSnapshotsAndCrashRecovery(t *testing.T) {
 		}
 	}
 
-	oldTime := time.Now().Add(-48 * time.Hour)
-	for _, dir := range []string{staleOrphan, activeStale} {
-		if err := os.Chtimes(dir, oldTime, oldTime); err != nil {
-			t.Fatal(err)
-		}
+	// 同时构造一条处于 backed_up 的书库替换事务，验证 Bootstrap 会先恢复 journals 再清扫旧 tmp/run-*。
+	bookID := uuid.NewV7().String()
+	journalsDir := storage.JournalsDir(root)
+	backupDir := filepath.Join(journalsDir, bookID+".backup-"+uuid.NewV7().String())
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	// 故意刷新 task-snapshots 父目录时间为最新，验证逐子目录清理不会受父目录 ModTime 掩盖。
-	now := time.Now()
-	if err := os.Chtimes(snapshotsRoot, now, now); err != nil {
+	if err := os.WriteFile(filepath.Join(backupDir, "restored.txt"), []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldStaged := filepath.Join(storage.RunStagingDir(root, "old-run-tx"), "."+bookID+".staged-1")
+	if err := os.MkdirAll(oldStaged, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	journalPayload, _ := json.Marshal(map[string]any{
+		"version": 1,
+		"stage":   "backed_up",
+		"target":  filepath.Join(storage.BooksDir(root), bookID),
+		"staged":  oldStaged,
+		"backup":  backupDir,
+	})
+	if err := storage.WritePrivateFile(filepath.Join(journalsDir, bookID+".replace.json"), append(journalPayload, '\n')); err != nil {
 		t.Fatal(err)
 	}
 
-	// 写入包含 1 条 queued（引用 activeStale）与 1 条崩溃残留 running（引用 crashedDir）的 tasks.json。
-	tasksJSON := `[
-		{"id":"t-queued","bookId":"b1","kind":"single","name":"queued","status":"queued","revision":1,"attempt":1,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","execution":{"bookSnapshotDir":` + strconv.Quote(activeStale) + `}},
-		{"id":"t-crashed","bookId":"b2","kind":"single","name":"crashed","status":"running","revision":1,"attempt":1,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","execution":{"bookSnapshotDir":` + strconv.Quote(crashedDir) + `}}
+	// 写入 state/tasks/index.json（1 条 queued 引用 activeSnap + 1 条崩溃残留 running 引用 crashedSnap）。
+	indexJSON := `[
+		{"id":"t-queued","bookId":"b1","kind":"single","name":"queued","status":"queued","revision":1,"attempt":1,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","snapshotDir":` + strconv.Quote(activeSnap) + `},
+		{"id":"t-crashed","bookId":"b2","kind":"single","name":"crashed","status":"running","revision":1,"attempt":1,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","snapshotDir":` + strconv.Quote(crashedSnap) + `}
 	]`
-	if err := storage.WritePrivateFile(storage.TasksPath(root), []byte(tasksJSON)); err != nil {
+	if err := storage.WritePrivateFile(storage.TasksIndexPath(root), []byte(indexJSON)); err != nil {
 		t.Fatal(err)
+	}
+	for _, id := range []string{"t-queued", "t-crashed"} {
+		itemPath, err := storage.TaskItemPath(root, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := storage.WritePrivateFile(itemPath, []byte(`{"recipe":{}}`+"\n")); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	svc := New(root, "0.1.0", settings.NewStore(root))
 	defer func() { _ = svc.Shutdown(context.Background()) }()
 
-	// 启动恢复阶段应将崩溃的 running 任务标为 failed 并立即清理其孤儿快照目录。
+	// 启动恢复阶段应将崩溃的 running 任务标为 failed 并立即清理其快照目录。
 	crashedRec, err := svc.GetTask("t-crashed")
 	if err != nil || crashedRec.Status != task.StatusFailed || crashedRec.ErrorCode != string(apperr.CodeTaskInterrupted) {
 		t.Fatalf("expected crashed task marked interrupted failed, got %+v err=%v", crashedRec, err)
 	}
-	if _, err := os.Stat(crashedDir); !os.IsNotExist(err) {
+	if _, err := os.Stat(crashedSnap); !os.IsNotExist(err) {
 		t.Fatalf("expected crashed task snapshot removed on recovery, err=%v", err)
 	}
 
-	// 执行缓存清理：删除 staleOrphan，保留 freshOrphan、活跃任务引用的 activeStale 与父容器目录。
-	svc.cleanupStaleCache(context.Background(), now)
+	// 登记正在冻结中的快照，验证立即清扫孤儿快照时（即便 fresh）会清 orphanSnap、保留 activeSnap 与 inFlightSnap。
+	release := svc.trackInFlightSnapshot(inFlightSnap)
+	svc.cleanupOrphanSnapshots(context.Background())
+	release()
 
-	if _, err := os.Stat(staleOrphan); !os.IsNotExist(err) {
-		t.Fatalf("expected stale orphan snapshot removed, err=%v", err)
+	if _, err := os.Stat(orphanSnap); !os.IsNotExist(err) {
+		t.Fatalf("expected fresh orphan snapshot removed immediately without 24h TTL, err=%v", err)
 	}
-	if _, err := os.Stat(freshOrphan); err != nil {
-		t.Fatalf("expected fresh orphan snapshot preserved, err=%v", err)
+	if _, err := os.Stat(activeSnap); err != nil {
+		t.Fatalf("expected active queued task snapshot preserved, err=%v", err)
 	}
-	if _, err := os.Stat(activeStale); err != nil {
-		t.Fatalf("expected active queued task snapshot preserved even when old, err=%v", err)
+	if _, err := os.Stat(inFlightSnap); err != nil {
+		t.Fatalf("expected in-flight snapshot preserved during creation window, err=%v", err)
 	}
-	if _, err := os.Stat(snapshotsRoot); err != nil {
-		t.Fatalf("expected task-snapshots container directory preserved, err=%v", err)
+
+	// 完整执行 Bootstrap 顺序：先恢复 journals -> 清旧 tmp/run-*。
+	if err := svc.libraryMgr.BootstrapRecover(context.Background()); err != nil {
+		t.Fatalf("BootstrapRecover: %v", err)
+	}
+	svc.cleanupStaleRunDirs(context.Background())
+
+	if raw, err := os.ReadFile(filepath.Join(storage.BooksDir(root), bookID, "restored.txt")); err != nil || string(raw) != "ok" {
+		t.Fatalf("expected journal rollback restored book dir, got (%q, %v)", string(raw), err)
+	}
+	if _, err := os.Stat(storage.RunTmpDir(root, "old-run-tx")); !os.IsNotExist(err) {
+		t.Fatalf("expected old run dir cleaned up after recovery, err=%v", err)
+	}
+
+	// 若 state/tasks/index.json 损坏被备份，cleanupOrphanSnapshots 应保留 snapshots/ 现场不误清。
+	corruptRoot := t.TempDir()
+	preservedSnap := filepath.Join(storage.SnapshotsDir(corruptRoot), "preserve-on-corrupt")
+	if err := os.MkdirAll(preservedSnap, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.WritePrivateFile(storage.TasksIndexPath(corruptRoot), []byte("{corrupt")); err != nil {
+		t.Fatal(err)
+	}
+	corruptSvc := New(corruptRoot, "0.1.0", settings.NewStore(corruptRoot))
+	defer func() { _ = corruptSvc.Shutdown(context.Background()) }()
+	corruptSvc.cleanupOrphanSnapshots(context.Background())
+	if _, err := os.Stat(preservedSnap); err != nil {
+		t.Fatalf("expected snapshots preserved when task index was corrupt: %v", err)
+	}
+}
+
+func TestServiceBootstrapConcurrentWithExportAndShutdownTimeoutPreservesRunDir(t *testing.T) {
+	root := t.TempDir()
+	extDir := t.TempDir()
+	outDir := filepath.Join(t.TempDir(), "exports")
+	svc := New(root, "0.1.0", settings.NewStore(root))
+
+	bookPath := filepath.Join(extDir, "concurrent.txt")
+	if err := os.WriteFile(bookPath, []byte("第一章 并发\n并发导出正文内容。\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	imported, err := svc.ImportBook(context.Background(), bookPath, storage.BookMetadataPatch{}, "")
+	if err != nil {
+		t.Fatalf("ImportBook: %v", err)
+	}
+
+	recipe := libricore.DefaultRecipe()
+	recipe.Output.Location = libricore.OutputLocation{Mode: libricore.OutputLocationCustom, Path: outDir}
+
+	// 并发触发 Bootstrap 与多次 ExecuteBookExport，验证无 data race 且导出均成功完成。
+	var wg sync.WaitGroup
+	taskIDs := make(chan string, 4)
+	errCh := make(chan error, 8)
+	wg.Go(func() {
+		svc.Bootstrap(context.Background())
+	})
+	for range 3 {
+		wg.Go(func() {
+			sum, expErr := svc.ExecuteBookExport(context.Background(), imported.Book.ID, recipe)
+			if expErr != nil {
+				errCh <- expErr
+				return
+			}
+			taskIDs <- sum.ID
+		})
+	}
+	wg.Wait()
+	close(taskIDs)
+	close(errCh)
+	for e := range errCh {
+		t.Fatalf("concurrent ExecuteBookExport failed: %v", e)
+	}
+	for id := range taskIDs {
+		deadline := time.Now().Add(5 * time.Second)
+		completed := false
+		for time.Now().Before(deadline) {
+			rec, gErr := svc.GetTask(id)
+			if gErr == nil && rec.Status == task.StatusCompleted {
+				completed = true
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if !completed {
+			t.Fatalf("concurrent export task %s did not complete", id)
+		}
+	}
+
+	if err := svc.Shutdown(context.Background()); err != nil {
+		t.Fatalf("svc.Shutdown: %v", err)
+	}
+
+	// 验证 Shutdown 在 worker 超时未退出时不误删 runTmpDir，待 worker 退出后二次 Shutdown 成功才删除。
+	root2 := t.TempDir()
+	svc2 := New(root2, "0.1.0", settings.NewStore(root2))
+	svc2.Bootstrap(context.Background())
+	if err := svc2.taskMgr.Shutdown(context.Background()); err != nil {
+		t.Fatalf("drain initial taskMgr: %v", err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	svc2.taskMgr = task.NewManager(root2, storage.RunScratchDir(root2, svc2.runID), 1, task.Hooks{
+		ResolveRecipe: func(r libricore.Recipe) (libricore.Recipe, []builtin.RuleDef, error) {
+			close(entered)
+			<-release
+			return r, nil, nil
+		},
+	})
+	svc2.taskMgr.Start()
+	if _, err := svc2.taskMgr.Submit(task.SubmitRequest{
+		Kind:       task.KindSingle,
+		Name:       "slow-worker",
+		SourcePath: bookPath,
+		Recipe:     recipe,
+	}); err != nil {
+		t.Fatalf("Submit slow-worker: %v", err)
+	}
+	<-entered
+
+	timeoutCtx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if err := svc2.Shutdown(timeoutCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded on blocked worker shutdown, got %v", err)
+	}
+	if _, err := os.Stat(svc2.runTmpDir); err != nil {
+		t.Fatalf("timed-out Shutdown must preserve runTmpDir while worker is still running: %v", err)
+	}
+
+	close(release)
+	if err := svc2.Shutdown(context.Background()); err != nil {
+		t.Fatalf("second Shutdown after worker exits failed: %v", err)
+	}
+	if _, err := os.Stat(svc2.runTmpDir); !os.IsNotExist(err) {
+		t.Fatalf("expected runTmpDir removed after clean Shutdown, err=%v", err)
 	}
 }

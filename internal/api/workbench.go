@@ -213,7 +213,7 @@ func (a *WorkbenchAPI) PreviewOutput(bookID string, recipe libricore.Recipe, fil
 	return a.svc.PreviewBookOutput(context.Background(), bookID, recipe, fileIndex, isTOC, maxBytes)
 }
 
-func (a *WorkbenchAPI) ExecuteExport(bookID string, recipe libricore.Recipe) (task.Record, error) {
+func (a *WorkbenchAPI) ExecuteExport(bookID string, recipe libricore.Recipe) (task.Summary, error) {
 	return a.svc.ExecuteBookExport(context.Background(), bookID, recipe)
 }
 

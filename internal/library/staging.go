@@ -20,6 +20,13 @@ const stagedWriteBufferBytes = 64 * 1024
 
 var stagedLF = []byte{'\n'}
 
+func originalFileNameForFormat(format libricore.Format) string {
+	if format == libricore.FormatMarkdown {
+		return "original.md"
+	}
+	return "original.txt"
+}
+
 // bookStage 管理受管书籍目录的临时暂存与原子发布/替换事务。
 type bookStage struct {
 	dir       string
@@ -27,10 +34,10 @@ type bookStage struct {
 }
 
 func (m *Manager) newBookStage(prefix string) (*bookStage, error) {
-	if err := storage.EnsurePrivateDir(m.booksDir); err != nil {
-		return nil, apperr.Wrap(apperr.CodeInternal, "prepare books directory", err)
+	if err := storage.EnsurePrivateDir(m.stagingDir); err != nil {
+		return nil, apperr.Wrap(apperr.CodeInternal, "prepare book staging root", err)
 	}
-	dir, err := os.MkdirTemp(m.booksDir, prefix)
+	dir, err := os.MkdirTemp(m.stagingDir, prefix)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.CodeInternal, "create book staging directory", err)
 	}
@@ -71,16 +78,20 @@ func (s *bookStage) writeMetadata(manifest BookManifest, outline BookOutline) er
 }
 
 func (s *bookStage) publishNew(targetDir string) error {
+	if err := storage.EnsurePrivateDir(filepath.Dir(targetDir)); err != nil {
+		return apperr.Wrap(apperr.CodeInternal, "prepare books directory", err)
+	}
 	if err := storage.RenameWithRetry(s.dir, targetDir); err != nil {
 		return apperr.Wrap(apperr.CodeInternal, "publish book directory", err)
 	}
 	_ = storage.SyncDir(filepath.Dir(targetDir))
+	_ = storage.SyncDir(filepath.Dir(s.dir))
 	s.published = true
 	return nil
 }
 
-func (s *bookStage) replaceExisting(targetDir string) error {
-	tx, err := storage.NewDirectoryReplacement(s.dir, targetDir)
+func (s *bookStage) replaceExisting(targetDir, journalsDir string) error {
+	tx, err := storage.NewDirectoryReplacement(s.dir, targetDir, journalsDir)
 	if err != nil {
 		return apperr.Wrap(apperr.CodeInternal, "prepare book directory replacement", err)
 	}

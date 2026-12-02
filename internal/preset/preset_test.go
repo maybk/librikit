@@ -7,6 +7,7 @@ import (
 
 	"librikit/internal/apperr"
 	"librikit/internal/preset"
+	"librikit/internal/storage"
 	"librikit/libricore"
 )
 
@@ -222,8 +223,8 @@ func TestPresetReorderAtomicAndRollback(t *testing.T) {
 		t.Fatalf("expected CodePresetInvalid, got %v", err)
 	}
 
-	// 模拟内置覆盖写盘失败（用非空目录占据 presets/builtin-overrides.json）：用户预设文件与内存均应完整回滚。
-	overridesPath := filepath.Join(dir, "presets", "builtin-overrides.json")
+	// 模拟内置覆盖写盘失败（用非空目录占据 config/presets/builtin-overrides.json）：用户预设文件与内存均应完整回滚。
+	overridesPath := filepath.Join(storage.PresetsDir(dir), "builtin-overrides.json")
 	if err := os.Remove(overridesPath); err != nil {
 		t.Fatalf("remove overrides file: %v", err)
 	}
@@ -277,7 +278,7 @@ func TestPresetReorderAtomicAndRollback(t *testing.T) {
 		if _, err := cleanStore.Reorder(preset.KindRecipe, origIDs); err != nil {
 			t.Fatalf("restore builtin recipes order: %v", err)
 		}
-		raw, err := os.ReadFile(filepath.Join(cleanDir, "presets", "builtin-overrides.json"))
+		raw, err := os.ReadFile(filepath.Join(storage.PresetsDir(cleanDir), "builtin-overrides.json"))
 		if err != nil {
 			t.Fatalf("read overrides json: %v", err)
 		}

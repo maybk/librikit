@@ -22,7 +22,7 @@ type builtinOverride struct {
 	Order   *int  `json:"order,omitempty"`
 }
 
-// Store 管理内置只读预设与 ~/.librikit/presets/ 下全部用户预设。
+// Store 管理内置只读预设与 ~/.librikit/config/presets/ 下全部用户预设。
 type Store struct {
 	mu           sync.RWMutex
 	rootDir      string

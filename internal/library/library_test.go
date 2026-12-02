@@ -31,7 +31,7 @@ func TestImportReadEditAndDeleteLifecycle(t *testing.T) {
 	extDir := t.TempDir()
 	srcPath := writeSampleBook(t, extDir, "《山海行》作者：陈默.txt", sampleNovelText)
 
-	mgr := NewManager(root)
+	mgr := NewManager(root, "")
 	if err := mgr.BootstrapRecover(t.Context()); err != nil {
 		t.Fatalf("BootstrapRecover: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestReadChapterForEditOversizeRejected(t *testing.T) {
 	bigBody := strings.Repeat("这是一段很长的测试正文内容用于验证编辑模式体积上限拦截。\n", 10_500)
 	srcPath := writeSampleBook(t, extDir, "巨章.txt", "第一章 巨章\n"+bigBody)
 
-	mgr := NewManager(root)
+	mgr := NewManager(root, "")
 	defaultRec := libricore.DefaultRecipe().Recognition
 	state, err := mgr.ImportFile(t.Context(), srcPath, storage.BookMetadataPatch{}, "", defaultRec, nil)
 	if err != nil {
@@ -167,7 +167,7 @@ func TestImportPathsAndMerged(t *testing.T) {
 	_ = writeSampleBook(t, subDir, "第二册.md", "# 第二章 续篇\n内容乙\n")
 	p3 := writeSampleBook(t, extDir, "第三册.txt", "第二章 续篇\n内容丙\n")
 
-	mgr := NewManager(root)
+	mgr := NewManager(root, "")
 	res, err := mgr.ImportPaths(t.Context(), []string{p1, subDir}, libricore.DefaultRecipe().Recognition, nil)
 	if err != nil {
 		t.Fatalf("ImportPaths: %v", err)
@@ -198,7 +198,7 @@ func TestSplitMergeAndAttachNoDataLoss(t *testing.T) {
 	extDir := t.TempDir()
 	srcPath := writeSampleBook(t, extDir, "结构测试.txt", "第一章 上半\n甲段\n乙段\n丙段\n丁段\n")
 
-	mgr := NewManager(root)
+	mgr := NewManager(root, "")
 	defaultRec := libricore.DefaultRecipe().Recognition
 	state, err := mgr.ImportFile(t.Context(), srcPath, storage.BookMetadataPatch{}, "", defaultRec, nil)
 	if err != nil {
@@ -282,7 +282,7 @@ func TestDeleteRestoreAndTrashLifecycle(t *testing.T) {
 	extDir := t.TempDir()
 	srcPath := writeSampleBook(t, extDir, "回收站测试.txt", sampleNovelText)
 
-	mgr := NewManager(root)
+	mgr := NewManager(root, "")
 	defaultRec := libricore.DefaultRecipe().Recognition
 	state, err := mgr.ImportFile(t.Context(), srcPath, storage.BookMetadataPatch{}, "", defaultRec, nil)
 	if err != nil {
@@ -336,7 +336,7 @@ func TestReRecognizeImpactAndCleanApply(t *testing.T) {
 	extDir := t.TempDir()
 	srcPath := writeSampleBook(t, extDir, "清洗与重识别.txt", sampleNovelText)
 
-	mgr := NewManager(root)
+	mgr := NewManager(root, "")
 	defaultRec := libricore.DefaultRecipe().Recognition
 	state, err := mgr.ImportFile(t.Context(), srcPath, storage.BookMetadataPatch{}, "", defaultRec, nil)
 	if err != nil {
@@ -413,7 +413,7 @@ func TestReRecognizeImpactAndCleanApply(t *testing.T) {
 func TestFreezeChaptersInputIsolationAndSafeOutputDir(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	mgr := NewManager(root)
+	mgr := NewManager(root, "")
 
 	// 故意将源文件放在 booksDir 内测试安全输出目录过滤（绝不能回落到 booksDir 内部）。
 	if err := os.MkdirAll(mgr.BooksDir(), 0o700); err != nil {
@@ -465,7 +465,7 @@ func TestFreezeChaptersInputIsolationAndSafeOutputDir(t *testing.T) {
 func TestContainsPathBoundaryAndConcurrentCleanRace(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	mgr := NewManager(root)
+	mgr := NewManager(root, "")
 	if err := mgr.BootstrapRecover(t.Context()); err != nil {
 		t.Fatalf("BootstrapRecover: %v", err)
 	}
@@ -541,7 +541,7 @@ func TestContainsPathBoundaryAndConcurrentCleanRace(t *testing.T) {
 func TestChapterBaselineDiffRevertAndAutoClearBlueDot(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	mgr := NewManager(root)
+	mgr := NewManager(root, "")
 	srcPath := writeSampleBook(t, t.TempDir(), "baseline.txt", "第一章 初始标题\n第一段原稿\n第二段原稿\n第三段原稿\n第四段原稿\n第五段原稿\n第六段原稿\n第七段原稿\n第八段原稿\n第九段原稿\n第十段原稿\n")
 	state, err := mgr.ImportFile(t.Context(), srcPath, storage.BookMetadataPatch{}, "", libricore.DefaultRecipe().Recognition, nil)
 	if err != nil {

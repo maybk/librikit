@@ -28,7 +28,7 @@ func transcodeToCache(ctx context.Context, src *os.File, skipBytes int64, dec tr
 		return "", lineIndex{}, libricore.WrapError(libricore.CodeTextIODecodeFailed, "prepare cache dir failed", err)
 	}
 
-	cachePath := filepath.Join(cacheDir, uuid.NewV7().String()+".txt")
+	cachePath := filepath.Join(cacheDir, uuid.NewV7().String()+".transcode.txt")
 	dst, err := os.OpenFile(cachePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", lineIndex{}, libricore.WrapError(libricore.CodeTextIODecodeFailed, "create cache file failed", err)

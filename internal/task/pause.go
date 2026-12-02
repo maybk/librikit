@@ -52,16 +52,29 @@ func (m *Manager) Pause(ctx context.Context) error {
 		}
 		return apperr.New(apperr.CodeBusy, "task manager is shutting down")
 	}
-	if m.pendingPersist {
-		if err := m.persistLocked(); err != nil {
+	needFlush := m.pendingPersist || len(m.pendingDetails) > 0
+	m.mu.Unlock()
+
+	if needFlush {
+		if err := m.flushPendingDetails(); err != nil {
+			m.mu.Lock()
 			m.paused = false
 			m.cond.Broadcast()
 			m.mu.Unlock()
 			return err
 		}
-		m.pendingPersist = false
+		m.mu.Lock()
+		if m.pendingPersist {
+			if err := m.persistIndexLocked(); err != nil {
+				m.paused = false
+				m.cond.Broadcast()
+				m.mu.Unlock()
+				return err
+			}
+			m.pendingPersist = false
+		}
+		m.mu.Unlock()
 	}
-	m.mu.Unlock()
 	return nil
 }
 

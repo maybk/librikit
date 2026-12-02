@@ -29,8 +29,8 @@ func TestTaskBatch50FilesFaultIsolationAndRetry(t *testing.T) {
 	terminal := make(map[string]task.Status)
 	doneCh := make(chan struct{}, 1)
 
-	mgr := task.NewManager(rootDir, 3, task.Hooks{
-		OnChanged: func(rec task.Record) {
+	mgr := task.NewManager(rootDir, "", 3, task.Hooks{
+		OnChanged: func(rec task.Summary) {
 			if rec.Status.IsTerminal() {
 				mu.Lock()
 				terminal[rec.ID] = rec.Status
@@ -121,25 +121,37 @@ func TestTaskBatch50FilesFaultIsolationAndRetry(t *testing.T) {
 
 func TestTaskStartupRecoveryMarksRunningAsInterrupted(t *testing.T) {
 	rootDir := t.TempDir()
-	// 预置一条崩溃遗留的 running 记录到 tasks.json。
-	seed := []task.Record{{
-		ID:       "t-crashed",
-		Kind:     task.KindSingle,
-		Name:     "crashed-book",
-		Status:   task.StatusRunning,
-		Revision: 2,
-		Attempt:  1,
-		Recipe:   libricore.DefaultRecipe(),
+	// 预置一条崩溃遗留的 running 记录到 state/tasks/index.json 与 items/t-crashed.json。
+	seed := []task.Summary{{
+		ID:           "t-crashed",
+		Kind:         task.KindSingle,
+		Name:         "crashed-book",
+		Status:       task.StatusRunning,
+		Revision:     2,
+		Attempt:      1,
+		OutputFormat: string(libricore.DefaultRecipe().Output.Format),
+		SplitMode:    string(libricore.DefaultRecipe().Split.Mode),
 	}}
 	raw, err := json.Marshal(seed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := storage.WritePrivateFile(storage.TasksPath(rootDir), raw); err != nil {
+	if err := storage.WritePrivateFile(storage.TasksIndexPath(rootDir), raw); err != nil {
+		t.Fatal(err)
+	}
+	detailRaw, err := json.Marshal(map[string]any{"recipe": libricore.DefaultRecipe()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemPath, err := storage.TaskItemPath(rootDir, "t-crashed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.WritePrivateFile(itemPath, detailRaw); err != nil {
 		t.Fatal(err)
 	}
 
-	mgr := task.NewManager(rootDir, 2, task.Hooks{})
+	mgr := task.NewManager(rootDir, "", 2, task.Hooks{})
 	rec, err := mgr.Get("t-crashed")
 	if err != nil {
 		t.Fatalf("Get recovered task failed: %v", err)
@@ -158,9 +170,9 @@ func TestTaskExecutesWithManualSplitsEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	doneCh := make(chan task.Record, 1)
-	mgr := task.NewManager(rootDir, 1, task.Hooks{
-		OnChanged: func(rec task.Record) {
+	doneCh := make(chan task.Summary, 1)
+	mgr := task.NewManager(rootDir, "", 1, task.Hooks{
+		OnChanged: func(rec task.Summary) {
 			if rec.Status.IsTerminal() {
 				select {
 				case doneCh <- rec:
@@ -195,11 +207,12 @@ func TestTaskExecutesWithManualSplitsEndToEnd(t *testing.T) {
 
 	select {
 	case finished := <-doneCh:
-		if finished.ID != submitted.ID || finished.Status != task.StatusCompleted {
+		if finished.ID != submitted.ID || finished.Status != task.StatusCompleted || finished.FileCount != 2 {
 			t.Fatalf("unexpected terminal task: %+v", finished)
 		}
-		if len(finished.Files) != 2 {
-			t.Fatalf("expected 2 split chapter files honoring manual split, got %d: %+v", len(finished.Files), finished.Files)
+		detail, err := mgr.Get(finished.ID)
+		if err != nil || len(detail.Files) != 2 {
+			t.Fatalf("expected 2 split chapter files honoring manual split, got %d (err=%v): %+v", len(detail.Files), err, detail.Files)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("manual split task timed out")
@@ -209,7 +222,7 @@ func TestTaskExecutesWithManualSplitsEndToEnd(t *testing.T) {
 func TestTaskManagedBookSnapshotExecutionAndCleanup(t *testing.T) {
 	rootDir := t.TempDir()
 	outDir := filepath.Join(rootDir, "out")
-	snapDir := filepath.Join(rootDir, "cache", "task-snapshots", "snap-1")
+	snapDir := filepath.Join(storage.SnapshotsDir(rootDir), "snap-1")
 	if err := os.MkdirAll(snapDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -237,9 +250,9 @@ func TestTaskManagedBookSnapshotExecutionAndCleanup(t *testing.T) {
 		t.Fatalf("WriteBookSnapshot: %v", err)
 	}
 
-	doneCh := make(chan task.Record, 1)
-	mgr := task.NewManager(rootDir, 1, task.Hooks{
-		OnChanged: func(rec task.Record) {
+	doneCh := make(chan task.Summary, 1)
+	mgr := task.NewManager(rootDir, "", 1, task.Hooks{
+		OnChanged: func(rec task.Summary) {
 			if rec.Status.IsTerminal() {
 				select {
 				case doneCh <- rec:

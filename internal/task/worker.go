@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -12,6 +12,7 @@ import (
 	"librikit/libricore"
 	"librikit/libricore/outline/builtin"
 	"librikit/libricore/pipeline"
+	"librikit/libricore/publish"
 	"librikit/libricore/textio"
 )
 
@@ -39,52 +40,69 @@ func (m *Manager) dispatchLoop() {
 			return
 		}
 		if m.pendingPersist {
-			if err := m.persistLocked(); err != nil {
+			m.mu.Unlock()
+			if err := m.flushPendingDetails(); err != nil {
+				retryDelay = nextPersistRetryDelay(retryDelay)
+				m.waitForPersistence(retryDelay)
+				continue
+			}
+			m.mu.Lock()
+			if m.shutting {
+				m.mu.Unlock()
+				return
+			}
+			if len(m.pendingDetails) > 0 {
+				m.mu.Unlock()
+				retryDelay = nextPersistRetryDelay(retryDelay)
+				m.waitForPersistence(retryDelay)
+				continue
+			}
+			if err := m.persistIndexLocked(); err != nil {
 				m.mu.Unlock()
 				retryDelay = nextPersistRetryDelay(retryDelay)
 				m.waitForPersistence(retryDelay)
 				continue
 			}
 			retryDelay = 0
-			var recovered []Record
-			for _, rec := range m.records {
-				if rec.PersistenceWarning {
-					rec.PersistenceWarning = false
-					rec.Revision++
-					recovered = append(recovered, cloneRecord(*rec))
+			var recovered []Summary
+			for _, entry := range m.records {
+				if entry.PersistenceWarning {
+					entry.PersistenceWarning = false
+					entry.Revision++
+					recovered = append(recovered, entry.Summary)
 				}
 			}
 			m.pendingPersist = false
 			m.mu.Unlock()
-			for _, rec := range recovered {
-				m.emitChanged(rec)
+			for _, item := range recovered {
+				m.emitChanged(item)
 			}
 			continue
 		}
 		id := m.queue[0]
 		m.queue = m.queue[1:]
-		rec, ok := m.records[id]
-		if !ok || rec.Status != StatusQueued {
+		entry, ok := m.records[id]
+		if !ok || entry.Status != StatusQueued {
 			m.mu.Unlock()
 			continue
 		}
 
-		next := *rec
+		next := *entry
 		next.Status = StatusRunning
 		next.Stage = string(pipeline.StageLoad)
 		next.Progress = 0
 		next.Revision++
 		next.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		m.records[id] = &next
-		if err := m.persistLocked(); err != nil {
-			m.records[id] = rec
+		if err := m.persistIndexLocked(); err != nil {
+			m.records[id] = entry
 			m.queue = append([]string{id}, m.queue...)
-			warn := !rec.PersistenceWarning
+			warn := !entry.PersistenceWarning
 			if warn {
-				rec.PersistenceWarning = true
-				rec.Revision++
+				entry.PersistenceWarning = true
+				entry.Revision++
 			}
-			snap := cloneRecord(*rec)
+			snap := entry.Summary
 			m.mu.Unlock()
 			if warn {
 				m.emitChanged(snap)
@@ -98,7 +116,7 @@ func (m *Manager) dispatchLoop() {
 		next.PersistenceWarning = false
 		ctx, cancel := context.WithCancel(context.Background())
 		m.running[id] = cancel
-		snap := cloneRecord(next)
+		snap := next.Summary
 		m.mu.Unlock()
 
 		m.emitChanged(snap)
@@ -116,33 +134,66 @@ func (m *Manager) waitForPersistence(delay time.Duration) {
 	}
 }
 
-func (m *Manager) runWorker(ctx context.Context, snap Record) {
-	recipe := snap.Recipe
-	var extraRules []builtin.RuleDef
-	var runErr error
-	var snapshotDirToClean string
+func (m *Manager) loadWorkerDetail(id string) (storedDetail, error) {
+	m.mu.Lock()
+	if pending := m.pendingDetails[id]; pending != nil {
+		cp := cloneDetail(*pending)
+		m.mu.Unlock()
+		return cp, nil
+	}
+	m.mu.Unlock()
+	return readTaskDetail(m.rootDir, id)
+}
 
-	if snap.BookID != "" {
-		if snap.execution != nil {
-			extraRules = snap.execution.Rules
-			snapshotDirToClean = snap.execution.BookSnapshotDir
+func (m *Manager) runWorker(ctx context.Context, snap Summary) {
+	detail, detailErr := m.loadWorkerDetail(snap.ID)
+	recipe := detail.Recipe
+	var (
+		extraRules         []builtin.RuleDef
+		runErr             = detailErr
+		snapshotDirToClean string
+	)
+
+	if runErr == nil {
+		if snap.BookID != "" {
+			if detail.Execution != nil {
+				extraRules = detail.Execution.Rules
+				if isManagedSnapshotDir(m.rootDir, detail.Execution.BookSnapshotDir) {
+					snapshotDirToClean = filepath.Clean(detail.Execution.BookSnapshotDir)
+				}
+			} else if m.hooks.ResolveRecipe != nil {
+				recipe, extraRules, runErr = m.hooks.ResolveRecipe(recipe)
+			}
+			if runErr == nil && snapshotDirToClean == "" {
+				if m.hooks.RefreshBookSnapshot != nil {
+					dir, release, refErr := m.hooks.RefreshBookSnapshot(ctx, snap.BookID, recipe)
+					if refErr != nil {
+						runErr = refErr
+					} else {
+						if isManagedSnapshotDir(m.rootDir, dir) {
+							snapshotDirToClean = filepath.Clean(dir)
+							m.mu.Lock()
+							m.runningSnapshots[snap.ID] = snapshotDirToClean
+							m.mu.Unlock()
+						} else {
+							runErr = apperr.New(apperr.CodeTaskStorage, "refreshed book snapshot dir is outside managed storage")
+						}
+						if release != nil {
+							release()
+						}
+					}
+				} else {
+					runErr = apperr.New(apperr.CodeNotFound, "book export snapshot is unavailable")
+				}
+			}
+		} else if detail.Execution != nil {
+			extraRules = detail.Execution.Rules
+			runErr = textio.CheckSourceVersions(detail.Execution.Sources)
+		} else if len(detail.Edits) > 0 || len(detail.ManualSplits) > 0 {
+			runErr = libricore.NewError(libricore.CodePlanEditsUnmapped, "legacy task has edits without source anchors")
 		} else if m.hooks.ResolveRecipe != nil {
 			recipe, extraRules, runErr = m.hooks.ResolveRecipe(recipe)
 		}
-		if runErr == nil && snapshotDirToClean == "" {
-			if m.hooks.RefreshBookSnapshot != nil {
-				snapshotDirToClean, runErr = m.hooks.RefreshBookSnapshot(ctx, snap.BookID, recipe)
-			} else {
-				runErr = apperr.New(apperr.CodeNotFound, "book export snapshot is unavailable")
-			}
-		}
-	} else if snap.execution != nil {
-		extraRules = snap.execution.Rules
-		runErr = textio.CheckSourceVersions(snap.execution.Sources)
-	} else if len(snap.Edits) > 0 || len(snap.ManualSplits) > 0 {
-		runErr = libricore.NewError(libricore.CodePlanEditsUnmapped, "legacy task has edits without source anchors")
-	} else if m.hooks.ResolveRecipe != nil {
-		recipe, extraRules, runErr = m.hooks.ResolveRecipe(recipe)
 	}
 
 	var (
@@ -155,21 +206,21 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 			var chaptersInput pipeline.ChaptersInput
 			chaptersInput, runErr = ReadBookSnapshot(snapshotDirToClean)
 			if runErr == nil {
-				chaptersInput.CacheDir = m.cacheDir
+				chaptersInput.CacheDir = m.scratchDir
 				sess, runErr = pipeline.InspectChapters(ctx, chaptersInput)
 			}
 		case snap.Kind == KindMerge:
 			sess, runErr = pipeline.InspectMerge(ctx, pipeline.MergeInput{
 				Name:     snap.Name,
-				Files:    snap.MergeInputs,
-				Options:  snap.MergeOpts,
-				CacheDir: m.cacheDir,
+				Files:    detail.MergeInputs,
+				Options:  detail.MergeOpts,
+				CacheDir: m.scratchDir,
 			}, recipe.Recognition, extraRules)
 		default:
 			sess, runErr = pipeline.Inspect(ctx, pipeline.Input{
-				Path:     snap.SourcePath,
-				Encoding: snap.Encoding,
-				CacheDir: m.cacheDir,
+				Path:     detail.SourcePath,
+				Encoding: detail.Encoding,
+				CacheDir: m.scratchDir,
 			}, recipe.Recognition, extraRules)
 		}
 	}
@@ -180,19 +231,19 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 		lastPct        int
 		finalDir       string
 		totalSize      int64
-		publishedFiles = snap.Files
+		publishedFiles []publish.PublishedFile
 	)
 	if runErr == nil && sess != nil {
 		defer func() { _ = sess.Close() }()
-		if snap.BookID == "" && len(snap.ManualSplits) > 0 {
-			if _, spErr := sess.ApplyManualSplits(snap.ManualSplits); spErr != nil {
+		if snap.BookID == "" && len(detail.ManualSplits) > 0 {
+			if _, spErr := sess.ApplyManualSplits(detail.ManualSplits); spErr != nil {
 				runErr = spErr
 			}
 		}
 	}
-	if runErr == nil && sess != nil && snap.BookID == "" && snap.execution != nil {
-		runErr = textio.CheckSourceVersions(snap.execution.Sources)
-		if runErr == nil && snap.execution.OutlineKey != "" && pipeline.EditedOutlineKey(sess.Outline(), snap.Edits) != snap.execution.OutlineKey {
+	if runErr == nil && sess != nil && snap.BookID == "" && detail.Execution != nil {
+		runErr = textio.CheckSourceVersions(detail.Execution.Sources)
+		if runErr == nil && detail.Execution.OutlineKey != "" && pipeline.EditedOutlineKey(sess.Outline(), detail.Edits) != detail.Execution.OutlineKey {
 			runErr = libricore.NewError(libricore.CodePlanEditsUnmapped, "queued chapter anchors no longer match the input")
 		}
 	}
@@ -203,7 +254,7 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 				break
 			}
 		}
-		pubRes, execErr := sess.Execute(ctx, recipe, snap.Edits, extraRules, func(ev pipeline.ProgressEvent) {
+		pubRes, execErr := sess.Execute(ctx, recipe, detail.Edits, extraRules, func(ev pipeline.ProgressEvent) {
 			if ev.Progress < lastPct {
 				return
 			}
@@ -240,96 +291,170 @@ func (m *Manager) runWorker(ctx context.Context, snap Record) {
 		m.hooks.OnOutputDir(finalDir)
 	}
 
+	// 先在锁外写回更新后的任务详情，避免磁盘 I/O 阻塞队列全局锁。
+	isCanceledErr := errors.Is(runErr, context.Canceled) || errors.Is(runErr, &libricore.Error{Code: libricore.CodeCanceled})
+	m.mu.Lock()
+	prePaused := m.pausedTasks[snap.ID]
+	m.mu.Unlock()
+
+	var (
+		preWrittenDetail *storedDetail
+		detailWriteErr   error
+	)
+	if detailErr == nil {
+		d := buildFinalDetail(detail, recipe, extraRules, publishedFiles, runErr, prePaused && isCanceledErr, snapshotDirToClean)
+		preWrittenDetail = &d
+		detailWriteErr = writeTaskDetail(m.rootDir, snap.ID, d)
+	}
+
 	m.mu.Lock()
 	if cancel, ok := m.running[snap.ID]; ok {
 		cancel()
 		delete(m.running, snap.ID)
 	}
+	delete(m.runningSnapshots, snap.ID)
 	wasPaused := m.pausedTasks[snap.ID]
 	delete(m.pausedTasks, snap.ID)
 	delete(m.userCancelled, snap.ID)
-	rec, exists := m.records[snap.ID]
-	var finalSnap Record
-	shouldCleanSnapshot := snapshotDirToClean != ""
+
+	entry, exists := m.records[snap.ID]
+	var (
+		finalSnap           Summary
+		droppedIDs          []string
+		shouldCleanSnapshot = snapshotDirToClean != ""
+	)
 	if exists {
 		now := time.Now().UTC().Format(time.RFC3339)
-		rec.Revision++
-		rec.UpdatedAt = now
-		isCanceledErr := errors.Is(runErr, context.Canceled) || errors.Is(runErr, &libricore.Error{Code: libricore.CodeCanceled})
+		entry.Revision++
+		entry.UpdatedAt = now
+		if recipe.Output.Format != "" {
+			entry.OutputFormat = string(recipe.Output.Format)
+		}
+		if recipe.Split.Mode != "" {
+			entry.SplitMode = string(recipe.Split.Mode)
+		}
 
+		pausedReturn := wasPaused && isCanceledErr
 		switch {
 		case runErr == nil:
-			rec.Status = StatusCompleted
-			rec.Stage = string(pipeline.StageWrite)
-			rec.Progress = 100
-			rec.FinishedAt = now
-			rec.NeedsReview = needsReview
-			rec.OutputDir = resOutputDir
-			rec.Files = publishedFiles
-			rec.TotalSize = totalSize
-		case wasPaused && isCanceledErr:
-			// 更新维护暂停中断的任务重新排回队头并落盘为 queued，供重启或取消更新后自动续跑。
+			entry.Status = StatusCompleted
+			entry.Stage = string(pipeline.StageWrite)
+			entry.Progress = 100
+			entry.FinishedAt = now
+			entry.NeedsReview = needsReview
+			entry.OutputDir = resOutputDir
+			entry.FileCount = len(publishedFiles)
+			entry.TotalSize = totalSize
+			entry.SnapshotDir = ""
+		case pausedReturn:
+			// 更新维护暂停中断的任务重新排回队头并落盘为 queued，保留活跃快照供重启或恢复后续跑。
 			shouldCleanSnapshot = false
-			if snapshotDirToClean != "" {
-				var execCopy *ExecutionSnapshot
-				if rec.execution != nil {
-					execCopy = cloneExecution(rec.execution)
-				} else {
-					execCopy = &ExecutionSnapshot{Rules: slices.Clone(extraRules)}
-				}
-				execCopy.BookSnapshotDir = snapshotDirToClean
-				rec.execution = execCopy
-			}
-			rec.Status = StatusQueued
-			rec.Stage = ""
-			rec.Progress = 0
-			rec.FinishedAt = ""
-			rec.NeedsReview = false
-			rec.OutputDir = ""
-			rec.Files = nil
-			rec.TotalSize = 0
-			rec.ErrorCode = ""
-			rec.ErrorDetail = ""
+			entry.SnapshotDir = snapshotDirToClean
+			entry.Status = StatusQueued
+			entry.Stage = ""
+			entry.Progress = 0
+			entry.FinishedAt = ""
+			entry.NeedsReview = false
+			entry.OutputDir = ""
+			entry.FileCount = 0
+			entry.TotalSize = 0
+			entry.ErrorCode = ""
+			entry.ErrorDetail = ""
 			m.queue = append([]string{snap.ID}, m.queue...)
 		case isCanceledErr:
-			rec.Status = StatusCancelled
-			rec.FinishedAt = now
-			rec.ErrorCode = string(libricore.CodeCanceled)
-			rec.ErrorDetail = runErr.Error()
+			entry.Status = StatusCancelled
+			entry.FinishedAt = now
+			entry.ErrorCode = string(libricore.CodeCanceled)
+			entry.ErrorDetail = runErr.Error()
+			entry.SnapshotDir = ""
 		default:
 			ae := apperr.From(runErr)
-			rec.Status = StatusFailed
-			rec.FinishedAt = now
-			rec.ErrorCode = string(ae.Code)
-			rec.ErrorDetail = ae.Error()
+			entry.Status = StatusFailed
+			entry.FinishedAt = now
+			entry.ErrorCode = string(ae.Code)
+			entry.ErrorDetail = ae.Error()
+			entry.SnapshotDir = ""
 		}
-		if shouldCleanSnapshot && rec.execution != nil && rec.execution.BookSnapshotDir != "" {
-			execCopy := cloneExecution(rec.execution)
-			execCopy.BookSnapshotDir = ""
-			rec.execution = execCopy
+
+		if detailErr == nil {
+			needPendingDetail := detailWriteErr != nil || pausedReturn != (prePaused && isCanceledErr)
+			if needPendingDetail {
+				finalDetail := buildFinalDetail(detail, recipe, extraRules, publishedFiles, runErr, pausedReturn, snapshotDirToClean)
+				m.pendingDetails[snap.ID] = &finalDetail
+				m.pendingPersist = true
+				entry.PersistenceWarning = true
+				if detailWriteErr != nil {
+					slog.Warn("cannot persist task detail", "component", "task", "error", detailWriteErr)
+				}
+			} else if preWrittenDetail != nil {
+				delete(m.pendingDetails, snap.ID)
+			}
 		}
-		m.trimFinishedLocked()
-		if err := m.persistLocked(); err != nil {
+
+		droppedIDs = m.trimFinishedLocked()
+		if err := m.persistIndexLocked(); err != nil {
 			m.pendingPersist = true
-			rec.PersistenceWarning = true
-			slog.Warn("cannot persist task result", "component", "task", "error", err)
+			entry.PersistenceWarning = true
+			slog.Warn("cannot persist task index", "component", "task", "error", err)
 		}
-		finalSnap = cloneRecord(*rec)
+		finalSnap = entry.Summary
 	}
 	m.cond.Broadcast()
 	m.mu.Unlock()
 
+	deleteTaskDetails(m.rootDir, droppedIDs)
 	if shouldCleanSnapshot {
-		cleanupBookSnapshotDir(snapshotDirToClean)
+		cleanupBookSnapshotDir(m.rootDir, snapshotDirToClean)
 	}
 	if exists {
 		m.emitChanged(finalSnap)
 	}
 }
 
-func (m *Manager) emitChanged(rec Record) {
+func buildFinalDetail(
+	base storedDetail,
+	recipe libricore.Recipe,
+	extraRules []builtin.RuleDef,
+	publishedFiles []publish.PublishedFile,
+	runErr error,
+	pausedReturn bool,
+	snapshotDir string,
+) storedDetail {
+	next := cloneDetail(base)
+	next.Recipe = recipe
+	switch {
+	case runErr == nil:
+		next.Files = slices.Clone(publishedFiles)
+		if next.Execution != nil && next.Execution.BookSnapshotDir != "" {
+			execCopy := cloneExecution(next.Execution)
+			execCopy.BookSnapshotDir = ""
+			next.Execution = execCopy
+		}
+	case pausedReturn:
+		next.Files = nil
+		if snapshotDir != "" {
+			var execCopy *ExecutionSnapshot
+			if next.Execution != nil {
+				execCopy = cloneExecution(next.Execution)
+			} else {
+				execCopy = &ExecutionSnapshot{Rules: slices.Clone(extraRules)}
+			}
+			execCopy.BookSnapshotDir = snapshotDir
+			next.Execution = execCopy
+		}
+	default:
+		if next.Execution != nil && next.Execution.BookSnapshotDir != "" {
+			execCopy := cloneExecution(next.Execution)
+			execCopy.BookSnapshotDir = ""
+			next.Execution = execCopy
+		}
+	}
+	return next
+}
+
+func (m *Manager) emitChanged(item Summary) {
 	if m.hooks.OnChanged != nil {
-		m.hooks.OnChanged(rec)
+		m.hooks.OnChanged(item)
 	}
 }
 
@@ -341,12 +466,4 @@ func cloneExecution(execution *ExecutionSnapshot) *ExecutionSnapshot {
 	cloned.Rules = slices.Clone(execution.Rules)
 	cloned.Sources = slices.Clone(execution.Sources)
 	return &cloned
-}
-
-func cloneRecord(r Record) Record {
-	r.MergeInputs = slices.Clone(r.MergeInputs)
-	r.Edits = maps.Clone(r.Edits)
-	r.ManualSplits = slices.Clone(r.ManualSplits)
-	r.Files = slices.Clone(r.Files)
-	return r
 }

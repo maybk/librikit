@@ -58,7 +58,7 @@ func (m *Manager) ImportFile(
 	}
 	defer stage.cleanup()
 
-	origTarget := stage.path(rawDirName, originalFileName)
+	origTarget := stage.path(rawDirName, originalFileNameForFormat(format))
 	origSHA, origSize, err := storage.CopyFileStagedContext(ctx, cleanedSrc, origTarget, 0o600)
 	if err != nil {
 		return BookState{}, mapCopyError(err)
@@ -169,11 +169,19 @@ func (m *Manager) ImportMerged(
 	if opts.Name == "" {
 		opts.Name = strings.TrimSpace(name)
 	}
-	mergedDoc, err := merge.Build(ctx, files, opts, m.cacheDir)
+	if err := m.ensureScratchDir(); err != nil {
+		return BookState{}, err
+	}
+	mergedDoc, err := merge.Build(ctx, files, opts, m.scratchDir)
 	if err != nil {
 		return BookState{}, err
 	}
 	defer func() { _ = mergedDoc.Close() }()
+
+	format := mergedDoc.Source().Format
+	if !format.Valid() {
+		format = libricore.FormatTXT
+	}
 
 	bookID := uuid.NewV7().String()
 	stage, err := m.newBookStage(".import-" + bookID + "-")
@@ -182,16 +190,12 @@ func (m *Manager) ImportMerged(
 	}
 	defer stage.cleanup()
 
-	origTarget := stage.path(rawDirName, originalFileName)
-	origSHA, origSize, err := storage.CopyFileStagedContext(ctx, mergedDoc.DataPath(), origTarget, 0o600)
+	origTarget := stage.path(rawDirName, originalFileNameForFormat(format))
+	origSHA, origSize, err := moveOrCopyMergedOriginal(ctx, mergedDoc.DataPath(), origTarget)
 	if err != nil {
 		return BookState{}, mapCopyError(err)
 	}
 
-	format := mergedDoc.Source().Format
-	if !format.Valid() {
-		format = libricore.FormatTXT
-	}
 	spec = normalizeRecognitionSpec(spec)
 	now := m.nowRFC3339()
 	extracted, err := m.extractChaptersToDir(ctx, origTarget, format, textio.CharsetUTF8, spec, extraRules, stage.path(chaptersDirName), now)
@@ -264,9 +268,12 @@ func (m *Manager) extractChaptersToDir(
 	if !ok {
 		return extractedChaptersResult{}, libricore.NewError(libricore.CodeRecipeInvalid, "no codec reader registered", "format", string(format))
 	}
+	if err := m.ensureScratchDir(); err != nil {
+		return extractedChaptersResult{}, err
+	}
 	stream, err := reader.Open(ctx, originalPath, codec.ReadOptions{
 		Encoding: strings.TrimSpace(encoding),
-		CacheDir: m.cacheDir,
+		CacheDir: m.scratchDir,
 	})
 	if err != nil {
 		return extractedChaptersResult{}, err
@@ -418,6 +425,19 @@ func commonParentDir(files []merge.InputFile) string {
 		}
 	}
 	return firstDir
+}
+
+func moveOrCopyMergedOriginal(ctx context.Context, srcPath, dstPath string) (string, int64, error) {
+	if err := ctx.Err(); err != nil {
+		return "", 0, err
+	}
+	if err := storage.RenameWithRetry(srcPath, dstPath); err == nil {
+		if aclErr := storage.RestrictPrivateFile(dstPath); aclErr != nil {
+			return "", 0, aclErr
+		}
+		return storage.FileSHA256AndSizeContext(ctx, dstPath)
+	}
+	return storage.CopyFileStagedContext(ctx, srcPath, dstPath, 0o600)
 }
 
 func mapCopyError(err error) error {

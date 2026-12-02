@@ -206,6 +206,9 @@ func (m *Manager) RestoreChapters(bookID string, chapterIDs []string) (BookState
 	if err := writeJSONPrivate(filepath.Join(dir, manifestFileName), state.Book); err != nil {
 		return BookState{}, apperr.Wrap(apperr.CodeInternal, "save manifest after restore", err)
 	}
+	if len(keptTrash) == 0 {
+		_ = os.Remove(filepath.Join(dir, trashDirName))
+	}
 	return state, nil
 }
 
@@ -234,6 +237,7 @@ func (m *Manager) EmptyTrash(bookID string) (BookState, error) {
 		}
 		removeBaselineFile(dir, item.ID)
 	}
+	_ = os.Remove(filepath.Join(dir, trashDirName))
 	now := m.nowRFC3339()
 	state.Outline.Trash = []TrashedChapter{}
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, true)

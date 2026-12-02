@@ -11,7 +11,7 @@ import (
 func TestShutdownCanBeRetriedAfterDeadline(t *testing.T) {
 	root := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
-		manager := NewManager(root, 1, Hooks{})
+		manager := NewManager(root, "", 1, Hooks{})
 		manager.Start()
 		release := make(chan struct{})
 		manager.wg.Go(func() { <-release })
@@ -79,8 +79,8 @@ func TestStartCreatesOnlyOneDispatcher(t *testing.T) {
 		firstStarted := make(chan struct{})
 		secondStarted := make(chan struct{})
 		releaseFirst := make(chan struct{})
-		manager := NewManager(root, 2, Hooks{
-			OnChanged: func(rec Record) {
+		manager := NewManager(root, "", 2, Hooks{
+			OnChanged: func(rec Summary) {
 				if rec.Status != StatusRunning {
 					return
 				}

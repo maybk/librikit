@@ -30,10 +30,10 @@ func TestSessionLRUAndTTLEviction(t *testing.T) {
 	root := t.TempDir()
 	extDir := t.TempDir()
 	outDir := filepath.Join(t.TempDir(), "exports")
-	lib := library.NewManager(root)
+	lib := library.NewManager(root, "session-test")
 
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	mgr := NewManager(lib, storage.CacheDir(root))
+	mgr := NewManager(lib, storage.RunScratchDir(root, "session-test"))
 	mgr.nowFn = func() time.Time { return now }
 	defer mgr.CloseAll()
 
@@ -66,8 +66,8 @@ func TestSessionConcurrentPreviewAndInvalidateRaceFree(t *testing.T) {
 	root := t.TempDir()
 	extDir := t.TempDir()
 	outDir := filepath.Join(t.TempDir(), "exports")
-	lib := library.NewManager(root)
-	mgr := NewManager(lib, storage.CacheDir(root))
+	lib := library.NewManager(root, "session-test")
+	mgr := NewManager(lib, storage.RunScratchDir(root, "session-test"))
 	defer mgr.CloseAll()
 
 	state := importBookForLifecycle(t, lib, extDir, "race.txt")
@@ -99,8 +99,8 @@ func TestSessionIdleTimerAutoEvictsAndStopsWhenEmpty(t *testing.T) {
 	root := t.TempDir()
 	extDir := t.TempDir()
 	outDir := filepath.Join(t.TempDir(), "exports")
-	cacheDir := storage.CacheDir(root)
-	lib := library.NewManager(root)
+	cacheDir := storage.RunScratchDir(root, "session-test")
+	lib := library.NewManager(root, "session-test")
 
 	mgr := NewManager(lib, cacheDir)
 	mgr.idleTTL = 40 * time.Millisecond
@@ -154,10 +154,10 @@ func TestSessionIdleTimerAutoEvictsAndStopsWhenEmpty(t *testing.T) {
 
 func TestSessionIdleSweepSkipsInUseEntry(t *testing.T) {
 	root := t.TempDir()
-	lib := library.NewManager(root)
+	lib := library.NewManager(root, "session-test")
 
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	mgr := NewManager(lib, storage.CacheDir(root))
+	mgr := NewManager(lib, storage.RunScratchDir(root, "session-test"))
 	mgr.nowFn = func() time.Time { return now }
 	defer mgr.CloseAll()
 

@@ -50,7 +50,7 @@
     },
     "task.storage": {
       "title": "Failed to read or save task history",
-      "hint": "Check permissions and free space in the app data directory, or inspect tasks.json."
+      "hint": "Check permissions and free disk space in the app data directory, then try again."
     },
     "task.queue_full": {
       "title": "Task queue is full",

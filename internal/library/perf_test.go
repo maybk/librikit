@@ -41,7 +41,7 @@ func TestLargeBookImportCleanAndFrozenSnapshotIsolation(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	extDir := t.TempDir()
-	mgr := library.NewManager(root)
+	mgr := library.NewManager(root, "")
 
 	src := buildSyntheticNovelFile(t, extDir, 600, 120)
 	state, err := mgr.ImportFile(ctx, src, storage.BookMetadataPatch{}, "", libricore.DefaultRecipe().Recognition, nil)
@@ -89,7 +89,7 @@ func TestLargeBookImportCleanAndFrozenSnapshotIsolation(t *testing.T) {
 	}
 
 	// 冻结导出快照（同卷硬链接）后并发修改正文并删书，快照文件必须依然完整保留编辑前内容。
-	snapDir := filepath.Join(storage.CacheDir(root), "snap-test")
+	snapDir := filepath.Join(storage.SnapshotsDir(root), "snap-test")
 	frozen, _, err := mgr.FreezeChaptersInput(ctx, state.Book.ID, extDir, snapDir)
 	if err != nil {
 		t.Fatalf("FreezeChaptersInput: %v", err)
@@ -119,7 +119,7 @@ func TestDeleteBookRefCountedLockNoRace(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	extDir := t.TempDir()
-	mgr := library.NewManager(root)
+	mgr := library.NewManager(root, "")
 
 	src := buildSyntheticNovelFile(t, extDir, 10, 0)
 	state, err := mgr.ImportFile(ctx, src, storage.BookMetadataPatch{}, "", libricore.DefaultRecipe().Recognition, nil)
@@ -157,7 +157,7 @@ func BenchmarkLargeBookImportAndClean(b *testing.B) {
 
 	b.Run("Import2000Chapters", func(b *testing.B) {
 		for range b.N {
-			mgr := library.NewManager(b.TempDir())
+			mgr := library.NewManager(b.TempDir(), "")
 			state, err := mgr.ImportFile(ctx, src, storage.BookMetadataPatch{}, "", libricore.DefaultRecipe().Recognition, nil)
 			if err != nil || len(state.Outline.Chapters) != 2000 {
 				b.Fatalf("ImportFile: chapters=%d err=%v", len(state.Outline.Chapters), err)
@@ -168,7 +168,7 @@ func BenchmarkLargeBookImportAndClean(b *testing.B) {
 	b.Run("ApplyClean20ChangedOf2000", func(b *testing.B) {
 		for range b.N {
 			b.StopTimer()
-			mgr := library.NewManager(b.TempDir())
+			mgr := library.NewManager(b.TempDir(), "")
 			state, err := mgr.ImportFile(ctx, src, storage.BookMetadataPatch{}, "", libricore.DefaultRecipe().Recognition, nil)
 			if err != nil {
 				b.Fatal(err)

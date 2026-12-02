@@ -29,9 +29,9 @@ func TestPauseRequeuesRunningTasksBlocksSubmitAndResumes(t *testing.T) {
 	var attempts atomic.Int32
 	firstEntered := make(chan struct{})
 	releaseFirst := make(chan struct{})
-	completedCh := make(chan Record, 2)
+	completedCh := make(chan Summary, 2)
 
-	mgr := NewManager(root, 1, Hooks{
+	mgr := NewManager(root, "", 1, Hooks{
 		ResolveRecipe: func(r libricore.Recipe) (libricore.Recipe, []builtin.RuleDef, error) {
 			if attempts.Add(1) == 1 {
 				close(firstEntered)
@@ -39,7 +39,7 @@ func TestPauseRequeuesRunningTasksBlocksSubmitAndResumes(t *testing.T) {
 			}
 			return r, nil, nil
 		},
-		OnChanged: func(rec Record) {
+		OnChanged: func(rec Summary) {
 			if rec.Status == StatusCompleted {
 				completedCh <- rec
 			}
@@ -137,7 +137,7 @@ func TestPausePersistsQueuedAcrossRestartAndRespectsUserCancel(t *testing.T) {
 
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	mgr := NewManager(root, 1, Hooks{
+	mgr := NewManager(root, "", 1, Hooks{
 		ResolveRecipe: func(r libricore.Recipe) (libricore.Recipe, []builtin.RuleDef, error) {
 			close(entered)
 			<-release
@@ -190,9 +190,9 @@ func TestPausePersistsQueuedAcrossRestartAndRespectsUserCancel(t *testing.T) {
 	}
 
 	// 新进程恢复队列：用户取消的 taskA 必须保持 cancelled，未开始的 taskB 自动续跑完成。
-	doneB := make(chan Record, 1)
-	restarted := NewManager(root, 1, Hooks{
-		OnChanged: func(rec Record) {
+	doneB := make(chan Summary, 1)
+	restarted := NewManager(root, "", 1, Hooks{
+		OnChanged: func(rec Summary) {
 			if rec.ID == taskB.ID && rec.Status == StatusCompleted {
 				doneB <- rec
 			}
@@ -217,7 +217,7 @@ func TestPausePersistsQueuedAcrossRestartAndRespectsUserCancel(t *testing.T) {
 
 func TestPauseTimeoutResumesQueue(t *testing.T) {
 	root := t.TempDir()
-	mgr := NewManager(root, 1, Hooks{})
+	mgr := NewManager(root, "", 1, Hooks{})
 	mgr.mu.Lock()
 	mgr.running["stuck"] = func() {}
 	mgr.mu.Unlock()

@@ -63,7 +63,7 @@ func init() {
 	application.RegisterEvent[string](EventAppNavigate)
 	application.RegisterEvent[DroppedFilesPayload](EventWindowFilesDrop)
 	application.RegisterEvent[SessionUpdatedPayload](EventSessionUpdated)
-	application.RegisterEvent[task.Record](EventTaskChanged)
+	application.RegisterEvent[task.Summary](EventTaskChanged)
 	application.RegisterEvent[task.ProgressEvent](EventTaskProgress)
 }
 
@@ -150,7 +150,7 @@ func Run(assets embed.FS) error {
 		quitter    *quitGuard
 	)
 	appService.SetEventCallbacks(service.EventCallbacks{
-		OnTaskChanged: func(rec task.Record) {
+		OnTaskChanged: func(rec task.Summary) {
 			if wailsApp != nil {
 				wailsApp.Event.Emit(EventTaskChanged, rec)
 			}

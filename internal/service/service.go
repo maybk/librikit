@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"librikit/internal/apperr"
 	"librikit/internal/i18n"
@@ -23,13 +24,9 @@ import (
 	"librikit/internal/storage"
 	"librikit/internal/task"
 	"librikit/libricore"
-	"librikit/libricore/pipeline"
 )
 
-const (
-	cacheMaxAge        = 24 * time.Hour
-	updatePauseTimeout = 5 * time.Second
-)
+const updatePauseTimeout = 5 * time.Second
 
 // AppInfo 描述桌面端关于页与前端初始化所需的系统环境信息。
 type AppInfo struct {
@@ -43,30 +40,34 @@ type AppInfo struct {
 
 // EventCallbacks 由桌面应用外壳注入，用于将后台任务事件广播到前端。
 type EventCallbacks struct {
-	OnTaskChanged  func(task.Record)
+	OnTaskChanged  func(task.Summary)
 	OnTaskProgress func(task.ProgressEvent)
 }
 
 // Service 是桌面端核心用例编排服务，不感知 Wails 运行时。
 type Service struct {
-	rootDir       string
-	version       string
-	settingsStore *settings.Store
-	outputDirs    *storage.OutputDirsStore
-	libraryMgr    *library.Manager
-	presetStore   *preset.Store
-	sessionMgr    *session.Manager
-	taskMgr       *task.Manager
-	logger        *slog.Logger
-	logLevel      *slog.LevelVar
-	openDirFn     func(string) error
-	revealFn      func(string) error
-	openPathFn    func(string) error
-	callbacksMu   sync.RWMutex
-	callbacks     EventCallbacks
+	rootDir           string
+	runID             string
+	runTmpDir         string
+	version           string
+	settingsStore     *settings.Store
+	outputDirs        *storage.OutputDirsStore
+	libraryMgr        *library.Manager
+	presetStore       *preset.Store
+	sessionMgr        *session.Manager
+	taskMgr           *task.Manager
+	logger            *slog.Logger
+	logLevel          *slog.LevelVar
+	openDirFn         func(string) error
+	revealFn          func(string) error
+	openPathFn        func(string) error
+	callbacksMu       sync.RWMutex
+	callbacks         EventCallbacks
+	inFlightMu        sync.Mutex
+	inFlightSnapshots map[string]int
 }
 
-// New 创建桌面服务实例并装配受管书库、预设库、按需计算缓存与有界任务队列。
+// New 创建桌面服务实例并装配受管书库、预设库、按需计算缓存、进程级临时工作区与有界任务队列。
 func New(rootDir, version string, settingsStore *settings.Store) *Service {
 	if settingsStore == nil {
 		settingsStore = settings.NewStore(rootDir)
@@ -77,40 +78,47 @@ func New(rootDir, version string, settingsStore *settings.Store) *Service {
 		concurrency = 2
 	}
 
+	runID := uuid.NewV7().String()
+	runTmpDir := storage.RunTmpDir(rootDir, runID)
+	scratchDir := storage.RunScratchDir(rootDir, runID)
+
 	outputDirs := storage.NewOutputDirsStore(rootDir)
-	libraryMgr := library.NewManager(rootDir)
+	libraryMgr := library.NewManager(rootDir, runID)
 	presetStore := preset.NewStore(rootDir)
-	sessionMgr := session.NewManager(libraryMgr, storage.CacheDir(rootDir))
+	sessionMgr := session.NewManager(libraryMgr, scratchDir)
 
 	svc := &Service{
-		rootDir:       rootDir,
-		version:       version,
-		settingsStore: settingsStore,
-		outputDirs:    outputDirs,
-		libraryMgr:    libraryMgr,
-		presetStore:   presetStore,
-		sessionMgr:    sessionMgr,
-		logger:        slog.Default(),
-		openDirFn:     platform.OpenDirectory,
-		revealFn:      platform.RevealPath,
-		openPathFn:    platform.OpenPath,
+		rootDir:           rootDir,
+		runID:             runID,
+		runTmpDir:         runTmpDir,
+		version:           version,
+		settingsStore:     settingsStore,
+		outputDirs:        outputDirs,
+		libraryMgr:        libraryMgr,
+		presetStore:       presetStore,
+		sessionMgr:        sessionMgr,
+		logger:            slog.Default(),
+		openDirFn:         platform.OpenDirectory,
+		revealFn:          platform.RevealPath,
+		openPathFn:        platform.OpenPath,
+		inFlightSnapshots: make(map[string]int),
 	}
 
-	svc.taskMgr = task.NewManager(rootDir, concurrency, task.Hooks{
+	svc.taskMgr = task.NewManager(rootDir, scratchDir, concurrency, task.Hooks{
 		ResolveRecipe: presetStore.ResolveRecipe,
-		RefreshBookSnapshot: func(ctx context.Context, bookID string, recipe libricore.Recipe) (string, error) {
-			dir, _, err := svc.freezeBookExportSnapshot(ctx, bookID, recipe)
-			return dir, err
+		RefreshBookSnapshot: func(ctx context.Context, bookID string, recipe libricore.Recipe) (string, func(), error) {
+			dir, _, release, err := svc.freezeBookExportSnapshot(ctx, bookID, recipe)
+			return dir, release, err
 		},
 		OnOutputDir: func(dir string) {
 			_ = outputDirs.Record(dir)
 		},
-		OnChanged: func(rec task.Record) {
+		OnChanged: func(summary task.Summary) {
 			svc.callbacksMu.RLock()
 			fn := svc.callbacks.OnTaskChanged
 			svc.callbacksMu.RUnlock()
 			if fn != nil {
-				fn(rec)
+				fn(summary)
 			}
 		},
 		OnProgress: func(ev task.ProgressEvent) {
@@ -149,117 +157,6 @@ func (s *Service) GetAppInfo() AppInfo {
 		DataDir:               s.rootDir,
 		SystemLocale:          string(i18n.SystemLocale()),
 		CorruptSettingsBackup: s.settingsStore.CorruptBackupPath(),
-	}
-}
-
-// Bootstrap 初始化本地数据目录布局、恢复未完成的书库目录替换事务、清理过期缓存与崩溃输出残留，并启动任务调度循环。
-func (s *Service) Bootstrap(ctx context.Context) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if ctx.Err() != nil {
-		return
-	}
-	for _, dir := range []string{
-		s.rootDir,
-		storage.BooksDir(s.rootDir),
-		storage.StateDir(s.rootDir),
-		storage.LogsDir(s.rootDir),
-		storage.CacheDir(s.rootDir),
-		storage.PresetsDir(s.rootDir),
-	} {
-		if ctx.Err() != nil {
-			return
-		}
-		if strings.TrimSpace(dir) == "" {
-			continue
-		}
-		if err := storage.EnsurePrivateDir(dir); err != nil {
-			s.logger.Warn("prepare data directory failed", "component", "service", "error", err)
-		}
-		if err := storage.MarkDataDirNoIndex(dir); err != nil {
-			s.logger.Warn("mark data directory no-index failed", "component", "service", "error", err)
-		}
-	}
-	if err := s.libraryMgr.BootstrapRecover(ctx); err != nil {
-		s.logger.Warn("recover managed library failed", "component", "service", "error", err)
-	}
-	s.cleanupStaleCache(ctx, time.Now())
-	s.cleanupStaleOutputTemps(ctx)
-	if ctx.Err() != nil {
-		return
-	}
-	s.taskMgr.Start()
-}
-
-func (s *Service) cleanupStaleCache(ctx context.Context, now time.Time) {
-	if ctx.Err() != nil {
-		return
-	}
-	cacheDir := storage.CacheDir(s.rootDir)
-	entries, err := os.ReadDir(cacheDir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		if ctx.Err() != nil {
-			return
-		}
-		name := entry.Name()
-		if name == taskSnapshotsDirName {
-			// 任务快照容器目录本身长期保留，仅逐项回收已过期且未被活跃任务引用的孤儿快照子目录。
-			s.cleanupStaleTaskSnapshots(ctx, filepath.Join(cacheDir, name), now)
-			continue
-		}
-		info, statErr := entry.Info()
-		if statErr != nil {
-			continue
-		}
-		if now.Sub(info.ModTime()) > cacheMaxAge {
-			_ = storage.RemoveAllWithRetry(filepath.Join(cacheDir, name))
-		}
-	}
-}
-
-func (s *Service) cleanupStaleTaskSnapshots(ctx context.Context, snapshotsDir string, now time.Time) {
-	entries, err := os.ReadDir(snapshotsDir)
-	if err != nil {
-		return
-	}
-	active := s.taskMgr.ActiveBookSnapshotDirs()
-	for _, entry := range entries {
-		if ctx.Err() != nil {
-			return
-		}
-		name := entry.Name()
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
-		target := filepath.Clean(filepath.Join(snapshotsDir, name))
-		if _, inUse := active[target]; inUse {
-			continue
-		}
-		info, statErr := entry.Info()
-		if statErr != nil {
-			continue
-		}
-		if now.Sub(info.ModTime()) > cacheMaxAge {
-			_ = storage.RemoveAllWithRetry(target)
-		}
-	}
-}
-
-func (s *Service) cleanupStaleOutputTemps(ctx context.Context) {
-	if ctx.Err() != nil {
-		return
-	}
-	for _, dir := range s.outputDirs.List() {
-		if ctx.Err() != nil {
-			return
-		}
-		if removed := pipeline.CleanupStaleOutputs(dir); removed > 0 {
-			s.logger.Info("cleaned stale publish temp directories", "component", "service", "count", removed)
-		}
 	}
 }
 
@@ -369,12 +266,6 @@ func (s *Service) EndUpdate(restarting bool) {
 	if !restarting {
 		s.taskMgr.Resume()
 	}
-}
-
-// Shutdown 在应用退出前关闭全部计算缓存并有序停止后台任务 worker。
-func (s *Service) Shutdown(ctx context.Context) error {
-	s.sessionMgr.CloseAll()
-	return s.taskMgr.Shutdown(ctx)
 }
 
 func ensureSafeDirNotSymlink(dir string) error {

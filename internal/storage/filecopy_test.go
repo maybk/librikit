@@ -28,7 +28,7 @@ func TestCopyFileContextAndHash(t *testing.T) {
 		t.Fatalf("FileSHA256AndSize = (%q, %d, %v), want (%q, %d, nil)", gotHash, gotSize, err, hash, size)
 	}
 
-	// 取消上下文应中止复制并不遗留目标文件。
+	// 取消上下文应中止复制与流式哈希计算，且不遗留目标文件。
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	canceledDst := filepath.Join(dir, "canceled.txt")
@@ -37,6 +37,9 @@ func TestCopyFileContextAndHash(t *testing.T) {
 	}
 	if _, statErr := os.Stat(canceledDst); !os.IsNotExist(statErr) {
 		t.Fatalf("expected no target left after cancel, err = %v", statErr)
+	}
+	if _, _, err := FileSHA256AndSizeContext(canceledCtx, src); err == nil {
+		t.Fatal("expected error for canceled FileSHA256AndSizeContext")
 	}
 
 	stagedDst := filepath.Join(dir, "staged.txt")

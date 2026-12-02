@@ -17,7 +17,7 @@ func NewTaskAPI(svc *service.Service) *TaskAPI {
 	return &TaskAPI{svc: svc}
 }
 
-func (a *TaskAPI) List() ([]task.Record, error) {
+func (a *TaskAPI) List() ([]task.Summary, error) {
 	return a.svc.ListTasks()
 }
 
@@ -25,15 +25,15 @@ func (a *TaskAPI) Get(id string) (task.Record, error) {
 	return a.svc.GetTask(id)
 }
 
-func (a *TaskAPI) SubmitBatch(req service.BatchSubmitRequest) ([]task.Record, error) {
+func (a *TaskAPI) SubmitBatch(req service.BatchSubmitRequest) ([]task.Summary, error) {
 	return a.svc.SubmitBatchTasks(context.Background(), req)
 }
 
-func (a *TaskAPI) Cancel(id string) (task.Record, error) {
+func (a *TaskAPI) Cancel(id string) (task.Summary, error) {
 	return a.svc.CancelTask(id)
 }
 
-func (a *TaskAPI) Retry(id string) (task.Record, error) {
+func (a *TaskAPI) Retry(id string) (task.Summary, error) {
 	return a.svc.RetryTask(id)
 }
 

@@ -23,11 +23,9 @@ const (
 	outlineFileName  = "outline.json"
 	recipeFileName   = "recipe.json"
 	rawDirName       = "raw"
-	originalFileName = "original"
 	chaptersDirName  = "chapters"
 	baselinesDirName = "baselines"
 	trashDirName     = "trash"
-	staleStagingAge  = 1 * time.Hour
 )
 
 type bookLockEntry struct {
@@ -37,22 +35,30 @@ type bookLockEntry struct {
 
 // Manager 负责受管书库的线程安全读写、每书串行化锁、启动恢复与目录生命周期管理。
 type Manager struct {
-	rootDir   string
-	booksDir  string
-	cacheDir  string
-	mu        sync.Mutex
-	bookLocks map[string]*bookLockEntry
-	nowFn     func() time.Time
+	rootDir     string
+	booksDir    string
+	journalsDir string
+	scratchDir  string
+	stagingDir  string
+	mu          sync.Mutex
+	bookLocks   map[string]*bookLockEntry
+	nowFn       func() time.Time
 }
 
-// NewManager 创建受管书库管理器。
-func NewManager(rootDir string) *Manager {
+// NewManager 创建受管书库管理器；若 runID 为空或非法则自动生成一次性 UUIDv7 沙箱标识。
+func NewManager(rootDir, runID string) *Manager {
+	trimmedRunID := strings.TrimSpace(runID)
+	if trimmedRunID == "" || storage.ValidateSafeID(trimmedRunID) != nil {
+		trimmedRunID = uuid.NewV7().String()
+	}
 	return &Manager{
-		rootDir:   rootDir,
-		booksDir:  storage.BooksDir(rootDir),
-		cacheDir:  storage.CacheDir(rootDir),
-		bookLocks: make(map[string]*bookLockEntry),
-		nowFn:     time.Now,
+		rootDir:     rootDir,
+		booksDir:    storage.BooksDir(rootDir),
+		journalsDir: storage.JournalsDir(rootDir),
+		scratchDir:  storage.RunScratchDir(rootDir, trimmedRunID),
+		stagingDir:  storage.RunStagingDir(rootDir, trimmedRunID),
+		bookLocks:   make(map[string]*bookLockEntry),
+		nowFn:       time.Now,
 	}
 }
 
@@ -61,7 +67,7 @@ func (m *Manager) BooksDir() string {
 	return m.booksDir
 }
 
-// BootstrapRecover 初始化书库目录，恢复任何未完成的原子目录替换事务并清理过期临时目录。
+// BootstrapRecover 初始化书库与事务日志目录，并逐本持书锁恢复未完成的目录原子替换事务。
 func (m *Manager) BootstrapRecover(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -69,29 +75,34 @@ func (m *Manager) BootstrapRecover(ctx context.Context) error {
 	if err := storage.EnsurePrivateDir(m.booksDir); err != nil {
 		return err
 	}
-	if err := storage.RecoverAllDirectoryReplacements(m.booksDir); err != nil {
+	if err := storage.EnsurePrivateDir(m.journalsDir); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(m.booksDir)
+	targets, err := storage.PendingReplacementTargets(m.journalsDir)
 	if err != nil {
 		return err
 	}
-	now := m.nowFn()
-	for _, entry := range entries {
+	var errs error
+	for _, targetBase := range targets {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		name := entry.Name()
-		if !entry.IsDir() || (!strings.HasPrefix(name, ".import-") && !strings.Contains(name, ".staged-")) {
+		id, idErr := validateID(targetBase, "bookId")
+		if idErr != nil {
 			continue
 		}
-		info, infoErr := entry.Info()
-		if infoErr == nil && now.Sub(info.ModTime()) < staleStagingAge {
+		unlock, lockErr := m.lockBook(id)
+		if lockErr != nil {
+			errs = errors.Join(errs, lockErr)
 			continue
 		}
-		_ = storage.RemoveAllWithRetry(filepath.Join(m.booksDir, name))
+		recErr := storage.RecoverDirectoryReplacement(filepath.Join(m.booksDir, id), m.journalsDir)
+		unlock()
+		if recErr != nil {
+			errs = errors.Join(errs, recErr)
+		}
 	}
-	return nil
+	return errs
 }
 
 // ListBooks 返回书库中全部有效受管书籍摘要，按最近打开与更新时间倒序排列。
@@ -206,7 +217,7 @@ func (m *Manager) DeleteBook(bookID string) error {
 	}
 	defer unlock()
 	dir := filepath.Join(m.booksDir, id)
-	if err := storage.RecoverDirectoryReplacement(dir); err != nil {
+	if err := storage.RecoverDirectoryReplacement(dir, m.journalsDir); err != nil {
 		return apperr.Wrap(apperr.CodeInternal, "recover book replacement before delete", err)
 	}
 	info, err := os.Lstat(dir)
@@ -440,8 +451,15 @@ func baselineFilePath(bookDir, chapterID string) (string, error) {
 	return filepath.Join(bookDir, baselinesDirName, id+".txt"), nil
 }
 
+func (m *Manager) ensureScratchDir() error {
+	if err := storage.EnsurePrivateDir(m.scratchDir); err != nil {
+		return apperr.Wrap(apperr.CodeInternal, "prepare library scratch directory", err)
+	}
+	return nil
+}
+
 func ensureBookSubdirs(dir string) error {
-	for _, sub := range []string{rawDirName, chaptersDirName, trashDirName} {
+	for _, sub := range []string{rawDirName, chaptersDirName} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
 			return err
 		}

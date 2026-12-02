@@ -4,15 +4,15 @@
 
 ## 目录结构
 
-- `paths.go`：应用数据目录、受管书库目录（`books/`）、状态文件、设置、任务历史、预设方案、缓存与日志文件路径解析。
+- `paths.go`：`~/.librikit` 五域路径（`config/`、`books/`、`state/`、`tmp/run-<runId>/`、`logs/`）解析与受管路径标识符白名单校验。
 - `bookmeta.go`：从本地文件名自动清洗书名、剥离常见网文噪音标签并提取作者的纯函数解析器。
 - `output_dirs.go`：近期输出根目录（`state/output-dirs.json`，最多 20 条）的原子持久化存储与损坏备份恢复。
-- `dir_replace.go`：跨平台目录原子替换（备份旧目录 -> 移入新目录 -> 失败回滚）与带 `0700` 权限目录创建辅助。
-- `filecopy.go`：防符号链接有界流式文件复制（含摘要校验与落盘刷盘）、私有暂存目录无刷盘复制、同卷硬链接与跨卷分块零拷贝回退。
-- `atomic.go`：私有目录创建与权限收敛、同目录临时文件原子写入（含权限收紧与父目录持久化）、防符号链接常规文件打开与有界读取，以及 UTF-8 BOM 剥离。
+- `dir_replace.go`：基于 `state/journals/` WAL 与临界区备份的跨目录同卷原子替换、防越界自愈恢复与待恢复目标枚举。
+- `filecopy.go`：防符号链接流式复制与摘要校验、私有暂存目录复制、同卷硬链接与跨卷分块拷贝回退。
+- `atomic.go`：私有目录与防符号链接常规目录校验、`CACHEDIR.TAG` 幂等标记、原子文件落盘、常规文件有界读取及 UTF-8 BOM 剥离。
 - `fsops_windows.go`：Windows 写穿原子替换、瞬时锁退避重试与防重解析点的数据目录免索引标记。
 - `fsops_other.go`：类 Unix 原子重命名、父目录持久化与常规目录免索引校验。
-- `acl_windows.go`：Windows NTFS 同句柄卷能力判定、防重解析点文件与幂等可继承目录 Protected DACL 收紧、宽权限检测与只读属性清除。
+- `acl_windows.go`：Windows NTFS 卷能力判定、防重解析点文件与可继承目录 Protected DACL 收紧及只读属性清除。
 - `acl_other.go`：macOS / Linux 防符号链接句柄的文件 `0600` / 目录 `0700` 幂等权限收紧与宽权限检测。
 - `tail.go`：按字节与行数上限读取单个或跨轮转（`.1` + 当前）日志尾部，并遮蔽敏感键值与本机用户名。
 - `tail_unix.go`：macOS / Linux 不跟随符号链接（`O_NOFOLLOW`）的常规文件安全只读打开。

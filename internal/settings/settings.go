@@ -45,7 +45,7 @@ type DefaultOutput struct {
 	Path string `json:"path,omitempty"`
 }
 
-// Settings 是持久化在 ~/.librikit/settings.json 中的应用设置。
+// Settings 是持久化在 ~/.librikit/config/settings.json 中的应用设置。
 type Settings struct {
 	Revision             uint64        `json:"revision,omitempty,omitzero"` // 进程内单调修订号，仅用于跨窗口去重防乱序，不落盘
 	Language             string        `json:"language"`

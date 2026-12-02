@@ -48,7 +48,7 @@ func writeTempBook(t *testing.T, name, content string) string {
 }
 
 func TestDiagnosticsRefreshOnMergeAttachDeleteRestore(t *testing.T) {
-	mgr := NewManager(t.TempDir())
+	mgr := NewManager(t.TempDir(), "")
 	body := strings.Repeat("这是足够长的一段正常故事正文内容，包含人物对话与场景描写。", 6)
 	raw := strings.Join([]string{
 		"第一章 起航",
@@ -127,7 +127,7 @@ func TestDiagnosticsRefreshOnMergeAttachDeleteRestore(t *testing.T) {
 }
 
 func TestDiagnosticsRefreshOnSplitRenameLevelBodyCleanAndRevert(t *testing.T) {
-	mgr := NewManager(t.TempDir())
+	mgr := NewManager(t.TempDir(), "")
 	// 1. 全文无标题 -> 行内拆章后应清除 no_heading，且首节点降级为 front_matter。
 	plainSrc := writeTempBook(t, "plain.txt", "第一段前言说明内容足够长。\n"+strings.Repeat("正文继续展开。", 20)+"\n故事正式开始\n"+strings.Repeat("更多正文内容。", 20))
 	plainState, err := mgr.ImportFile(context.Background(), plainSrc, storage.BookMetadataPatch{}, "UTF-8", libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, nil)
@@ -289,7 +289,7 @@ func TestDiagnosticsRefreshOnSplitRenameLevelBodyCleanAndRevert(t *testing.T) {
 }
 
 func TestOpenBookHealsLegacySourceLinesAndDanglingDiagnostics(t *testing.T) {
-	mgr := NewManager(t.TempDir())
+	mgr := NewManager(t.TempDir(), "")
 	body := strings.Repeat("这是足够长的一段正常故事正文内容，用于验证旧书自愈。", 6)
 	src := writeTempBook(t, "legacy_heal.txt", "第一章 启程\n"+body+"\n第二章 归航\n"+body)
 	st, err := mgr.ImportFile(context.Background(), src, storage.BookMetadataPatch{}, "UTF-8", libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, nil)

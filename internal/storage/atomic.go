@@ -10,6 +10,13 @@ import (
 	"path/filepath"
 )
 
+const (
+	// CacheDirTagFileName 是 Bryan Ford Cache Directory Tagging Specification 定义的标准标记文件名。
+	CacheDirTagFileName  = "CACHEDIR.TAG"
+	cacheDirTagSignature = "Signature: 8a477f597d28d172789f06886806bc55"
+	cacheDirTagContent   = cacheDirTagSignature + "\n# This file is a cache directory tag created by LibriKit.\n# For information about cache directory tags, see:\n# https://bford.info/cachedir/\n"
+)
+
 // ErrFileTooLarge 表示常规文件大小超过调用方允许的最大字节上限。
 var ErrFileTooLarge = errors.New("file exceeds size limit")
 
@@ -26,6 +33,55 @@ func EnsurePrivateDir(path string) error {
 		return err
 	}
 	return RestrictPrivateDir(path)
+}
+
+// RegularDirExists 以不跟随符号链接的方式检查目标是否为常规目录：
+// 不存在返回 (false, nil)，为符号链接或非目录返回 os.ErrInvalid。
+func RegularDirExists(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return false, fmt.Errorf("%w: %s is not a regular directory", os.ErrInvalid, filepath.Base(path))
+	}
+	return true, nil
+}
+
+// EnsureCacheDirTag 在可丢弃临时/缓存目录根幂等写入标准 CACHEDIR.TAG（前 43 字节为规范签名），
+// 拒绝跟随符号链接或覆写非普通文件，便于 BorgBackup、Restic、GNU tar 等备份工具自动跳过。
+func EnsureCacheDirTag(dir string) error {
+	exists, err := RegularDirExists(dir)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return fmt.Errorf("%w: cache directory does not exist", os.ErrNotExist)
+	}
+	tagPath := filepath.Join(dir, CacheDirTagFileName)
+	info, err := os.Lstat(tagPath)
+	if err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: %s must be a regular file", os.ErrInvalid, CacheDirTagFileName)
+		}
+		f, _, openErr := OpenRegularFileNoFollow(tagPath)
+		if openErr == nil {
+			var head [len(cacheDirTagSignature)]byte
+			n, _ := io.ReadFull(f, head[:])
+			_ = f.Close()
+			if n == len(cacheDirTagSignature) && string(head[:]) == cacheDirTagSignature {
+				return nil
+			}
+		} else if errors.Is(openErr, os.ErrInvalid) {
+			return openErr
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return WritePrivateFile(tagPath, []byte(cacheDirTagContent))
 }
 
 // WriteFileAtomic 在目标目录内通过临时文件 + Sync + Rename 原子写入文件，并强制应用指定权限。

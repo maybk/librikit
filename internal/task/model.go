@@ -1,4 +1,4 @@
-// Package task 实现有界并发任务队列、先持久化后通知、进度节流与崩溃重启中断恢复。
+// Package task 实现有界并发任务队列、轻量索引与单任务详情分离持久化、进度节流与崩溃重启恢复。
 package task
 
 import (
@@ -67,9 +67,34 @@ type ExecutionSnapshot struct {
 	BookSnapshotDir string                 `json:"bookSnapshotDir,omitempty"`
 }
 
-// Record 是任务持久化与跨层广播的完整状态快照。
+// Summary 是用于任务目录索引、列表展示与实时状态广播的轻量任务摘要。
+type Summary struct {
+	ID                 string `json:"id"`
+	BatchID            string `json:"batchId,omitempty"`
+	BookID             string `json:"bookId,omitempty"`
+	Kind               Kind   `json:"kind"`
+	Name               string `json:"name"`
+	Status             Status `json:"status"`
+	Stage              string `json:"stage,omitempty"`
+	Progress           int    `json:"progress"`
+	Revision           uint64 `json:"revision"`
+	Attempt            int    `json:"attempt"`
+	PersistenceWarning bool   `json:"persistenceWarning,omitempty"`
+	NeedsReview        bool   `json:"needsReview,omitempty"`
+	OutputFormat       string `json:"outputFormat,omitempty"`
+	SplitMode          string `json:"splitMode,omitempty"`
+	OutputDir          string `json:"outputDir,omitempty"`
+	FileCount          int    `json:"fileCount,omitempty"`
+	TotalSize          int64  `json:"totalSize,omitempty"`
+	ErrorCode          string `json:"errorCode,omitempty"`
+	ErrorDetail        string `json:"errorDetail,omitempty"`
+	CreatedAt          string `json:"createdAt"`
+	UpdatedAt          string `json:"updatedAt"`
+	FinishedAt         string `json:"finishedAt,omitempty"`
+}
+
+// Record 是按需读取的单任务完整详情（显式平铺摘要字段，确保跨语言绑定生成稳定）。
 type Record struct {
-	execution          *ExecutionSnapshot
 	ID                 string                  `json:"id"`
 	BatchID            string                  `json:"batchId,omitempty"`
 	BookID             string                  `json:"bookId,omitempty"`
@@ -82,6 +107,8 @@ type Record struct {
 	Attempt            int                     `json:"attempt"`
 	PersistenceWarning bool                    `json:"persistenceWarning,omitempty"`
 	NeedsReview        bool                    `json:"needsReview,omitempty"`
+	OutputFormat       string                  `json:"outputFormat,omitempty"`
+	SplitMode          string                  `json:"splitMode,omitempty"`
 	SourcePath         string                  `json:"sourcePath,omitempty"`
 	Encoding           string                  `json:"encoding,omitempty"`
 	MergeInputs        []merge.InputFile       `json:"mergeInputs,omitempty"`
@@ -91,10 +118,51 @@ type Record struct {
 	ManualSplits       []libricore.ManualSplit `json:"manualSplits,omitempty"`
 	OutputDir          string                  `json:"outputDir,omitempty"`
 	Files              []publish.PublishedFile `json:"files,omitempty"`
+	FileCount          int                     `json:"fileCount,omitempty"`
 	TotalSize          int64                   `json:"totalSize,omitempty"`
 	ErrorCode          string                  `json:"errorCode,omitempty"`
 	ErrorDetail        string                  `json:"errorDetail,omitempty"`
 	CreatedAt          string                  `json:"createdAt"`
 	UpdatedAt          string                  `json:"updatedAt"`
 	FinishedAt         string                  `json:"finishedAt,omitempty"`
+}
+
+// Summary 将完整任务详情投影为轻量摘要。
+func (r Record) Summary() Summary {
+	fileCount := r.FileCount
+	if fileCount == 0 && len(r.Files) > 0 {
+		fileCount = len(r.Files)
+	}
+	outputFormat := r.OutputFormat
+	if outputFormat == "" {
+		outputFormat = string(r.Recipe.Output.Format)
+	}
+	splitMode := r.SplitMode
+	if splitMode == "" {
+		splitMode = string(r.Recipe.Split.Mode)
+	}
+	return Summary{
+		ID:                 r.ID,
+		BatchID:            r.BatchID,
+		BookID:             r.BookID,
+		Kind:               r.Kind,
+		Name:               r.Name,
+		Status:             r.Status,
+		Stage:              r.Stage,
+		Progress:           r.Progress,
+		Revision:           r.Revision,
+		Attempt:            r.Attempt,
+		PersistenceWarning: r.PersistenceWarning,
+		NeedsReview:        r.NeedsReview,
+		OutputFormat:       outputFormat,
+		SplitMode:          splitMode,
+		OutputDir:          r.OutputDir,
+		FileCount:          fileCount,
+		TotalSize:          r.TotalSize,
+		ErrorCode:          r.ErrorCode,
+		ErrorDetail:        r.ErrorDetail,
+		CreatedAt:          r.CreatedAt,
+		UpdatedAt:          r.UpdatedAt,
+		FinishedAt:         r.FinishedAt,
+	}
 }

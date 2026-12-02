@@ -178,6 +178,17 @@ func SHA256Hex(content []byte) string {
 
 // FileSHA256AndSize 防符号链接流式计算常规文件的 SHA-256 与字节大小。
 func FileSHA256AndSize(path string) (string, int64, error) {
+	return FileSHA256AndSizeContext(context.Background(), path)
+}
+
+// FileSHA256AndSizeContext 防符号链接分块流式计算常规文件的 SHA-256 与字节大小，支持上下文取消。
+func FileSHA256AndSizeContext(ctx context.Context, path string) (string, int64, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", 0, err
+	}
 	if path == "" {
 		return "", 0, fmt.Errorf("%w: empty file path", os.ErrInvalid)
 	}
@@ -186,10 +197,25 @@ func FileSHA256AndSize(path string) (string, int64, error) {
 		return "", 0, err
 	}
 	defer func() { _ = f.Close() }()
+
 	hash := sha256.New()
-	size, err := io.Copy(hash, f)
-	if err != nil {
-		return "", 0, err
+	buf := make([]byte, streamCopyBufferBytes)
+	var size int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", 0, err
+		}
+		n, readErr := f.Read(buf)
+		if n > 0 {
+			_, _ = hash.Write(buf[:n])
+			size += int64(n)
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return "", 0, readErr
+		}
 	}
 	return hex.EncodeToString(hash.Sum(nil)), size, nil
 }

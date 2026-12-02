@@ -132,7 +132,7 @@ func (m *Manager) buildChaptersInputLocked(bookID, fallbackOutputDir string) (pi
 		Chapters:            chapters,
 		OutputBaseDir:       outputBaseDir,
 		ProtectedInputPaths: protectedInputs,
-		CacheDir:            m.cacheDir,
+		CacheDir:            m.scratchDir,
 	}, state, nil
 }
 
