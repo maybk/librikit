@@ -83,6 +83,19 @@ func TestSearchBookLiteralsTitlesCaseAndMultipleMatches(t *testing.T) {
 	if len(g1.Matches) != 2 || g1.Matches[1].Match != "星辰" || !strings.Contains(g1.Matches[1].Before, "𠀀") || !strings.Contains(g1.Matches[1].After, "𠀀") {
 		t.Fatalf("expected surrogate-pair CJK surrounding text intact: %+v", g1.Matches)
 	}
+	// 验证增补平面字符（UTF-16 代理对占 2 码元）之后的 Start/End 精确对应前端 string.slice 偏移。
+	line1 := "    远处可见星辰微光，İSTANBUL 与 istanbul 并立，Café 与 café 相遇，𠀀星辰𠀀。"
+	wantUTF16Start := 0
+	for _, r := range line1[:strings.LastIndex(line1, "星辰")] {
+		if r > 0xffff {
+			wantUTF16Start += 2
+		} else {
+			wantUTF16Start++
+		}
+	}
+	if g1.Matches[1].Start != wantUTF16Start || g1.Matches[1].End != wantUTF16Start+2 {
+		t.Fatalf("UTF-16 span = [%d,%d), want [%d,%d)", g1.Matches[1].Start, g1.Matches[1].End, wantUTF16Start, wantUTF16Start+2)
+	}
 
 	// 2. ASCII 区分与忽略大小写。
 	ciRes, err := mgr.SearchBook(context.Background(), state.Book.ID, library.BookSearchRequest{

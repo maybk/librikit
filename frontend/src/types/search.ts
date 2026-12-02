@@ -16,6 +16,8 @@ export interface BookSearchMatch {
   match: string
   after: string
   matchCol: number
+  start: number
+  end: number
 }
 
 export interface BookSearchChapterGroup {
@@ -41,16 +43,32 @@ export interface LocalChapterMatch {
   line: number
   matchCol: number
   inTitle?: boolean
+  start: number
+  end: number
 }
 
-export interface TextHighlightSpec {
-  query: string
-  matchCase: boolean
-  regex: boolean
+export interface HighlightSpan {
+  start: number
+  end: number
+  matchCol: number
+}
+
+interface TextHighlightBase {
   activeLine: number | null
   activeMatchCol: number | null
   activeInTitle?: boolean
 }
+
+export type TextHighlightSpec =
+  | (TextHighlightBase & {
+      mode: 'literal'
+      query: string
+      matchCase: boolean
+    })
+  | (TextHighlightBase & {
+      mode: 'spans'
+      lineSpans: ReadonlyMap<number, readonly HighlightSpan[]>
+    })
 
 export interface HighlightSegment {
   text: string

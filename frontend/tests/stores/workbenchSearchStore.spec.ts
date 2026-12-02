@@ -207,6 +207,27 @@ describe('workbenchSearchStore & Plan C chapter loading', () => {
     expect(searchSpy).toHaveBeenCalledTimes(1)
     expect(store.bookSearchResult?.matchedChapters).toBe(2)
 
+    // 正则模式在常规章也统一走后端单章搜索，保证前后端引擎与错误体系一致，并产出精确行内高亮区间。
+    searchSpy.mockClear()
+    store.openChapterFind('明月|青天')
+    store.setChapterFindRegex(true)
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+    expect(searchSpy).toHaveBeenCalledTimes(1)
+    expect(searchSpy).toHaveBeenCalledWith(
+      'book-chapter-find',
+      expect.objectContaining({ chapterId: 'ch-1', regex: true }),
+    )
+    expect(store.chapterFindMatches).toHaveLength(4)
+    expect(store.activeTextHighlight?.mode).toBe('spans')
+    if (store.activeTextHighlight?.mode === 'spans') {
+      expect(store.activeTextHighlight.lineSpans.get(1)).toEqual([
+        { start: 3, end: 5, matchCol: 0 },
+      ])
+    }
+    store.setChapterFindRegex(false)
+    store.closeChapterFind()
+
     // 超大截断章走后端单章兜底。
     const hugeLines = Array.from({ length: PREVIEW_FULL_LOAD_LINES + 100 }, (_, i) =>
       i === PREVIEW_FULL_LOAD_LINES + 50 ? '远方孤星锚点' : `填充第${i + 1}行`,

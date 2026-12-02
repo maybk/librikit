@@ -263,6 +263,8 @@ type BookSearchMatch struct {
 	Match     string `json:"match"`
 	After     string `json:"after"`
 	MatchCol  int    `json:"matchCol"`
+	Start     int    `json:"start"`
+	End       int    `json:"end"`
 }
 
 // BookSearchChapterGroup 汇总单个章节下的搜索命中分组。

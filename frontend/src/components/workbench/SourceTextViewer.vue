@@ -11,7 +11,7 @@ import { getLineGutterWidthClass } from '@/components/workbench/lineGutter'
 import { useSourceLineContextMenu } from '@/components/workbench/sourceLineContextMenu'
 import { useSourceViewerVirtual } from '@/components/workbench/sourceViewerVirtual'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
-import { compileSearchMatcher } from '@/domain/workbench'
+import { createLiteralSearchMatcher } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import type { TextHighlightSpec } from '@/types/search'
 import type { ChapterEntry } from '@/types/workbench'
@@ -36,13 +36,8 @@ const props = withDefaults(
   }>(),
   {
     totalLines: 0,
-    hasPrev: false,
-    loadingMore: false,
-    loadMoreError: false,
-    autoLoadCapped: false,
     highlightSeq: 0,
     textHighlight: null,
-    busy: false,
   },
 )
 
@@ -84,15 +79,17 @@ const showChapterHeading = computed(() =>
   Boolean(props.chapter?.hasTitleLine && props.chapter.title && props.startLine === 0),
 )
 
-const highlightMatcher = computed(() => {
-  const spec = props.textHighlight
-  if (!spec || !spec.query) return null
-  const compiled = compileSearchMatcher(spec.query, {
-    matchCase: spec.matchCase,
-    regex: spec.regex,
-  })
-  return compiled.ok ? compiled.matcher : null
-})
+const highlightMatcher = computed(() =>
+  props.textHighlight?.mode === 'literal'
+    ? createLiteralSearchMatcher(props.textHighlight.query, props.textHighlight.matchCase)
+    : null,
+)
+
+const highlightSpansByLine = computed(() =>
+  props.textHighlight?.mode === 'spans' ? props.textHighlight.lineSpans : null,
+)
+
+const isHeadingSearchFocus = computed(() => Boolean(props.textHighlight?.activeInTitle))
 
 const { virtualizer, measureRow } = useSourceViewerVirtual({
   scrollRef,
@@ -120,6 +117,7 @@ const visibleRows = computed(() => {
   const ctxLine = contextMenu.value.line
   const activeLine = props.textHighlight?.activeLine ?? null
   const activeCol = props.textHighlight?.activeMatchCol ?? null
+  const activeInTitle = Boolean(props.textHighlight?.activeInTitle)
   return virtualizer.value.getVirtualItems().map((vRow) => {
     const actualLine = props.startLine + vRow.index
     const rawText = props.lines[vRow.index] ?? ''
@@ -133,7 +131,9 @@ const visibleRows = computed(() => {
       isBlank: rawText.trim().length === 0,
       canSplit: canSplitLine(actualLine),
       isHighlighted: props.highlightLine === actualLine,
-      activeMatchCol: activeLine === actualLine ? activeCol : null,
+      isSearchFocus: !activeInTitle && activeLine === actualLine,
+      highlightSpans: highlightSpansByLine.value?.get(actualLine) ?? null,
+      activeMatchCol: !activeInTitle && activeLine === actualLine ? activeCol : null,
       contextActive: ctxOpen && ctxLine === actualLine,
     }
   })
@@ -157,13 +157,6 @@ const footerNotice = computed(() => {
     button: t('workbench.preview.loadMore'),
   }
 })
-
-const getRowLayoutClass = (isBlank: boolean): string =>
-  props.monoFont
-    ? 'min-h-7 gap-3.5 py-0.5 pl-1.5 pr-3 font-mono text-caption leading-6'
-    : isBlank
-      ? 'gap-4 pl-2 pr-5 @[560px]:gap-5 h-2.5 py-0'
-      : 'gap-4 pl-2 pr-5 @[560px]:gap-5 py-1.5'
 
 const triggerSplit = (actualLine: number, text: string) => {
   closeContextMenu()
@@ -195,9 +188,9 @@ const triggerSplit = (actualLine: number, text: string) => {
         v-if="showChapterHeading"
         data-testid="source-chapter-heading"
         :class="[
-          'break-words text-foreground',
+          'break-words rounded-sm text-foreground',
           highlightLine === -1 &&
-            (highlightMatcher ? 'rounded-sm bg-muted/55' : 'rounded-sm bg-tone-warning-soft/75'),
+            (isHeadingSearchFocus ? 'bg-muted/55' : 'bg-tone-warning-soft/75'),
           monoFont
             ? 'mb-2 border-b border-border-subtle px-3 pb-2 font-mono text-caption font-semibold'
             : 'px-4 pt-1 pb-4 text-reading-title font-semibold tracking-tight @[560px]:px-6',
@@ -206,7 +199,8 @@ const triggerSplit = (actualLine: number, text: string) => {
         <HighlightedText
           :text="chapter.title"
           :matcher="highlightMatcher"
-          :active-match-col="textHighlight?.activeInTitle ? textHighlight.activeMatchCol : null"
+          :spans="highlightSpansByLine?.get(-1) ?? null"
+          :active-match-col="isHeadingSearchFocus ? textHighlight?.activeMatchCol : null"
         />
       </h2>
 
@@ -229,8 +223,13 @@ const triggerSplit = (actualLine: number, text: string) => {
               :data-source-line="row.lineNumber"
               :class="[
                 'group absolute top-0 left-0 flex w-full items-start rounded-sm hover:bg-muted/35',
-                getRowLayoutClass(row.isBlank),
-                row.isHighlighted && (highlightMatcher ? 'bg-muted/55' : 'bg-tone-warning-soft/75'),
+                monoFont
+                  ? 'min-h-7 gap-3.5 py-0.5 pr-3 pl-1.5 font-mono text-caption leading-6'
+                  : row.isBlank
+                    ? 'h-2.5 gap-4 py-0 pr-5 pl-2 @[560px]:gap-5'
+                    : 'gap-4 py-1.5 pr-5 pl-2 @[560px]:gap-5',
+                row.isHighlighted &&
+                  (row.isSearchFocus ? 'bg-muted/55' : 'bg-tone-warning-soft/75'),
                 row.contextActive && !row.isHighlighted && 'bg-muted/55',
               ]"
               :style="{ transform: `translateY(${row.start}px)` }"
@@ -246,6 +245,7 @@ const triggerSplit = (actualLine: number, text: string) => {
                 :is-blank="row.isBlank"
                 :context-active="row.contextActive"
                 :highlight-matcher="highlightMatcher"
+                :highlight-spans="row.highlightSpans"
                 :active-match-col="row.activeMatchCol"
                 @split="triggerSplit(row.actualLine, row.rawText)"
               />

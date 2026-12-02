@@ -1,4 +1,4 @@
-import { compileSearchMatcher } from '@/domain/workbench'
+import { createLiteralSearchMatcher } from '@/domain/workbench'
 import type {
   BookSearchChapterGroup,
   BookSearchMatch,
@@ -14,6 +14,42 @@ const DEFAULT_MAX_PER_CHAPTER = 50
 const SNIPPET_BEFORE = 20
 const SNIPPET_MATCH = 80
 const SNIPPET_AFTER = 44
+
+function createPreviewSpanFinder(
+  query: string,
+  matchCase: boolean,
+  regex: boolean,
+): (text: string) => Array<[number, number]> {
+  if (!regex) {
+    const literal = createLiteralSearchMatcher(query, matchCase)
+    return (text) => literal.findAllSpans(text)
+  }
+  let compiled: RegExp
+  try {
+    compiled = new RegExp(query, matchCase ? 'gu' : 'giu')
+  } catch {
+    throw new Error(JSON.stringify({ code: 'rule.invalid_regex' }))
+  }
+  return (text: string) => {
+    if (!text) return []
+    compiled.lastIndex = 0
+    const out: Array<[number, number]> = []
+    let match: RegExpExecArray | null
+    while ((match = compiled.exec(text)) !== null) {
+      const start = match.index
+      const end = start + match[0].length
+      if (end === start) {
+        const cp = text.codePointAt(compiled.lastIndex)
+        if (cp === undefined) break
+        compiled.lastIndex += cp > 0xffff ? 2 : 1
+        continue
+      }
+      out.push([start, end])
+    }
+    compiled.lastIndex = 0
+    return out
+  }
+}
 
 function buildPreviewSnippet(
   text: string,
@@ -61,14 +97,7 @@ export function searchPreviewBook(
   }
   if (!query) return base
 
-  const compiled = compileSearchMatcher(query, {
-    matchCase: Boolean(req.matchCase),
-    regex: Boolean(req.regex),
-  })
-  if (!compiled.ok) {
-    throw new Error(JSON.stringify({ code: 'rule.invalid_regex', message: compiled.error }))
-  }
-  const { matcher } = compiled
+  const findSpans = createPreviewSpanFinder(query, Boolean(req.matchCase), Boolean(req.regex))
 
   const maxMatches = Math.min(
     HARD_MAX_MATCHES,
@@ -106,7 +135,7 @@ export function searchPreviewBook(
     }
 
     const pushSpans = (lineNo: number, inTitle: boolean, text: string): boolean => {
-      const spans = matcher.findAllSpans(text)
+      const spans = findSpans(text)
       for (let col = 0; col < spans.length; col += 1) {
         if (base.returnedMatches >= maxMatches) {
           budgetExhausted = true
@@ -127,6 +156,8 @@ export function searchPreviewBook(
             match: snippet.match,
             after: snippet.after,
             matchCol: col,
+            start,
+            end,
           }
           g.matches.push(hit)
           base.returnedMatches += 1

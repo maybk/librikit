@@ -57,7 +57,7 @@ describe('Merge, Batch, Tasks, and Presets views', () => {
     await wrapper.find('[data-testid="merge-preview-btn"]').trigger('click')
     await flushPromises()
     expect(workbenchStore.activeBook?.source.isMerged).toBe(true)
-    expect(router.currentRoute.value.name).toBe('workbench-book')
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('workbench-book'))
   })
 
   it('submits batch tasks and filters them on TasksView', async () => {

@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import { workbenchApi } from '@/api/workbench'
 import { readUserError } from '@/domain/error'
 import type { ChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
@@ -62,6 +62,8 @@ export function createChapterEditorFlow(
       autosaveTimer = null
     }
   }
+
+  onScopeDispose(clearAutosaveTimer)
 
   const clearEditor = () => {
     clearAutosaveTimer()

@@ -3,8 +3,9 @@ import { computed } from 'vue'
 import { Scissors } from '@lucide/vue'
 import HighlightedText from '@/components/workbench/HighlightedText.vue'
 import { LEADING_SPACE_RE } from '@/components/workbench/lineGutter'
-import type { CompiledSearchMatcher } from '@/domain/workbench'
+import type { LiteralSearchMatcher } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
+import type { HighlightSpan } from '@/types/search'
 
 const props = withDefaults(
   defineProps<{
@@ -16,11 +17,13 @@ const props = withDefaults(
     isTitle: boolean
     isBlank: boolean
     contextActive: boolean
-    highlightMatcher?: CompiledSearchMatcher | null
+    highlightMatcher?: LiteralSearchMatcher | null
+    highlightSpans?: readonly HighlightSpan[] | null
     activeMatchCol?: number | null
   }>(),
   {
     highlightMatcher: null,
+    highlightSpans: null,
     activeMatchCol: null,
   },
 )
@@ -29,10 +32,15 @@ const emit = defineEmits<{
   split: []
 }>()
 
-const displayText = computed(() => {
-  if (props.monoFont) return props.rawText || ' '
+const displayLine = computed(() => {
+  if (props.monoFont) {
+    return { text: props.rawText || ' ', leadingTrim: 0 }
+  }
   const stripped = props.rawText.replace(LEADING_SPACE_RE, '')
-  return stripped || ' '
+  return {
+    text: stripped || ' ',
+    leadingTrim: stripped ? props.rawText.length - stripped.length : props.rawText.length,
+  }
 })
 
 const gutterToneClass = computed(() => {
@@ -102,8 +110,10 @@ const splitAriaLabel = computed(() =>
     ]"
   >
     <HighlightedText
-      :text="displayText"
+      :text="displayLine.text"
       :matcher="highlightMatcher"
+      :spans="highlightSpans"
+      :offset-shift="displayLine.leadingTrim"
       :active-match-col="activeMatchCol"
     />
   </span>

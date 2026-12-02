@@ -11,7 +11,6 @@ import {
   SlidersHorizontal,
 } from '@lucide/vue'
 import WorkbenchHubView from '@/views/WorkbenchHubView.vue'
-import WorkbenchSessionView from '@/views/WorkbenchSessionView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -108,7 +107,7 @@ export const APP_ROUTES: RouteRecordRaw[] = [
   {
     path: '/workbench/book/:bookId',
     name: 'workbench-book',
-    component: WorkbenchSessionView,
+    component: () => import('@/views/WorkbenchSessionView.vue'),
     meta: { titleKey: 'nav.workbench', navKey: 'workbench' },
   },
   {

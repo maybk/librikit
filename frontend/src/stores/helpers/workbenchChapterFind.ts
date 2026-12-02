@@ -1,23 +1,33 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { workbenchApi } from '@/api/workbench'
 import { readUserError } from '@/domain/error'
-import { compileSearchMatcher, findMatchesInChapter } from '@/domain/workbench'
+import {
+  buildTextHighlightSpec,
+  createLiteralSearchMatcher,
+  findLiteralMatchesInChapter,
+  groupHighlightSpansByLine,
+} from '@/domain/workbench'
 import { errorMessage } from '@/presentation/error'
 import type { ChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
-import type { WorkbenchBookSearchFlow } from '@/stores/helpers/workbenchSearch'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
-import type { LocalChapterMatch, TextHighlightSpec } from '@/types/search'
+import type { HighlightSpan, LocalChapterMatch, TextHighlightSpec } from '@/types/search'
 import type { ChapterEntry } from '@/types/workbench'
 
 const REMOTE_FIND_DEBOUNCE_MS = 180
 const CHAPTER_MAX_MATCHES = 2000
 
-/** 管理阅读/原文模式章内查找浮条（常规章零 IPC 前端实时匹配，超大截断章后端单章兜底）与正文统一高亮投影。 */
+export interface WorkbenchChapterFindCallbacks {
+  getSelectedChapter: () => ChapterEntry | null
+  isHighlightFocused: () => boolean
+  onFocusHighlight: () => void
+  onCloseHighlight: () => void
+}
+
+/** 管理阅读/原文模式章内查找浮条（常规章字面量零 IPC 匹配，正则与超长截断章统一走 Go RE2 后端）。 */
 export function createWorkbenchChapterFindFlow(
   state: WorkbenchRuntimeState,
   preview: ChapterPreviewFlow,
-  bookSearch: WorkbenchBookSearchFlow,
-  getSelectedChapter: () => ChapterEntry | null,
+  callbacks: WorkbenchChapterFindCallbacks,
 ) {
   const open = ref(false)
   const query = ref('')
@@ -29,7 +39,6 @@ export function createWorkbenchChapterFindFlow(
   const remoteError = ref('')
   const remoteMatches = shallowRef<LocalChapterMatch[]>([])
   const remoteTruncated = ref(false)
-  const highlightSource = ref<'book' | 'chapter'>('book')
   const autoFocusOnNextMatches = ref(false)
 
   let remoteSeq = 0
@@ -45,7 +54,7 @@ export function createWorkbenchChapterFindFlow(
   onScopeDispose(clearTimer)
 
   const isCompleteInMemory = computed(() => {
-    const ch = getSelectedChapter()
+    const ch = callbacks.getSelectedChapter()
     if (!ch) return false
     return (
       preview.previewChapterId.value === ch.id &&
@@ -54,40 +63,40 @@ export function createWorkbenchChapterFindFlow(
     )
   })
 
+  // 常规完整章的字面量查找在内存瞬时完成；正则查找与超长截断章统一走 Go RE2 后端，保持引擎与错误提示一致。
+  const useLocalMatch = computed(() => isCompleteInMemory.value && !regex.value)
+
   const localResult = computed(() => {
-    if (!open.value || !query.value || !isCompleteInMemory.value) {
-      return { matches: [] as LocalChapterMatch[], truncated: false, error: '' }
+    if (!open.value || !query.value || !useLocalMatch.value) {
+      return { matches: [] as LocalChapterMatch[], truncated: false }
     }
-    const ch = getSelectedChapter()
-    if (!ch) return { matches: [] as LocalChapterMatch[], truncated: false, error: '' }
-    const compiled = compileSearchMatcher(query.value, {
-      matchCase: matchCase.value,
-      regex: regex.value,
-    })
-    if (!compiled.ok) {
-      return { matches: [] as LocalChapterMatch[], truncated: false, error: compiled.error }
-    }
-    const found = findMatchesInChapter(
+    const ch = callbacks.getSelectedChapter()
+    if (!ch) return { matches: [] as LocalChapterMatch[], truncated: false }
+    const matcher = createLiteralSearchMatcher(query.value, matchCase.value)
+    return findLiteralMatchesInChapter(
       ch.title,
       ch.hasTitleLine,
       preview.previewLines.value,
       preview.previewStartLine.value,
-      compiled.matcher,
+      matcher,
       CHAPTER_MAX_MATCHES,
     )
-    return { matches: found.matches, truncated: found.truncated, error: '' }
   })
+
+  const clearRemoteState = () => {
+    remoteSeq += 1
+    loading.value = false
+    remoteError.value = ''
+    remoteMatches.value = []
+    remoteTruncated.value = false
+  }
 
   const executeRemoteFind = async (): Promise<void> => {
     const bookId = state.bookState.value?.book.id
-    const ch = getSelectedChapter()
+    const ch = callbacks.getSelectedChapter()
     const q = query.value
-    if (!open.value || !bookId || !ch || !q || isCompleteInMemory.value) {
-      remoteSeq += 1
-      loading.value = false
-      remoteError.value = ''
-      remoteMatches.value = []
-      remoteTruncated.value = false
+    if (!open.value || !bookId || !ch || !q || useLocalMatch.value) {
+      clearRemoteState()
       return
     }
 
@@ -103,13 +112,7 @@ export function createWorkbenchChapterFindFlow(
         maxMatches: CHAPTER_MAX_MATCHES,
       })
       if (reqId !== remoteSeq || !state.isCurrent(bookId)) return
-      const hits: LocalChapterMatch[] = []
-      for (const g of res.groups) {
-        for (const m of g.matches) {
-          hits.push({ line: m.line, matchCol: m.matchCol, inTitle: m.inTitle })
-        }
-      }
-      remoteMatches.value = hits
+      remoteMatches.value = res.groups.flatMap((g) => g.matches)
       remoteTruncated.value = res.truncated
     } catch (err) {
       if (
@@ -122,6 +125,7 @@ export function createWorkbenchChapterFindFlow(
       remoteError.value = errorMessage(err)
       remoteMatches.value = []
       remoteTruncated.value = false
+      if (callbacks.isHighlightFocused()) state.setHighlightLine(null)
     } finally {
       if (reqId === remoteSeq) loading.value = false
     }
@@ -129,7 +133,7 @@ export function createWorkbenchChapterFindFlow(
 
   const scheduleRemoteFind = (immediate = false) => {
     clearTimer()
-    if (!open.value || !query.value || isCompleteInMemory.value || immediate) {
+    if (!open.value || !query.value || useLocalMatch.value || immediate) {
       void executeRemoteFind()
       return
     }
@@ -140,20 +144,22 @@ export function createWorkbenchChapterFindFlow(
   }
 
   const matches = computed<readonly LocalChapterMatch[]>(() =>
-    isCompleteInMemory.value ? localResult.value.matches : remoteMatches.value,
+    useLocalMatch.value ? localResult.value.matches : remoteMatches.value,
   )
 
   const truncated = computed(() =>
-    isCompleteInMemory.value ? localResult.value.truncated : remoteTruncated.value,
+    useLocalMatch.value ? localResult.value.truncated : remoteTruncated.value,
   )
 
-  const error = computed(() =>
-    isCompleteInMemory.value ? localResult.value.error : remoteError.value,
+  const error = computed(() => (useLocalMatch.value ? '' : remoteError.value))
+
+  const remoteLineSpans = computed<ReadonlyMap<number, readonly HighlightSpan[]>>(() =>
+    regex.value ? groupHighlightSpansByLine(remoteMatches.value) : new Map(),
   )
 
   const focusMatchAt = (index: number) => {
     const list = matches.value
-    const ch = getSelectedChapter()
+    const ch = callbacks.getSelectedChapter()
     if (!ch || list.length === 0) {
       currentIndex.value = -1
       return
@@ -161,7 +167,7 @@ export function createWorkbenchChapterFindFlow(
     const normalized = ((index % list.length) + list.length) % list.length
     currentIndex.value = normalized
     const target = list[normalized]!
-    highlightSource.value = 'chapter'
+    callbacks.onFocusHighlight()
     state.setHighlightLine(target.inTitle ? -1 : target.line)
     const loadLine = target.inTitle ? 0 : target.line
     if (
@@ -178,27 +184,27 @@ export function createWorkbenchChapterFindFlow(
     (nextChId, prevChId) => {
       if (nextChId === prevChId) return
       // 切章时立刻清零旧章下标与远端快照，避免新章错显上一章计数或抢走阅读顶部位置。
-      remoteSeq += 1
+      clearRemoteState()
       currentIndex.value = -1
       autoFocusOnNextMatches.value = false
-      remoteMatches.value = []
-      remoteTruncated.value = false
-      remoteError.value = ''
-      loading.value = false
-      if (open.value && query.value && !isCompleteInMemory.value) {
+      if (open.value && query.value && !useLocalMatch.value) {
         scheduleRemoteFind(false)
       }
     },
   )
 
-  watch([isCompleteInMemory, () => state.bookState.value?.book.revision], ([complete]) => {
-    if (!open.value || !query.value) {
-      currentIndex.value = -1
-      scheduleRemoteFind(true)
-      return
-    }
+  watch(isCompleteInMemory, (complete) => {
+    if (!open.value || regex.value || !query.value) return
     scheduleRemoteFind(complete)
   })
+
+  watch(
+    () => state.bookState.value?.book.revision,
+    (nextRev, prevRev) => {
+      if (nextRev === prevRev || !open.value || !query.value || useLocalMatch.value) return
+      scheduleRemoteFind(false)
+    },
+  )
 
   watch(matches, (list) => {
     if (!open.value || list.length === 0) {
@@ -206,7 +212,7 @@ export function createWorkbenchChapterFindFlow(
       autoFocusOnNextMatches.value = false
       return
     }
-    if (highlightSource.value !== 'chapter') return
+    if (!callbacks.isHighlightFocused()) return
     if (autoFocusOnNextMatches.value) {
       autoFocusOnNextMatches.value = false
       focusMatchAt(0)
@@ -224,12 +230,12 @@ export function createWorkbenchChapterFindFlow(
 
   const openFind = (initialQuery?: string) => {
     open.value = true
-    highlightSource.value = 'chapter'
+    callbacks.onFocusHighlight()
     if (initialQuery !== undefined && initialQuery.trim() !== '') {
       query.value = initialQuery
       currentIndex.value = -1
       autoFocusOnNextMatches.value = true
-      if (isCompleteInMemory.value) {
+      if (useLocalMatch.value) {
         if (matches.value.length > 0) {
           autoFocusOnNextMatches.value = false
           focusMatchAt(0)
@@ -237,7 +243,7 @@ export function createWorkbenchChapterFindFlow(
       } else {
         scheduleRemoteFind(true)
       }
-    } else if (!isCompleteInMemory.value && query.value) {
+    } else if (!useLocalMatch.value && query.value) {
       autoFocusOnNextMatches.value = currentIndex.value < 0
       scheduleRemoteFind(true)
     } else if (matches.value.length > 0 && currentIndex.value < 0) {
@@ -248,23 +254,17 @@ export function createWorkbenchChapterFindFlow(
 
   const closeFind = () => {
     clearTimer()
-    remoteSeq += 1
+    clearRemoteState()
     open.value = false
-    loading.value = false
     currentIndex.value = -1
     autoFocusOnNextMatches.value = false
-    if (highlightSource.value === 'chapter') {
-      state.setHighlightLine(null)
-      if (bookSearch.leftTab.value === 'search' && bookSearch.query.value) {
-        highlightSource.value = 'book'
-      }
-    }
+    callbacks.onCloseHighlight()
   }
 
   const setQuery = (next: string) => {
     query.value = next
     currentIndex.value = -1
-    highlightSource.value = 'chapter'
+    callbacks.onFocusHighlight()
     if (!next) {
       autoFocusOnNextMatches.value = false
       state.setHighlightLine(null)
@@ -275,20 +275,21 @@ export function createWorkbenchChapterFindFlow(
     scheduleRemoteFind(false)
   }
 
-  const setMatchCase = (next: boolean) => {
-    matchCase.value = next
+  const applyOptionChange = () => {
     currentIndex.value = -1
-    highlightSource.value = 'chapter'
+    callbacks.onFocusHighlight()
     autoFocusOnNextMatches.value = Boolean(query.value)
     scheduleRemoteFind(true)
   }
 
+  const setMatchCase = (next: boolean) => {
+    matchCase.value = next
+    applyOptionChange()
+  }
+
   const setRegex = (next: boolean) => {
     regex.value = next
-    currentIndex.value = -1
-    highlightSource.value = 'chapter'
-    autoFocusOnNextMatches.value = Boolean(query.value)
-    scheduleRemoteFind(true)
+    applyOptionChange()
   }
 
   const step = (delta: 1 | -1) => {
@@ -298,65 +299,29 @@ export function createWorkbenchChapterFindFlow(
     focusMatchAt(base + delta)
   }
 
-  const promoteToBookSearch = () => {
-    const q = query.value
-    const mc = matchCase.value
-    const rx = regex.value
-    closeFind()
-    bookSearch.applyFromChapterFind(q, mc, rx)
-  }
-
-  const useBookHighlight = () => {
-    highlightSource.value = 'book'
-  }
-
   const resetAll = () => {
     clearTimer()
-    remoteSeq += 1
+    clearRemoteState()
     open.value = false
     query.value = ''
     matchCase.value = false
     regex.value = false
     currentIndex.value = -1
-    loading.value = false
-    remoteError.value = ''
-    remoteMatches.value = []
-    remoteTruncated.value = false
-    highlightSource.value = 'book'
     autoFocusOnNextMatches.value = false
   }
 
-  const activeTextHighlight = computed<TextHighlightSpec | null>(() => {
-    if (open.value && query.value && !error.value && highlightSource.value === 'chapter') {
-      const cur = currentIndex.value >= 0 ? matches.value[currentIndex.value] : null
-      return {
-        query: query.value,
-        matchCase: matchCase.value,
-        regex: regex.value,
-        activeLine: cur ? (cur.inTitle ? -1 : cur.line) : null,
-        activeMatchCol: cur ? cur.matchCol : null,
-        activeInTitle: Boolean(cur?.inTitle),
-      }
-    }
-
-    if (
-      bookSearch.query.value &&
-      !bookSearch.error.value &&
-      (bookSearch.leftTab.value === 'search' ||
-        bookSearch.activeMatch.value?.chapterId === state.selectedChapterId.value)
-    ) {
-      const sameChapter = bookSearch.activeMatch.value?.chapterId === state.selectedChapterId.value
-      return {
-        query: bookSearch.query.value,
-        matchCase: bookSearch.matchCase.value,
-        regex: bookSearch.regex.value,
-        activeLine: sameChapter ? bookSearch.activeMatch.value!.line : null,
-        activeMatchCol: sameChapter ? bookSearch.activeMatch.value!.matchCol : null,
-        activeInTitle: sameChapter ? bookSearch.activeMatch.value!.inTitle : false,
-      }
-    }
-
-    return null
+  const highlight = computed<TextHighlightSpec | null>(() => {
+    if (!open.value || !query.value || error.value) return null
+    const cur = currentIndex.value >= 0 ? matches.value[currentIndex.value] : null
+    return buildTextHighlightSpec({
+      regex: regex.value,
+      query: query.value,
+      matchCase: matchCase.value,
+      lineSpans: remoteLineSpans.value,
+      activeLine: cur ? (cur.inTitle ? -1 : cur.line) : null,
+      activeMatchCol: cur ? cur.matchCol : null,
+      activeInTitle: Boolean(cur?.inTitle),
+    })
   })
 
   return {
@@ -370,15 +335,13 @@ export function createWorkbenchChapterFindFlow(
     truncated,
     error,
     loading,
-    activeTextHighlight,
+    highlight,
     openFind,
     closeFind,
     setQuery,
     setMatchCase,
     setRegex,
     step,
-    promoteToBookSearch,
-    useBookHighlight,
     resetAll,
   }
 }

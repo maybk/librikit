@@ -17,6 +17,7 @@ import { useNoticeStore } from '@/stores/useNoticeStore'
 import { usePresetsStore } from '@/stores/usePresetsStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useTasksStore } from '@/stores/useTasksStore'
+import type { TextHighlightSpec } from '@/types/search'
 import type {
   BookMetadataPatch,
   BuiltinCleanDef,
@@ -187,18 +188,40 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     state.requestOutlineReveal(chapterId, { align: 'center', clearSearch: true })
   }
 
-  let onFocusBookHighlight: (() => void) | null = null
+  const highlightSource = ref<'book' | 'chapter'>('book')
   const bookSearchFlow = createWorkbenchBookSearchFlow(state, {
     jumpToChapterLine,
-    onFocusBookHighlight: () => onFocusBookHighlight?.(),
+    onFocusHighlight: () => {
+      highlightSource.value = 'book'
+    },
   })
-  const chapterFindFlow = createWorkbenchChapterFindFlow(
-    state,
-    preview,
-    bookSearchFlow,
-    () => selectedChapter.value,
+  const chapterFindFlow = createWorkbenchChapterFindFlow(state, preview, {
+    getSelectedChapter: () => selectedChapter.value,
+    isHighlightFocused: () => highlightSource.value === 'chapter',
+    onFocusHighlight: () => {
+      highlightSource.value = 'chapter'
+    },
+    onCloseHighlight: () => {
+      if (highlightSource.value === 'chapter') {
+        state.setHighlightLine(null)
+        highlightSource.value = 'book'
+      }
+    },
+  })
+
+  const activeTextHighlight = computed<TextHighlightSpec | null>(() =>
+    highlightSource.value === 'chapter'
+      ? chapterFindFlow.highlight.value
+      : bookSearchFlow.highlight.value,
   )
-  onFocusBookHighlight = chapterFindFlow.useBookHighlight
+
+  const promoteChapterFindToBook = () => {
+    const q = chapterFindFlow.query.value
+    const mc = chapterFindFlow.matchCase.value
+    const rx = chapterFindFlow.regex.value
+    chapterFindFlow.closeFind()
+    bookSearchFlow.applyFromChapterFind(q, mc, rx)
+  }
 
   const ignoreDiagnosticCode = (code: string) => {
     if (!state.ignoredDiagnosticCodes.value.includes(code)) {
@@ -272,7 +295,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     chapterFindTruncated: chapterFindFlow.truncated,
     chapterFindError: chapterFindFlow.error,
     chapterFindLoading: chapterFindFlow.loading,
-    activeTextHighlight: chapterFindFlow.activeTextHighlight,
+    activeTextHighlight,
     batchSelectMode: state.batchSelectMode,
     books: libraryFlow.books,
     isImporting: libraryFlow.isImporting,
@@ -364,6 +387,6 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     setChapterFindMatchCase: chapterFindFlow.setMatchCase,
     setChapterFindRegex: chapterFindFlow.setRegex,
     stepChapterFind: chapterFindFlow.step,
-    promoteChapterFindToBook: chapterFindFlow.promoteToBookSearch,
+    promoteChapterFindToBook,
   }
 })

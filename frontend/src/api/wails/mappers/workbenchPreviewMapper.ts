@@ -241,6 +241,8 @@ export function normalizeBookSearchResult(src: libraryModels.BookSearchResult): 
                 match: m.match ?? '',
                 after: m.after ?? '',
                 matchCol: m.matchCol ?? 0,
+                start: m.start ?? 0,
+                end: m.end ?? 0,
               }))
             : [],
         }))

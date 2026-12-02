@@ -32,10 +32,11 @@ export {
 } from './outlineProjection'
 export {
   buildSearchMatchKey,
-  compileSearchMatcher,
-  findMatchesInChapter,
+  buildTextHighlightSpec,
+  createLiteralSearchMatcher,
+  findLiteralMatchesInChapter,
+  groupHighlightSpansByLine,
   splitHighlightSegments,
-  type CompiledSearchMatcher,
-  type CompileSearchMatcherResult,
-  type SearchMatcherOptions,
+  splitHighlightSegmentsBySpans,
+  type LiteralSearchMatcher,
 } from './searchHighlight'

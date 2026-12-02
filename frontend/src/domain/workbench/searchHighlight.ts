@@ -1,43 +1,14 @@
-import type { HighlightSegment, LocalChapterMatch } from '@/types/search'
+import type {
+  HighlightSegment,
+  HighlightSpan,
+  LocalChapterMatch,
+  TextHighlightSpec,
+} from '@/types/search'
 
-export interface SearchMatcherOptions {
-  matchCase: boolean
-  regex: boolean
-}
-
-export interface CompiledSearchMatcher {
+export interface LiteralSearchMatcher {
   readonly query: string
   readonly matchCase: boolean
-  readonly regex: boolean
   findAllSpans(text: string): Array<[number, number]>
-}
-
-export type CompileSearchMatcherResult =
-  | { ok: true; matcher: CompiledSearchMatcher }
-  | { ok: false; error: string }
-
-const RE2_INLINE_CASE_PREFIX = /^\(\?i\)/
-const RE2_INLINE_GROUP_PREFIX = /^\(\?i:([\s\S]*)\)$/
-
-/**
- * 温和翻译常见 Go RE2 内联大小写标志，确保后端 RE2 命中的正则在前端高亮渲染时也能正确工作。
- */
-function normalizeJsRegexSource(
-  rawPattern: string,
-  matchCase: boolean,
-): {
-  source: string
-  ignoreCase: boolean
-} {
-  if (!matchCase) return { source: rawPattern, ignoreCase: true }
-  if (RE2_INLINE_CASE_PREFIX.test(rawPattern)) {
-    return { source: rawPattern.replace(RE2_INLINE_CASE_PREFIX, ''), ignoreCase: true }
-  }
-  const grouped = rawPattern.match(RE2_INLINE_GROUP_PREFIX)
-  if (grouped?.[1] !== undefined) {
-    return { source: grouped[1], ignoreCase: true }
-  }
-  return { source: rawPattern, ignoreCase: false }
 }
 
 function findLiteralSpans(
@@ -45,7 +16,7 @@ function findLiteralSpans(
   query: string,
   matchCase: boolean,
   lowerQuery: string,
-  fallbackRegex: RegExp | null,
+  unicodeFoldRegex: RegExp | null,
 ): Array<[number, number]> {
   if (!text || !query) return []
   if (matchCase) {
@@ -73,103 +44,58 @@ function findLiteralSpans(
     return out
   }
 
-  // 少数 Unicode 字符小写化后 UTF-16 长度会变化，回退正则忽略大小写保证偏移精确。
-  return fallbackRegex ? findRegexSpans(text, fallbackRegex) : []
-}
-
-function findRegexSpans(text: string, re: RegExp): Array<[number, number]> {
-  if (!text) return []
-  re.lastIndex = 0
+  // 少数 Unicode 字符小写化后 UTF-16 长度变化，仅对已转义字面量回退正则保证偏移精确。
+  if (!unicodeFoldRegex) return []
+  unicodeFoldRegex.lastIndex = 0
   const out: Array<[number, number]> = []
   let match: RegExpExecArray | null
-  while ((match = re.exec(text)) !== null) {
+  while ((match = unicodeFoldRegex.exec(text)) !== null) {
     const start = match.index
     const end = start + match[0].length
-    if (end === start) {
-      // 跳过零宽匹配并按完整码点前进，杜绝 ^ / .* 等正则死循环。
-      const cp = text.codePointAt(re.lastIndex)
-      if (cp === undefined) break
-      re.lastIndex += cp > 0xffff ? 2 : 1
-      continue
-    }
-    out.push([start, end])
+    if (end > start) out.push([start, end])
   }
-  re.lastIndex = 0
+  unicodeFoldRegex.lastIndex = 0
   return out
 }
 
-export function compileSearchMatcher(
+/** 构造纯字面量搜索匹配器（无用户正则解析与回溯风险）；正则搜索统一由 Go RE2 后端执行。 */
+export function createLiteralSearchMatcher(
   query: string,
-  options: SearchMatcherOptions,
-): CompileSearchMatcherResult {
+  matchCase: boolean,
+): LiteralSearchMatcher {
   if (!query) {
-    return {
-      ok: true,
-      matcher: {
-        query,
-        matchCase: options.matchCase,
-        regex: options.regex,
-        findAllSpans: () => [],
-      },
-    }
+    return { query, matchCase, findAllSpans: () => [] }
   }
-
-  if (!options.regex) {
-    const lowerQuery = options.matchCase ? query : query.toLowerCase()
-    const fallbackRegex = options.matchCase
-      ? null
-      : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
-    return {
-      ok: true,
-      matcher: {
-        query,
-        matchCase: options.matchCase,
-        regex: false,
-        findAllSpans: (text) =>
-          findLiteralSpans(text, query, options.matchCase, lowerQuery, fallbackRegex),
-      },
-    }
-  }
-
-  try {
-    const { source, ignoreCase } = normalizeJsRegexSource(query, options.matchCase)
-    const flags = ignoreCase ? 'giu' : 'gu'
-    const compiled = new RegExp(source, flags)
-    return {
-      ok: true,
-      matcher: {
-        query,
-        matchCase: options.matchCase,
-        regex: true,
-        findAllSpans: (text) => findRegexSpans(text, compiled),
-      },
-    }
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    return { ok: false, error: message }
+  const lowerQuery = matchCase ? query : query.toLowerCase()
+  const unicodeFoldRegex = matchCase
+    ? null
+    : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+  return {
+    query,
+    matchCase,
+    findAllSpans: (text) => findLiteralSpans(text, query, matchCase, lowerQuery, unicodeFoldRegex),
   }
 }
 
-export function findMatchesInChapter(
+export function findLiteralMatchesInChapter(
   title: string,
   hasTitleLine: boolean,
   lines: readonly string[],
   startLine: number,
-  matcher: CompiledSearchMatcher,
+  matcher: LiteralSearchMatcher,
   maxMatches = 2000,
 ): { matches: LocalChapterMatch[]; truncated: boolean } {
   if (!matcher.query) return { matches: [], truncated: false }
   const matches: LocalChapterMatch[] = []
-  let truncated = false
 
   if (hasTitleLine && title && startLine === 0) {
     const spans = matcher.findAllSpans(title)
     for (let col = 0; col < spans.length; col += 1) {
       if (matches.length >= maxMatches) {
-        truncated = true
-        return { matches, truncated }
+        return { matches, truncated: true }
       }
-      matches.push({ line: -1, matchCol: col, inTitle: true })
+      const [start, end] = spans[col]!
+      matches.push({ line: -1, matchCol: col, inTitle: true, start, end })
     }
   }
 
@@ -179,49 +105,117 @@ export function findMatchesInChapter(
     const spans = matcher.findAllSpans(lineText)
     for (let col = 0; col < spans.length; col += 1) {
       if (matches.length >= maxMatches) {
-        truncated = true
-        return { matches, truncated }
+        return { matches, truncated: true }
       }
-      matches.push({ line: startLine + i, matchCol: col })
+      const [start, end] = spans[col]!
+      matches.push({ line: startLine + i, matchCol: col, start, end })
     }
   }
-  return { matches, truncated }
+  return { matches, truncated: false }
+}
+
+export function groupHighlightSpansByLine(
+  matches: readonly {
+    line: number
+    inTitle?: boolean
+    start: number
+    end: number
+    matchCol: number
+  }[],
+): ReadonlyMap<number, readonly HighlightSpan[]> {
+  const grouped = new Map<number, HighlightSpan[]>()
+  for (const hit of matches) {
+    if (hit.end <= hit.start) continue
+    const key = hit.inTitle ? -1 : hit.line
+    let bucket = grouped.get(key)
+    if (!bucket) {
+      bucket = []
+      grouped.set(key, bucket)
+    }
+    bucket.push({ start: hit.start, end: hit.end, matchCol: hit.matchCol })
+  }
+  return grouped
 }
 
 /**
- * 将单行文本切分为纯文本与高亮片段数组，供模板 v-for 渲染 <mark>，严禁使用 v-html。
+ * 按预计算 UTF-16 区间将单行文本切分为纯文本与高亮片段数组（支持阅读态剥离行首缩进偏移）。
  */
-export function splitHighlightSegments(
+export function splitHighlightSegmentsBySpans(
   text: string,
-  matcher: CompiledSearchMatcher | null,
+  spans: readonly HighlightSpan[] | null | undefined,
   activeMatchCol: number | null = null,
+  offsetShift = 0,
 ): HighlightSegment[] {
   if (!text) return []
-  if (!matcher || !matcher.query) {
-    return [{ text, matched: false, active: false }]
-  }
-  const spans = matcher.findAllSpans(text)
-  if (spans.length === 0) {
+  if (!spans || spans.length === 0) {
     return [{ text, matched: false, active: false }]
   }
   const segments: HighlightSegment[] = []
   let cursor = 0
-  for (let col = 0; col < spans.length; col += 1) {
-    const [start, end] = spans[col]!
+  for (const span of spans) {
+    const start = Math.max(cursor, span.start - offsetShift)
+    const end = Math.min(text.length, span.end - offsetShift)
+    if (end <= start) continue
     if (start > cursor) {
       segments.push({ text: text.slice(cursor, start), matched: false, active: false })
     }
     segments.push({
       text: text.slice(start, end),
       matched: true,
-      active: activeMatchCol !== null && col === activeMatchCol,
+      active: activeMatchCol !== null && span.matchCol === activeMatchCol,
     })
     cursor = end
+  }
+  if (segments.length === 0) {
+    return [{ text, matched: false, active: false }]
   }
   if (cursor < text.length) {
     segments.push({ text: text.slice(cursor), matched: false, active: false })
   }
   return segments
+}
+
+/**
+ * 将单行文本按字面量匹配器切分为纯文本与高亮片段数组，严禁使用 v-html。
+ */
+export function splitHighlightSegments(
+  text: string,
+  matcher: LiteralSearchMatcher | null,
+  activeMatchCol: number | null = null,
+): HighlightSegment[] {
+  if (!text) return []
+  if (!matcher || !matcher.query) {
+    return [{ text, matched: false, active: false }]
+  }
+  const rawSpans = matcher.findAllSpans(text)
+  if (rawSpans.length === 0) {
+    return [{ text, matched: false, active: false }]
+  }
+  const spans: HighlightSpan[] = rawSpans.map(([start, end], matchCol) => ({
+    start,
+    end,
+    matchCol,
+  }))
+  return splitHighlightSegmentsBySpans(text, spans, activeMatchCol)
+}
+
+export function buildTextHighlightSpec(input: {
+  regex: boolean
+  query: string
+  matchCase: boolean
+  lineSpans: ReadonlyMap<number, readonly HighlightSpan[]>
+  activeLine: number | null
+  activeMatchCol: number | null
+  activeInTitle: boolean
+}): TextHighlightSpec {
+  const active = {
+    activeLine: input.activeLine,
+    activeMatchCol: input.activeMatchCol,
+    activeInTitle: input.activeInTitle,
+  }
+  return input.regex
+    ? { mode: 'spans', lineSpans: input.lineSpans, ...active }
+    : { mode: 'literal', query: input.query, matchCase: input.matchCase, ...active }
 }
 
 export function buildSearchMatchKey(chapterId: string, line: number, matchCol: number): string {

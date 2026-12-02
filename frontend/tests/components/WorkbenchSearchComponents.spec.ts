@@ -6,7 +6,7 @@ import HighlightedText from '@/components/workbench/HighlightedText.vue'
 import SourcePreview from '@/components/workbench/SourcePreview.vue'
 import WorkbenchLeftPane from '@/components/workbench/WorkbenchLeftPane.vue'
 import { useWorkbenchSearchShortcuts } from '@/composables/useWorkbenchSearchShortcuts'
-import { compileSearchMatcher } from '@/domain/workbench'
+import { createLiteralSearchMatcher } from '@/domain/workbench'
 import type { BookSearchViewState, ChapterFindViewState } from '@/types/search'
 import type { ChapterEntry } from '@/types/workbench'
 
@@ -71,6 +71,8 @@ const sampleSearchState: BookSearchViewState = {
             match: '星海',
             after: '初见',
             matchCol: 0,
+            start: 4,
+            end: 6,
           },
           {
             chapterId: 'ch-1',
@@ -80,6 +82,8 @@ const sampleSearchState: BookSearchViewState = {
             match: '星海',
             after: '的旅途',
             matchCol: 0,
+            start: 2,
+            end: 4,
           },
         ],
       },
@@ -142,17 +146,26 @@ describe('WorkbenchLeftPane, ChapterFindBar, HighlightedText & search shortcuts'
   })
 
   it('renders HighlightedText and SourcePreview heading highlight with safe <mark> tags', async () => {
-    const compiled = compileSearchMatcher('星海', { matchCase: false, regex: false })
-    expect(compiled.ok).toBe(true)
-    if (!compiled.ok) return
+    const matcher = createLiteralSearchMatcher('星海', false)
 
     const hl = mount(HighlightedText, {
-      props: { text: '星海与星海', matcher: compiled.matcher, activeMatchCol: 1 },
+      props: { text: '星海与星海', matcher, activeMatchCol: 1 },
     })
     const marks = hl.findAll('mark')
     expect(marks).toHaveLength(2)
     expect(marks[0]!.attributes('data-active-match')).toBeUndefined()
     expect(marks[1]!.attributes('data-active-match')).toBe('true')
+
+    const spanHl = mount(HighlightedText, {
+      props: {
+        text: '星海与星海',
+        spans: [{ start: 4, end: 6, matchCol: 0 }],
+        offsetShift: 4,
+        activeMatchCol: 0,
+      },
+    })
+    expect(spanHl.findAll('mark')).toHaveLength(1)
+    expect(spanHl.find('mark').text()).toBe('星海')
 
     const preview = mount(SourcePreview, {
       props: {
@@ -172,9 +185,9 @@ describe('WorkbenchLeftPane, ChapterFindBar, HighlightedText & search shortcuts'
           highlightLine: -1,
         },
         textHighlight: {
+          mode: 'literal',
           query: '星海',
           matchCase: false,
-          regex: false,
           activeLine: -1,
           activeMatchCol: 0,
           activeInTitle: true,
@@ -183,9 +196,26 @@ describe('WorkbenchLeftPane, ChapterFindBar, HighlightedText & search shortcuts'
     })
 
     expect(preview.find('[data-testid="preview-open-chapter-find"]').exists()).toBe(false)
-    const headingMarks = preview.find('[data-testid="source-chapter-heading"]').findAll('mark')
+    const heading = preview.find('[data-testid="source-chapter-heading"]')
+    expect(heading.classes()).toContain('bg-muted/55')
+    const headingMarks = heading.findAll('mark')
     expect(headingMarks).toHaveLength(1)
     expect(headingMarks[0]!.attributes('data-active-match')).toBe('true')
+
+    // 即使存在活跃搜索高亮，非搜索焦点行（如诊断跳转）仍保留 warning 警示底色。
+    await preview.setProps({
+      textHighlight: {
+        mode: 'literal',
+        query: '星海',
+        matchCase: false,
+        activeLine: 0,
+        activeMatchCol: 0,
+        activeInTitle: false,
+      },
+    })
+    expect(preview.find('[data-testid="source-chapter-heading"]').classes()).toContain(
+      'bg-tone-warning-soft/75',
+    )
   })
 
   it('routes Mod+Shift+F to book search and Mod+F to chapter find without hijacking edit mode', () => {

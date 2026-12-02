@@ -1,16 +1,26 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { workbenchApi } from '@/api/workbench'
 import { readUserError } from '@/domain/error'
-import { buildSearchMatchKey } from '@/domain/workbench'
+import {
+  buildSearchMatchKey,
+  buildTextHighlightSpec,
+  groupHighlightSpansByLine,
+} from '@/domain/workbench'
 import { errorMessage } from '@/presentation/error'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
-import type { BookSearchMatch, BookSearchResult, WorkbenchLeftTab } from '@/types/search'
+import type {
+  BookSearchMatch,
+  BookSearchResult,
+  HighlightSpan,
+  TextHighlightSpec,
+  WorkbenchLeftTab,
+} from '@/types/search'
 
 const SEARCH_DEBOUNCE_MS = 180
 
 export interface WorkbenchBookSearchCallbacks {
   jumpToChapterLine: (chapterId: string, line: number | null) => void
-  onFocusBookHighlight?: () => void
+  onFocusHighlight?: () => void
 }
 
 export interface ActiveBookSearchMatch {
@@ -129,14 +139,14 @@ export function createWorkbenchBookSearchFlow(
   const setLeftTab = (tab: WorkbenchLeftTab) => {
     leftTab.value = tab
     if (tab === 'search') {
-      callbacks.onFocusBookHighlight?.()
+      callbacks.onFocusHighlight?.()
       focusSeq.value += 1
     }
   }
 
   const openBookSearch = (initialQuery?: string) => {
     leftTab.value = 'search'
-    callbacks.onFocusBookHighlight?.()
+    callbacks.onFocusHighlight?.()
     if (initialQuery !== undefined && initialQuery.trim() !== '') {
       query.value = initialQuery
       scheduleSearch(true)
@@ -149,26 +159,26 @@ export function createWorkbenchBookSearchFlow(
     regex.value = nextRegex
     query.value = nextQuery
     leftTab.value = 'search'
-    callbacks.onFocusBookHighlight?.()
+    callbacks.onFocusHighlight?.()
     focusSeq.value += 1
     scheduleSearch(true)
   }
 
   const setQuery = (next: string) => {
     query.value = next
-    callbacks.onFocusBookHighlight?.()
+    callbacks.onFocusHighlight?.()
     scheduleSearch(false)
   }
 
   const setMatchCase = (next: boolean) => {
     matchCase.value = next
-    callbacks.onFocusBookHighlight?.()
+    callbacks.onFocusHighlight?.()
     scheduleSearch(true)
   }
 
   const setRegex = (next: boolean) => {
     regex.value = next
-    callbacks.onFocusBookHighlight?.()
+    callbacks.onFocusHighlight?.()
     scheduleSearch(true)
   }
 
@@ -208,7 +218,7 @@ export function createWorkbenchBookSearchFlow(
   }
 
   const jumpToMatch = (match: BookSearchMatch) => {
-    callbacks.onFocusBookHighlight?.()
+    callbacks.onFocusHighlight?.()
     activeMatch.value = {
       chapterId: match.chapterId,
       line: match.line,
@@ -232,6 +242,29 @@ export function createWorkbenchBookSearchFlow(
     },
   )
 
+  const currentChapterSpans = computed<ReadonlyMap<number, readonly HighlightSpan[]>>(() => {
+    if (!regex.value || !result.value || !state.selectedChapterId.value) return new Map()
+    const group = result.value.groups.find((g) => g.chapterId === state.selectedChapterId.value)
+    return group ? groupHighlightSpansByLine(group.matches) : new Map()
+  })
+
+  const highlight = computed<TextHighlightSpec | null>(() => {
+    const hit = activeMatch.value
+    const sameChapter = hit?.chapterId === state.selectedChapterId.value
+    if (!query.value || error.value || (leftTab.value !== 'search' && !sameChapter)) {
+      return null
+    }
+    return buildTextHighlightSpec({
+      regex: regex.value,
+      query: query.value,
+      matchCase: matchCase.value,
+      lineSpans: currentChapterSpans.value,
+      activeLine: sameChapter ? hit.line : null,
+      activeMatchCol: sameChapter ? hit.matchCol : null,
+      activeInTitle: sameChapter ? hit.inTitle : false,
+    })
+  })
+
   return {
     leftTab,
     query,
@@ -244,6 +277,7 @@ export function createWorkbenchBookSearchFlow(
     activeMatchKey,
     collapsedChapterIds,
     focusSeq,
+    highlight,
     setLeftTab,
     openBookSearch,
     applyFromChapterFind,

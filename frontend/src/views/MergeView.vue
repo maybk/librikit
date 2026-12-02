@@ -46,7 +46,7 @@ const handleAddFolder = async () => {
 const handlePreview = async () => {
   const bookId = await mergeStore.importToWorkbench()
   if (bookId) {
-    void router.push({ name: 'workbench-book', params: { bookId } })
+    await router.push({ name: 'workbench-book', params: { bookId } })
   }
 }
 

@@ -1,21 +1,40 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { splitHighlightSegments, type CompiledSearchMatcher } from '@/domain/workbench'
+import {
+  splitHighlightSegments,
+  splitHighlightSegmentsBySpans,
+  type LiteralSearchMatcher,
+} from '@/domain/workbench'
+import type { HighlightSpan } from '@/types/search'
 
 const props = withDefaults(
   defineProps<{
     text: string
-    matcher?: CompiledSearchMatcher | null
+    matcher?: LiteralSearchMatcher | null
+    spans?: readonly HighlightSpan[] | null
+    offsetShift?: number
     activeMatchCol?: number | null
   }>(),
   {
     matcher: null,
+    spans: null,
+    offsetShift: 0,
     activeMatchCol: null,
   },
 )
 
 const segments = computed(() => {
-  if (!props.matcher || !props.matcher.query || !props.text) return null
+  if (!props.text) return null
+  if (props.spans && props.spans.length > 0) {
+    const parts = splitHighlightSegmentsBySpans(
+      props.text,
+      props.spans,
+      props.activeMatchCol,
+      props.offsetShift,
+    )
+    return parts.some((seg) => seg.matched) ? parts : null
+  }
+  if (!props.matcher || !props.matcher.query) return null
   const parts = splitHighlightSegments(props.text, props.matcher, props.activeMatchCol)
   return parts.some((seg) => seg.matched) ? parts : null
 })

@@ -103,6 +103,8 @@ export interface BookSearchMatch {
     "match": string;
     "after": string;
     "matchCol": number;
+    "start": number;
+    "end": number;
 }
 
 /**
