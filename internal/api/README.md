@@ -11,9 +11,6 @@
 - `merge.go`：多文件扫描、单文件预览与合并导入受管书库入口（`MergeAPI`）。
 - `task.go`：任务列表查询、批量提交、取消、重试与清理入口（`TaskAPI`）。
 - `preset.go`：四类预设增删改查、实时规则测试、导入导出与恢复默认入口（`PresetAPI`）。
-- `architecture_test.go`：跨包依赖边界静态守卫测试。
-- `file_budget_test.go`：Go 源码与测试文件单文件行数与职责命名守卫测试。
-- `api_test.go`：Wails 服务入口参数转发与错误契约回归测试。
 
 ## 开发规范
 

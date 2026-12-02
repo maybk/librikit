@@ -11,7 +11,9 @@
 - `darwin/`：macOS `.app` 应用包、Universal Binary、`Info.plist`、代码签名与 `.dmg` 镜像打包配置。
 - `windows/`：Windows 多尺寸图标、资源清单、应用清单与 NSIS 安装器打包配置。
 - `linux/`：Linux `.desktop` 启动器、`hicolor` 图标主题、AppImage 与 `nfpm`（DEB / RPM / Arch）打包配置。
-- `android/`、`ios/`、`docker/`：Wails 官方模板预留目录。
+- `android/`：Wails 官方模板预留目录。
+- `ios/`：Wails 官方模板预留目录。
+- `docker/`：Wails 官方模板预留目录。
 
 ## 开发规范
 

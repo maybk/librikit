@@ -6,7 +6,6 @@
 
 - `setup.ts`：集成测试环境初始化入口（装配 Pinia、Router、Preview 内存工作区与引擎事件订阅）。
 - `setup/`：基础测试环境初始化目录（设置默认多语言环境）。
-- `fixtures/`：测试共用的工作区、节点、规则与连接构造夹具。
 - `unit/`：面向 `utils/`、`domain/`、`validate/`、`constants/`、`presentation/` 的轻量纯函数单元测试。
 - `stores/`：面向 `src/stores/*` 状态流转、写操作回执、设置队列与并发竞态的测试。
 - `composables/`：面向 `src/composables/*` 表单草稿、快捷键与相对时间时钟的测试。

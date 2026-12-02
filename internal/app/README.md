@@ -9,7 +9,9 @@
 - `dock_darwin.go`：macOS CGO 构建下的 Dock 显隐同步与应用前置激活。
 - `dock_darwin_purego.go`：macOS 纯 Go 构建（`!cgo` 或 `purego`）下的 Dock 显隐同步与应用前置激活。
 - `dock_other.go`：Windows 与 Linux 平台下的 Dock 显隐与应用前置激活默认回退实现。
-- `csp.go` / `csp_prod.go` / `csp_dev.go`：按构建标签（`production` / `!production`）注入生产严格策略或开发态内容安全策略（CSP）响应头。
+- `csp.go`：生产与开发态内容安全策略（CSP）定义及安全响应头中间件注入入口。
+- `csp_prod.go`：生产构建（`production`）模式编译标记。
+- `csp_dev.go`：开发构建（`!production`）模式编译标记。
 - `menu.go`：按平台装配系统应用菜单栏（macOS 提供精简标准菜单与全屏切换，Windows / Linux 不挂载原生菜单栏）。
 - `tray.go`：管理三端系统托盘图标、静态 Tooltip 与主菜单（工作台 / 动态更新项 / 退出），并随语言与更新状态按差量刷新。
 - `tray_update.go`：按更新状态机、瞬态检查反馈与跳过版本配置生成托盘更新菜单项。
