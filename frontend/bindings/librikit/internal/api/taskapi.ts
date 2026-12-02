@@ -17,7 +17,7 @@ import * as service$0 from "../service/models.js";
 // @ts-ignore: Unused imports
 import * as task$0 from "../task/models.js";
 
-export function Cancel(id: string): $CancellablePromise<task$0.Record> {
+export function Cancel(id: string): $CancellablePromise<task$0.Summary> {
     return $Call.ByID(106778161, id);
 }
 
@@ -33,14 +33,14 @@ export function Get(id: string): $CancellablePromise<task$0.Record> {
     return $Call.ByID(402876897, id);
 }
 
-export function List(): $CancellablePromise<task$0.Record[] | null> {
+export function List(): $CancellablePromise<task$0.Summary[] | null> {
     return $Call.ByID(1981924991);
 }
 
-export function Retry(id: string): $CancellablePromise<task$0.Record> {
+export function Retry(id: string): $CancellablePromise<task$0.Summary> {
     return $Call.ByID(1786124663, id);
 }
 
-export function SubmitBatch(req: service$0.BatchSubmitRequest): $CancellablePromise<task$0.Record[] | null> {
+export function SubmitBatch(req: service$0.BatchSubmitRequest): $CancellablePromise<task$0.Summary[] | null> {
     return $Call.ByID(1918433457, req);
 }

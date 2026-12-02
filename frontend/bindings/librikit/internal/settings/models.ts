@@ -30,7 +30,7 @@ export interface Patch {
 }
 
 /**
- * Settings 是持久化在 ~/.librikit/settings.json 中的应用设置。
+ * Settings 是持久化在 ~/.librikit/config/settings.json 中的应用设置。
  */
 export interface Settings {
     /**

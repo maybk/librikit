@@ -8,5 +8,6 @@ export {
 
 export type {
     ProgressEvent,
-    Record
+    Record,
+    Summary
 } from "./models.js";

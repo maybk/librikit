@@ -81,13 +81,42 @@ describe('Merge, Batch, Tasks, and Presets views', () => {
     expect(tasksStore.tasks.length).toBe(2)
 
     await router.push({ name: 'tasks', query: { batch: tasksStore.tasks[0]?.batchId } })
-    const tasksWrapper = mount(TasksView)
-    await flushPromises()
-    expect(tasksWrapper.find('[data-testid="tasks-list"]').exists()).toBe(true)
+    const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640)
+    const heightSpy = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
+    const tasksWrapper = mount(TasksView, { attachTo: document.body })
+    try {
+      await flushPromises()
+      expect(tasksWrapper.find('[data-testid="tasks-list"]').exists()).toBe(true)
 
-    await tasksWrapper.find('[data-testid="tasks-clear-finished-btn"]').trigger('click')
-    await flushPromises()
-    expect(tasksStore.tasks.length).toBe(0)
+      // 点击首行按需拉取任务详情，验证摘要格式与输出文件列表均正确渲染。
+      const firstId = tasksStore.tasks[0]!.id
+      await tasksWrapper.find(`[data-testid="task-row-${firstId}"]`).trigger('click')
+      await flushPromises()
+      expect(tasksWrapper.find('[data-testid="task-detail-sheet"]').exists()).toBe(true)
+      expect(tasksWrapper.find('[data-testid="task-detail-sheet"]').text()).toContain(
+        tasksStore.tasks[0]!.name,
+      )
+
+      // 详情文件不可用时保留摘要与输出目录入口并展示降级提示。
+      const { taskApi } = await import('@/api/tasks')
+      const failSpy = vi
+        .spyOn(taskApi, 'get')
+        .mockRejectedValueOnce(new Error(JSON.stringify({ code: 'task.storage' })))
+      const secondId = tasksStore.tasks[1]!.id
+      await tasksWrapper.find(`[data-testid="task-row-${secondId}"]`).trigger('click')
+      await flushPromises()
+      expect(tasksWrapper.find('[data-testid="task-detail-files-error"]').exists()).toBe(true)
+      expect(tasksWrapper.find('[data-testid="task-detail-sheet"]').text()).toContain('txt')
+      failSpy.mockRestore()
+
+      await tasksWrapper.find('[data-testid="tasks-clear-finished-btn"]').trigger('click')
+      await flushPromises()
+      expect(tasksStore.tasks.length).toBe(0)
+    } finally {
+      tasksWrapper.unmount()
+      widthSpy.mockRestore()
+      heightSpy.mockRestore()
+    }
   })
 
   it('renders PresetsView tabs, reorders via keyboard handle without losing active item, and duplicates a builtin rule', async () => {

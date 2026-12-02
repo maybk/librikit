@@ -7,10 +7,10 @@ import TaskStatusBadge from '@/components/tasks/TaskStatusBadge.vue'
 import { t } from '@/lib/i18n'
 import { formatBytes, formatDateTime } from '@/presentation/format'
 import { getTaskKindLabel } from '@/presentation/task'
-import type { TaskRecord } from '@/types/task'
+import type { TaskSummary } from '@/types/task'
 
 defineProps<{
-  task: TaskRecord
+  task: TaskSummary
   selected: boolean
 }>()
 
@@ -49,8 +49,8 @@ const emit = defineEmits<{
 
       <div class="flex items-center gap-3 text-micro text-muted-foreground tabular-nums">
         <span>{{ formatDateTime(task.createdAt) }}</span>
-        <span v-if="task.files && task.files.length > 0">
-          {{ task.files.length }} · {{ formatBytes(task.totalSize) }}
+        <span v-if="(task.fileCount ?? 0) > 0">
+          {{ task.fileCount }} · {{ formatBytes(task.totalSize) }}
         </span>
         <span v-if="task.errorDetail" class="truncate text-tone-danger-fg">
           {{ task.errorDetail }}

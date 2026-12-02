@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { ExternalLink, FolderOpen, RotateCcw, XCircle } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import DetailSheet from '@/components/common/DetailSheet.vue'
@@ -9,10 +10,13 @@ import TaskStatusBadge from '@/components/tasks/TaskStatusBadge.vue'
 import { t } from '@/lib/i18n'
 import { formatBytes, formatDateTime } from '@/presentation/format'
 import { getTaskKindLabel } from '@/presentation/task'
-import type { TaskRecord } from '@/types/task'
+import type { TaskRecord, TaskSummary } from '@/types/task'
 
-defineProps<{
-  task?: TaskRecord
+const props = defineProps<{
+  task?: TaskSummary
+  detail?: TaskRecord | null
+  detailLoading?: boolean
+  detailError?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -22,6 +26,23 @@ const emit = defineEmits<{
   reveal: [path: string]
   open: [path: string]
 }>()
+
+const matchedDetail = computed(() =>
+  props.task && props.detail?.id === props.task.id ? props.detail : null,
+)
+const outputFormat = computed(
+  () => props.task?.outputFormat || matchedDetail.value?.recipe.output.format || '—',
+)
+const splitMode = computed(
+  () => props.task?.splitMode || matchedDetail.value?.recipe.split.mode || '—',
+)
+const files = computed(() => matchedDetail.value?.files ?? [])
+const displayFileCount = computed(() =>
+  matchedDetail.value ? files.value.length : (props.task?.fileCount ?? 0),
+)
+const showLoadingFiles = computed(
+  () => Boolean(props.detailLoading) && !matchedDetail.value && (props.task?.fileCount ?? 0) > 0,
+)
 </script>
 
 <template>
@@ -61,11 +82,11 @@ const emit = defineEmits<{
           <dl class="space-y-1.5 text-caption">
             <div class="flex justify-between gap-2">
               <dt class="text-muted-foreground">{{ t('tasks.detail.formatLabel') }}</dt>
-              <dd class="font-mono uppercase text-foreground">{{ task.recipe.output.format }}</dd>
+              <dd class="font-mono uppercase text-foreground">{{ outputFormat }}</dd>
             </div>
             <div class="flex justify-between gap-2">
               <dt class="text-muted-foreground">{{ t('tasks.detail.splitLabel') }}</dt>
-              <dd class="font-mono text-foreground">{{ task.recipe.split.mode }}</dd>
+              <dd class="font-mono text-foreground">{{ splitMode }}</dd>
             </div>
             <div v-if="task.totalSize" class="flex justify-between gap-2">
               <dt class="text-muted-foreground">{{ t('tasks.detail.totalSizeLabel') }}</dt>
@@ -96,11 +117,29 @@ const emit = defineEmits<{
         </OptionGroup>
       </PanelSection>
 
-      <PanelSection
-        :title="t('tasks.detail.filesSection', { count: String(task.files?.length ?? 0) })"
-      >
+      <PanelSection :title="t('tasks.detail.filesSection', { count: String(displayFileCount) })">
         <OptionGroup
-          v-if="!task.files || task.files.length === 0"
+          v-if="showLoadingFiles"
+          inset
+          :divided="false"
+          data-testid="task-detail-files-loading"
+          class="px-3 py-4 text-center text-micro text-muted-foreground"
+        >
+          {{ t('tasks.detail.loadingFiles') }}
+        </OptionGroup>
+
+        <OptionGroup
+          v-else-if="detailError"
+          inset
+          :divided="false"
+          data-testid="task-detail-files-error"
+          class="px-3 py-4 text-center text-micro text-muted-foreground"
+        >
+          {{ t('tasks.detail.detailUnavailable') }}
+        </OptionGroup>
+
+        <OptionGroup
+          v-else-if="files.length === 0"
           inset
           :divided="false"
           class="px-3 py-4 text-center text-micro text-muted-foreground"
@@ -110,7 +149,7 @@ const emit = defineEmits<{
 
         <OptionGroup v-else>
           <div
-            v-for="file in task.files"
+            v-for="file in files"
             :key="file.path"
             class="flex items-center justify-between gap-2 px-3 py-2"
           >

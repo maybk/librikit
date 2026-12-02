@@ -11,7 +11,7 @@ import type {
 import type { CleanSpec, HeadingLevel, Recipe, RecognitionSpec } from '@/types/recipe'
 import type { Settings, SettingsPatch } from '@/types/settings'
 import type { DroppedFilesEvent, SystemInfo } from '@/types/system'
-import type { BatchSubmitRequest, TaskProgressEvent, TaskRecord } from '@/types/task'
+import type { BatchSubmitRequest, TaskProgressEvent, TaskRecord, TaskSummary } from '@/types/task'
 import type { UpdateInfo, UpdateState } from '@/types/update'
 import type {
   ApplyCleanResult,
@@ -152,7 +152,7 @@ export interface WorkbenchPort {
     isToc: boolean,
     maxBytes?: number,
   ): Promise<OutputPreviewResult>
-  executeExport(bookId: string, recipe: Recipe): Promise<TaskRecord>
+  executeExport(bookId: string, recipe: Recipe): Promise<TaskSummary>
   supportedCharsets(): Promise<string[]>
   builtinCleanRules(): Promise<BuiltinCleanDef[]>
   subscribeBookUpdated(listener: (event: BookUpdatedEvent) => void): () => void
@@ -165,14 +165,14 @@ export interface MergePort {
 }
 
 export interface TaskPort {
-  list(): Promise<TaskRecord[]>
+  list(): Promise<TaskSummary[]>
   get(id: string): Promise<TaskRecord>
-  submitBatch(req: BatchSubmitRequest): Promise<TaskRecord[]>
-  cancel(id: string): Promise<TaskRecord>
-  retry(id: string): Promise<TaskRecord>
+  submitBatch(req: BatchSubmitRequest): Promise<TaskSummary[]>
+  cancel(id: string): Promise<TaskSummary>
+  retry(id: string): Promise<TaskSummary>
   delete(id: string): Promise<void>
   clearFinished(): Promise<number>
-  subscribeTaskChanged(listener: (record: TaskRecord) => void): () => void
+  subscribeTaskChanged(listener: (summary: TaskSummary) => void): () => void
   subscribeTaskProgress(listener: (event: TaskProgressEvent) => void): () => void
 }
 

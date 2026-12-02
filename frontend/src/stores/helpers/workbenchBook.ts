@@ -12,7 +12,7 @@ import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
 import type { PresetItem } from '@/types/preset'
 import type { Recipe, RecognitionSpec } from '@/types/recipe'
 import type { Settings } from '@/types/settings'
-import type { TaskRecord } from '@/types/task'
+import type { TaskSummary } from '@/types/task'
 import type { ReRecognizeImpact } from '@/types/workbench'
 import { deepClone } from '@/utils/clone'
 import { validateRecipeDraft, validateRecognitionSpec } from '@/validate/recipe'
@@ -21,7 +21,7 @@ export interface WorkbenchBookDeps {
   getSettings: () => Settings
   getPresetById: (id: string) => PresetItem | undefined
   savePresetItem: (item: PresetItem) => Promise<PresetItem | null>
-  upsertTask: (record: TaskRecord) => void
+  upsertTask: (record: TaskSummary) => void
   onError: (err: unknown, fallback?: string) => void
   onInfo: (message: string) => void
   onSuccess: (message: string, options?: { actionLabel?: string; onAction?: () => void }) => void
@@ -290,7 +290,7 @@ export function createWorkbenchBookFlow(
     return Boolean(saved)
   }
 
-  const executeExport = async (onOpenTasks?: () => void): Promise<TaskRecord | null> => {
+  const executeExport = async (onOpenTasks?: () => void): Promise<TaskSummary | null> => {
     if (!state.bookState.value || !state.canExecute.value) return null
     await editor.flushPendingEdit()
     state.isExecuting.value = true

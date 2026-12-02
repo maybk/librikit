@@ -40,6 +40,8 @@ export const tasks = {
     finishedAtLabel: '完成时间',
     needsReviewAlert: '自动识别得分较低或存在结构告警，建议在工作台打开复核。',
     filesSection: '输出文件 ({count})',
+    loadingFiles: '正在加载输出文件…',
+    detailUnavailable: '暂无法加载任务详情，仍可查看上方摘要。',
     noFiles: '尚未生成输出文件',
   },
   notices: {

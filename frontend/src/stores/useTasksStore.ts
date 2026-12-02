@@ -4,11 +4,17 @@ import { taskApi } from '@/api/tasks'
 import { t } from '@/lib/i18n'
 import { useNoticeStore } from '@/stores/useNoticeStore'
 import { useSystemStore } from '@/stores/useSystemStore'
-import type { BatchSubmitRequest, TaskProgressEvent, TaskRecord, TaskStatus } from '@/types/task'
+import type {
+  BatchSubmitRequest,
+  TaskProgressEvent,
+  TaskRecord,
+  TaskStatus,
+  TaskSummary,
+} from '@/types/task'
 
 const TERMINAL_STATUSES = new Set<TaskStatus>(['completed', 'failed', 'cancelled'])
 
-function sortTasks(list: readonly TaskRecord[]): TaskRecord[] {
+function sortTasks(list: readonly TaskSummary[]): TaskSummary[] {
   return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
@@ -18,12 +24,20 @@ export const useTasksStore = defineStore('tasks', () => {
   const noticeStore = useNoticeStore()
   const systemStore = useSystemStore()
 
-  const tasks = ref<TaskRecord[]>([])
+  const tasks = ref<TaskSummary[]>([])
   const loading = ref(false)
   const loaded = ref(false)
 
+  const selectedDetailId = ref<string | undefined>(undefined)
+  const selectedDetail = ref<TaskRecord | null>(null)
+  const detailLoading = ref(false)
+  const detailError = ref(false)
+
   let unsubChanged: (() => void) | null = null
   let unsubProgress: (() => void) | null = null
+  let detailReqSeq = 0
+  let loadedDetailRevision = -1
+  let loadedDetailAttempt = -1
 
   const activeCount = computed(
     () =>
@@ -38,18 +52,98 @@ export const useTasksStore = defineStore('tasks', () => {
     systemStore.runningTaskCount = count
   })
 
-  const upsertTask = (next: TaskRecord) => {
-    const idx = tasks.value.findIndex((item) => item.id === next.id)
-    if (idx < 0) {
-      tasks.value = sortTasks([next, ...tasks.value])
+  const getById = (id: string): TaskSummary | undefined =>
+    tasks.value.find((item) => item.id === id)
+
+  const clearDetailState = () => {
+    detailReqSeq += 1
+    selectedDetailId.value = undefined
+    selectedDetail.value = null
+    detailLoading.value = false
+    detailError.value = false
+    loadedDetailRevision = -1
+    loadedDetailAttempt = -1
+  }
+
+  const selectTaskDetail = async (id: string | undefined, force = false): Promise<void> => {
+    if (!id) {
+      clearDetailState()
       return
     }
-    const existing = tasks.value[idx]!
-    if (next.attempt < existing.attempt) return
-    if (next.attempt === existing.attempt && next.revision < existing.revision) return
-    const copy = [...tasks.value]
-    copy[idx] = next
-    tasks.value = sortTasks(copy)
+    const summary = getById(id)
+    const targetRev = summary?.revision ?? -1
+    const targetAttempt = summary?.attempt ?? -1
+    if (
+      !force &&
+      selectedDetailId.value === id &&
+      selectedDetail.value &&
+      !detailError.value &&
+      loadedDetailRevision === targetRev &&
+      loadedDetailAttempt === targetAttempt
+    ) {
+      return
+    }
+    const switchedTask = selectedDetailId.value !== id
+    selectedDetailId.value = id
+    if (switchedTask) {
+      selectedDetail.value = null
+      loadedDetailRevision = -1
+      loadedDetailAttempt = -1
+    }
+    detailError.value = false
+    detailLoading.value = true
+    const req = ++detailReqSeq
+    try {
+      const detail = await taskApi.get(id)
+      if (req !== detailReqSeq || selectedDetailId.value !== id) return
+      selectedDetail.value = detail
+      loadedDetailRevision = detail.revision
+      loadedDetailAttempt = detail.attempt
+      detailError.value = false
+    } catch {
+      if (req !== detailReqSeq || selectedDetailId.value !== id) return
+      selectedDetail.value = null
+      loadedDetailRevision = -1
+      loadedDetailAttempt = -1
+      detailError.value = true
+    } finally {
+      if (req === detailReqSeq) {
+        detailLoading.value = false
+      }
+    }
+  }
+
+  const upsertTask = (next: TaskSummary) => {
+    const idx = tasks.value.findIndex((item) => item.id === next.id)
+    let prev: TaskSummary | undefined
+    if (idx < 0) {
+      tasks.value = sortTasks([next, ...tasks.value])
+    } else {
+      const existing = tasks.value[idx]!
+      if (next.attempt < existing.attempt) return
+      if (next.attempt === existing.attempt && next.revision < existing.revision) return
+      prev = existing
+      const copy = [...tasks.value]
+      copy[idx] = next
+      tasks.value = sortTasks(copy)
+    }
+
+    if (selectedDetailId.value !== next.id) return
+    if (next.status === 'queued' && (next.fileCount ?? 0) === 0) {
+      detailReqSeq += 1
+      detailLoading.value = false
+      selectedDetail.value = null
+      detailError.value = false
+      loadedDetailRevision = -1
+      loadedDetailAttempt = -1
+      return
+    }
+    const statusChanged = !prev || prev.status !== next.status
+    const fileCountChanged = (prev?.fileCount ?? 0) !== (next.fileCount ?? 0)
+    const attemptChanged = !prev || prev.attempt !== next.attempt
+    if (statusChanged || fileCountChanged || attemptChanged) {
+      void selectTaskDetail(next.id, true)
+    }
   }
 
   const applyProgress = (ev: TaskProgressEvent) => {
@@ -70,14 +164,15 @@ export const useTasksStore = defineStore('tasks', () => {
     tasks.value = copy
   }
 
-  const getById = (id: string): TaskRecord | undefined => tasks.value.find((item) => item.id === id)
-
   const loadTasks = async (options?: { notify?: boolean }): Promise<void> => {
     loading.value = true
     try {
       const list = await taskApi.list()
       tasks.value = sortTasks(list)
       loaded.value = true
+      if (selectedDetailId.value && !getById(selectedDetailId.value)) {
+        clearDetailState()
+      }
     } catch (err) {
       if (options?.notify !== false) {
         noticeStore.showError(err, t('tasks.notices.loadFailed'))
@@ -105,7 +200,7 @@ export const useTasksStore = defineStore('tasks', () => {
 
   onScopeDispose(stopWatching)
 
-  const submitBatch = async (req: BatchSubmitRequest): Promise<TaskRecord[] | null> => {
+  const submitBatch = async (req: BatchSubmitRequest): Promise<TaskSummary[] | null> => {
     try {
       const created = await taskApi.submitBatch(req)
       for (const rec of created) upsertTask(rec)
@@ -147,6 +242,9 @@ export const useTasksStore = defineStore('tasks', () => {
     try {
       await taskApi.delete(id)
       tasks.value = tasks.value.filter((item) => item.id !== id)
+      if (selectedDetailId.value === id) {
+        clearDetailState()
+      }
     } catch (err) {
       noticeStore.showError(err, {
         title: t('tasks.notices.deleteFailed'),
@@ -159,6 +257,9 @@ export const useTasksStore = defineStore('tasks', () => {
     try {
       const removed = await taskApi.clearFinished()
       tasks.value = tasks.value.filter((item) => !TERMINAL_STATUSES.has(item.status))
+      if (selectedDetailId.value && !getById(selectedDetailId.value)) {
+        clearDetailState()
+      }
       if (removed > 0) {
         noticeStore.showSuccess(t('tasks.notices.clearedFinished', { count: String(removed) }), {
           replaceKey: TASKS_ACTION_NOTICE_KEY,
@@ -178,9 +279,14 @@ export const useTasksStore = defineStore('tasks', () => {
     tasks,
     loading,
     loaded,
+    selectedDetailId,
+    selectedDetail,
+    detailLoading,
+    detailError,
     activeCount,
     finishedCount,
     getById,
+    selectTaskDetail,
     upsertTask,
     applyProgress,
     loadTasks,

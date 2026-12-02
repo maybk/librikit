@@ -12,7 +12,7 @@ import type {
   RuleMatchHit,
 } from '@/types/preset'
 import type { RuleSyntax } from '@/types/recipe'
-import type { TaskKind, TaskProgressEvent, TaskRecord, TaskStatus } from '@/types/task'
+import type { TaskKind, TaskProgressEvent, TaskRecord, TaskStatus, TaskSummary } from '@/types/task'
 import { responseValue } from './response'
 import {
   normalizeCleanRuleSpec,
@@ -45,7 +45,7 @@ const RULE_SYNTAXES: readonly RuleSyntax[] = ['template', 'regex']
 const IMPORT_STATUSES: readonly ImportEntryStatus[] = ['new', 'conflict', 'invalid']
 const IMPORT_SOURCES: readonly ImportSourceKind[] = ['librikit', 'legado']
 
-export function normalizeTaskRecord(src: taskModels.Record): TaskRecord {
+export function normalizeTaskSummary(src: taskModels.Summary): TaskSummary {
   return {
     id: src.id,
     batchId: src.batchId || undefined,
@@ -59,6 +59,35 @@ export function normalizeTaskRecord(src: taskModels.Record): TaskRecord {
     attempt: src.attempt ?? 0,
     persistenceWarning: src.persistenceWarning || undefined,
     needsReview: Boolean(src.needsReview),
+    outputFormat: src.outputFormat || undefined,
+    splitMode: src.splitMode || undefined,
+    outputDir: src.outputDir || undefined,
+    fileCount: src.fileCount ?? 0,
+    totalSize: src.totalSize ?? 0,
+    errorCode: src.errorCode || undefined,
+    errorDetail: src.errorDetail || undefined,
+    createdAt: src.createdAt,
+    updatedAt: src.updatedAt,
+    finishedAt: src.finishedAt || undefined,
+  }
+}
+
+export function normalizeTaskRecord(src: taskModels.Record): TaskRecord {
+  const recipe = normalizeRecipe(src.recipe)
+  const files = Array.isArray(src.files)
+    ? src.files.map((f) => ({
+        path: f.path,
+        fileName: f.fileName,
+        size: f.size,
+        segmentIndex: f.segmentIndex,
+      }))
+    : undefined
+  const summary = normalizeTaskSummary(src)
+  return {
+    ...summary,
+    outputFormat: summary.outputFormat || recipe.output.format,
+    splitMode: summary.splitMode || recipe.split.mode,
+    fileCount: summary.fileCount || files?.length || 0,
     sourcePath: src.sourcePath || undefined,
     encoding: src.encoding || undefined,
     mergeInputs: Array.isArray(src.mergeInputs)
@@ -75,22 +104,8 @@ export function normalizeTaskRecord(src: taskModels.Record): TaskRecord {
           blankLinesBetween: src.mergeOpts.blankLinesBetween ?? 2,
         }
       : undefined,
-    recipe: normalizeRecipe(src.recipe),
-    outputDir: src.outputDir || undefined,
-    files: Array.isArray(src.files)
-      ? src.files.map((f) => ({
-          path: f.path,
-          fileName: f.fileName,
-          size: f.size,
-          segmentIndex: f.segmentIndex,
-        }))
-      : undefined,
-    totalSize: src.totalSize ?? 0,
-    errorCode: src.errorCode || undefined,
-    errorDetail: src.errorDetail || undefined,
-    createdAt: src.createdAt,
-    updatedAt: src.updatedAt,
-    finishedAt: src.finishedAt || undefined,
+    recipe,
+    files,
   }
 }
 

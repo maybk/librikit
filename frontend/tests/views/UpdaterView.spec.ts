@@ -11,7 +11,6 @@ import { settingsApi } from '@/api/settings'
 import { updateApi } from '@/api/update'
 import { desktopWindowApi } from '@/api/window'
 import App from '@/App.vue'
-import { createDefaultRecipe } from '@/domain/workbench'
 import { setAppLanguage } from '@/lib/i18n'
 import { backFromSettings, resetRouterSessionMemory, router } from '@/router'
 import { useDesktopWindowStore } from '@/stores/useDesktopWindowStore'
@@ -182,7 +181,6 @@ describe('standalone UpdaterLayout and UpdaterView', () => {
       progress: 40,
       attempt: 1,
       revision: 1,
-      recipe: createDefaultRecipe(),
       createdAt: '2026-11-29T00:00:00Z',
       updatedAt: '2026-11-29T00:00:00Z',
     })

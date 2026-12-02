@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ListChecks, Loader2, Trash2, X } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
@@ -23,12 +23,15 @@ const systemStore = useSystemStore()
 const query = ref('')
 const statusFilter = ref<string[]>([])
 const kindFilter = ref<string[]>([])
-const selectedTaskId = ref<string | undefined>(undefined)
 const clearingFinished = ref(false)
 const scrollRef = ref<HTMLElement | null>(null)
 
 onMounted(() => {
   if (!tasksStore.loaded) void tasksStore.loadTasks()
+})
+
+onUnmounted(() => {
+  void tasksStore.selectTaskDetail(undefined)
 })
 
 const batchFilter = computed(() =>
@@ -63,7 +66,7 @@ const filteredTasks = computed(() => {
 })
 
 const selectedTask = computed(() =>
-  selectedTaskId.value ? tasksStore.getById(selectedTaskId.value) : undefined,
+  tasksStore.selectedDetailId ? tasksStore.getById(tasksStore.selectedDetailId) : undefined,
 )
 
 const { virtualizer, measureRow } = useMeasuredVirtualizer({
@@ -174,17 +177,11 @@ const handleClearFinished = async () => {
           >
             <TaskRow
               :task="filteredTasks[vRow.index]!"
-              :selected="selectedTaskId === filteredTasks[vRow.index]!.id"
-              @select="selectedTaskId = filteredTasks[vRow.index]!.id"
+              :selected="tasksStore.selectedDetailId === filteredTasks[vRow.index]!.id"
+              @select="tasksStore.selectTaskDetail(filteredTasks[vRow.index]!.id)"
               @cancel="tasksStore.cancelTask(filteredTasks[vRow.index]!.id)"
               @retry="tasksStore.retryTask(filteredTasks[vRow.index]!.id)"
-              @delete="
-                () => {
-                  const id = filteredTasks[vRow.index]!.id
-                  if (selectedTaskId === id) selectedTaskId = undefined
-                  void tasksStore.deleteTask(id)
-                }
-              "
+              @delete="tasksStore.deleteTask(filteredTasks[vRow.index]!.id)"
             />
           </div>
         </div>
@@ -193,7 +190,10 @@ const handleClearFinished = async () => {
 
     <TaskDetailSheet
       :task="selectedTask"
-      @close="selectedTaskId = undefined"
+      :detail="tasksStore.selectedDetail"
+      :detail-loading="tasksStore.detailLoading"
+      :detail-error="tasksStore.detailError"
+      @close="tasksStore.selectTaskDetail(undefined)"
       @cancel="tasksStore.cancelTask($event)"
       @retry="tasksStore.retryTask($event)"
       @reveal="systemStore.revealPath($event)"

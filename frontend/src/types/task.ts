@@ -12,7 +12,7 @@ export interface PublishedFile {
   segmentIndex: number
 }
 
-export interface TaskRecord {
+export interface TaskSummary {
   id: string
   batchId?: string
   bookId?: string
@@ -25,19 +25,25 @@ export interface TaskRecord {
   attempt: number
   needsReview?: boolean
   persistenceWarning?: boolean
-  sourcePath?: string
-  encoding?: string
-  mergeInputs?: MergeInputFile[]
-  mergeOpts?: MergeOptions
-  recipe: Recipe
+  outputFormat?: string
+  splitMode?: string
   outputDir?: string
-  files?: PublishedFile[]
+  fileCount?: number
   totalSize?: number
   errorCode?: string
   errorDetail?: string
   createdAt: string
   updatedAt: string
   finishedAt?: string
+}
+
+export interface TaskRecord extends TaskSummary {
+  sourcePath?: string
+  encoding?: string
+  mergeInputs?: MergeInputFile[]
+  mergeOpts?: MergeOptions
+  recipe: Recipe
+  files?: PublishedFile[]
 }
 
 export interface TaskProgressEvent {

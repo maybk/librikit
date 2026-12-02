@@ -37,7 +37,7 @@ export interface ProgressEvent {
 }
 
 /**
- * Record 是任务持久化与跨层广播的完整状态快照。
+ * Record 是按需读取的单任务完整详情（显式平铺摘要字段，确保跨语言绑定生成稳定）。
  */
 export interface Record {
     "id": string;
@@ -52,6 +52,8 @@ export interface Record {
     "attempt": number;
     "persistenceWarning"?: boolean;
     "needsReview"?: boolean;
+    "outputFormat"?: string;
+    "splitMode"?: string;
     "sourcePath"?: string;
     "encoding"?: string;
     "mergeInputs"?: merge$0.InputFile[] | null;
@@ -61,6 +63,7 @@ export interface Record {
     "manualSplits"?: libricore$0.ManualSplit[] | null;
     "outputDir"?: string;
     "files"?: publish$0.PublishedFile[] | null;
+    "fileCount"?: number;
     "totalSize"?: number;
     "errorCode"?: string;
     "errorDetail"?: string;
@@ -84,3 +87,31 @@ export enum Status {
     StatusFailed = "failed",
     StatusCancelled = "cancelled",
 };
+
+/**
+ * Summary 是用于任务目录索引、列表展示与实时状态广播的轻量任务摘要。
+ */
+export interface Summary {
+    "id": string;
+    "batchId"?: string;
+    "bookId"?: string;
+    "kind": Kind;
+    "name": string;
+    "status": Status;
+    "stage"?: string;
+    "progress": number;
+    "revision": number;
+    "attempt": number;
+    "persistenceWarning"?: boolean;
+    "needsReview"?: boolean;
+    "outputFormat"?: string;
+    "splitMode"?: string;
+    "outputDir"?: string;
+    "fileCount"?: number;
+    "totalSize"?: number;
+    "errorCode"?: string;
+    "errorDetail"?: string;
+    "createdAt": string;
+    "updatedAt": string;
+    "finishedAt"?: string;
+}

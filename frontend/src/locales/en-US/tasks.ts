@@ -44,6 +44,8 @@ export const tasks: MessageSchema['tasks'] = {
     needsReviewAlert:
       'Low recognition confidence or structural warnings detected. Consider reviewing in Workbench.',
     filesSection: 'Output Files ({count})',
+    loadingFiles: 'Loading output files…',
+    detailUnavailable: 'Unable to load task details. The summary above is still available.',
     noFiles: 'No output files produced',
   },
   notices: {

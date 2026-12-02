@@ -68,7 +68,7 @@ export function EmptyTrash(bookID: string): $CancellablePromise<library$0.BookSt
     return $Call.ByID(1714335698, bookID);
 }
 
-export function ExecuteExport(bookID: string, recipe: libricore$0.Recipe): $CancellablePromise<task$0.Record> {
+export function ExecuteExport(bookID: string, recipe: libricore$0.Recipe): $CancellablePromise<task$0.Summary> {
     return $Call.ByID(3007598964, bookID, recipe);
 }
 

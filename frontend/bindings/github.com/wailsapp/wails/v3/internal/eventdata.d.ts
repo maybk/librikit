@@ -24,7 +24,7 @@ declare module "@wailsio/runtime" {
             "app:navigate": string;
             "session:updated": app$0.SessionUpdatedPayload;
             "settings:changed": settings$0.Settings;
-            "task:changed": task$0.Record;
+            "task:changed": task$0.Summary;
             "task:progress": task$0.ProgressEvent;
             "update:state": update$0.State;
             "window:files-dropped": app$0.DroppedFilesPayload;

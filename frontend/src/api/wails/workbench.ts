@@ -26,7 +26,7 @@ import type {
   SplitChapterResult,
 } from '@/types/workbench'
 import { SESSION_UPDATED_EVENT } from './events'
-import { normalizeTaskRecord } from './mappers/taskPresetMapper'
+import { normalizeTaskSummary } from './mappers/taskPresetMapper'
 import {
   normalizeBookManifest,
   normalizeBookState,
@@ -261,7 +261,7 @@ export const workbenchApi: WorkbenchPort = {
   },
 
   async executeExport(bookId: string, recipe: Recipe) {
-    return normalizeTaskRecord(await WorkbenchAPI.ExecuteExport(bookId, toNativeRecipe(recipe)))
+    return normalizeTaskSummary(await WorkbenchAPI.ExecuteExport(bookId, toNativeRecipe(recipe)))
   },
 
   async supportedCharsets(): Promise<string[]> {
