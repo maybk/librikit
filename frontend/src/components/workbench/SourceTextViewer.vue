@@ -222,15 +222,19 @@ const triggerSplit = (actualLine: number, text: string) => {
               :data-index="row.index"
               :data-source-line="row.lineNumber"
               :class="[
-                'group absolute top-0 left-0 flex w-full items-start rounded-sm hover:bg-muted/35',
+                'absolute top-0 left-0 flex w-full items-start rounded-sm transition-colors duration-150',
                 monoFont
                   ? 'min-h-7 gap-3.5 py-0.5 pr-3 pl-1.5 font-mono text-caption leading-6'
                   : row.isBlank
                     ? 'h-2.5 gap-4 py-0 pr-5 pl-2 @[560px]:gap-5'
                     : 'gap-4 py-1.5 pr-5 pl-2 @[560px]:gap-5',
-                row.isHighlighted &&
-                  (row.isSearchFocus ? 'bg-muted/55' : 'bg-tone-warning-soft/75'),
-                row.contextActive && !row.isHighlighted && 'bg-muted/55',
+                row.isHighlighted
+                  ? row.isSearchFocus
+                    ? 'bg-muted/55'
+                    : 'bg-tone-warning-soft/75'
+                  : row.contextActive
+                    ? 'bg-muted/55'
+                    : 'has-[>[data-split-trigger]:is(:hover,:focus-visible)]:bg-muted/35',
               ]"
               :style="{ transform: `translateY(${row.start}px)` }"
               @contextmenu="prepareLineContextMenu(row.actualLine, row.rawText)"
@@ -243,7 +247,6 @@ const triggerSplit = (actualLine: number, text: string) => {
                 :can-split="row.canSplit"
                 :is-title="false"
                 :is-blank="row.isBlank"
-                :context-active="row.contextActive"
                 :highlight-matcher="highlightMatcher"
                 :highlight-spans="row.highlightSpans"
                 :active-match-col="row.activeMatchCol"

@@ -16,7 +16,6 @@ const props = withDefaults(
     canSplit: boolean
     isTitle: boolean
     isBlank: boolean
-    contextActive: boolean
     highlightMatcher?: LiteralSearchMatcher | null
     highlightSpans?: readonly HighlightSpan[] | null
     activeMatchCol?: number | null
@@ -60,29 +59,23 @@ const splitAriaLabel = computed(() =>
   <button
     v-if="showGutterSplit"
     type="button"
+    data-split-trigger
     :aria-label="splitAriaLabel"
-    :title="splitAriaLabel"
     :data-testid="`source-split-line-${lineNumber}`"
     :class="[
       gutterWidthClass,
       gutterToneClass,
-      'relative inline-flex shrink-0 cursor-pointer items-center justify-end rounded-sm font-mono text-micro tabular-nums select-none transition-colors hover:bg-tone-brand-soft hover:text-tone-brand-fg focus-visible:bg-tone-brand-soft focus-visible:text-tone-brand-fg focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none active:scale-[0.96]',
+      'group/gutter relative inline-flex shrink-0 cursor-pointer items-center justify-end rounded-sm font-mono text-micro tabular-nums select-none transition-colors hover:bg-tone-brand-soft hover:text-tone-brand-fg focus-visible:bg-tone-brand-soft focus-visible:text-tone-brand-fg focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none active:scale-[0.96]',
     ]"
     @click="emit('split')"
   >
     <span
-      :class="[
-        'transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0',
-        contextActive && 'opacity-0',
-      ]"
+      class="transition-opacity duration-150 group-hover/gutter:opacity-0 group-focus-visible/gutter:opacity-0"
     >
       {{ lineNumber }}
     </span>
     <span
-      :class="[
-        'pointer-events-none absolute inset-0 inline-flex scale-75 items-center justify-center text-tone-brand-fg opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover:scale-100 group-hover:opacity-100 group-focus-within:scale-100 group-focus-within:opacity-100',
-        contextActive && 'scale-100 opacity-100',
-      ]"
+      class="pointer-events-none absolute inset-0 inline-flex scale-75 items-center justify-center text-tone-brand-fg opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/gutter:scale-100 group-hover/gutter:opacity-100 group-focus-visible/gutter:scale-100 group-focus-visible/gutter:opacity-100"
     >
       <Scissors class="size-3.5" aria-hidden="true" />
     </span>

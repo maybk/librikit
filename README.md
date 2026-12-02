@@ -12,8 +12,6 @@
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Wails](https://img.shields.io/badge/Wails-v3-DF0000?logo=go&logoColor=white)
 ![Vue](https://img.shields.io/badge/Vue-3.5+-4FC08D?logo=vuedotjs&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-6.0+-3178C6?logo=typescript&logoColor=white)
-![Vite+](https://img.shields.io/badge/Vite+-1.8+-646CFF?logo=vite&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-13.3+-000000?logo=apple&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-GTK4-FCC624?logo=linux&logoColor=black)
