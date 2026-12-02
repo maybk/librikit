@@ -140,6 +140,7 @@ export function createWorkbenchBookFlow(
       state.selectedChapterIds.value = []
       state.batchSelectMode.value = false
       state.highlightLine.value = null
+      state.clearOutlineReveal()
       state.diagnosticsOpen.value = false
       state.plan.value = opened.plan ?? null
       state.planError.value = opened.planError || null
@@ -175,6 +176,8 @@ export function createWorkbenchBookFlow(
     state.selectedChapterId.value = null
     state.selectedChapterIds.value = []
     state.batchSelectMode.value = false
+    state.highlightLine.value = null
+    state.clearOutlineReveal()
     state.plan.value = null
     state.planError.value = null
     state.cleanReport.value = null
@@ -223,6 +226,9 @@ export function createWorkbenchBookFlow(
       deps.dismissOutlineUndo()
       state.recipe.value.recognition = next.book.recognition
       state.acceptBookState(next, true)
+      if (state.selectedChapterId.value) {
+        state.requestOutlineReveal(state.selectedChapterId.value, { align: 'auto' })
+      }
       refreshSelectedContent()
       preview.markCleanStale()
       await preview.recomputePlan()

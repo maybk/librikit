@@ -45,6 +45,7 @@ export function createWorkbenchChaptersFlow(
     if (state.selectedChapterId.value === chapterId && lineToHighlight === null) {
       state.selectedChapterIds.value = [chapterId]
       selectionAnchorId.value = chapterId
+      state.highlightLine.value = null
       return
     }
     state.selectedChapterId.value = chapterId
@@ -100,6 +101,7 @@ export function createWorkbenchChaptersFlow(
     const next = chapters[nextIdx]
     if (next && next.id !== state.selectedChapterId.value) {
       selectChapter(next.id)
+      state.requestOutlineReveal(next.id, { align: 'auto' })
     }
   }
 
@@ -107,7 +109,9 @@ export function createWorkbenchChaptersFlow(
     state.selectedChapterId.value = chapterId
     state.selectedChapterIds.value = [chapterId]
     selectionAnchorId.value = chapterId
+    state.highlightLine.value = null
     diff.closeChapterDiff()
+    state.requestOutlineReveal(chapterId, { align: 'auto' })
     syncAfterChapterSelect(chapterId, null, true)
   }
 
@@ -242,6 +246,7 @@ export function createWorkbenchChaptersFlow(
         state.selectedChapterIds.value = neighbor ? [neighbor.id] : []
         selectionAnchorId.value = neighbor?.id ?? null
         if (neighbor) {
+          state.requestOutlineReveal(neighbor.id, { align: 'auto' })
           syncAfterChapterSelect(neighbor.id)
         }
       } else {
@@ -290,6 +295,7 @@ export function createWorkbenchChaptersFlow(
       notices.dismissByKey(OUTLINE_UNDO_NOTICE_KEY)
       if (chapterIds.length === 1 && next.outline.chapters.some((c) => c.id === chapterIds[0])) {
         selectChapter(chapterIds[0]!)
+        state.requestOutlineReveal(chapterIds[0]!, { align: 'auto' })
       }
       notices.onSuccess(t('workbench.outline.restoredNotice'))
       preview.markCleanStale()

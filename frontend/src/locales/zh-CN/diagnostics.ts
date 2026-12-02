@@ -1,8 +1,13 @@
 export const diagnostics = {
   panelTitle: '结构诊断',
   empty: '暂无结构告警',
+  allIgnoredEmpty: '当前告警已全部忽略',
   ignoreCategory: '忽略此类',
+  restoreIgnored: '恢复已忽略 ({count})',
   attachAllSuspicious: '全部并入上一章',
+  expandMore: '展开其余 {count} 处',
+  collapseItems: '收起',
+  chapterPosition: '#{index}',
   lineTag: '第 {line} 行',
   itemCount: '{count} 处',
   codes: {

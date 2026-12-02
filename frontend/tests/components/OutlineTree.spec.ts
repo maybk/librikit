@@ -3,7 +3,12 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import OutlineTree from '@/components/workbench/OutlineTree.vue'
 import { OUTLINE_SELECT_ATTR } from '@/components/workbench/outlineFocus'
-import type { ChapterEntry, Diagnostic, TrashedChapter } from '@/types/workbench'
+import type {
+  ChapterEntry,
+  Diagnostic,
+  OutlineRevealRequest,
+  TrashedChapter,
+} from '@/types/workbench'
 
 function makeChapter(index: number): ChapterEntry {
   return {
@@ -34,6 +39,7 @@ interface OutlineTreeMountProps {
   diagnostics?: readonly Diagnostic[]
   selectedChapterId?: string | null
   selectedChapterIds?: readonly string[]
+  revealRequest?: OutlineRevealRequest | null
   batchSelectMode?: boolean
   deleteChapters?: (chapterIds: string[]) => Promise<boolean> | void
   revertChapter?: (chapterId: string) => Promise<boolean> | void
@@ -448,5 +454,72 @@ describe('OutlineTree virtualization, right-click delete, trash, and keyboard in
     resolveEmpty(true)
     await flushPromises()
     expect(document.body.querySelector('[data-testid="trash-empty-confirm-btn"]')).toBeNull()
+  })
+
+  it('auto-scrolls virtualized outline on external reveal requests, repeats same-chapter reveal, clears blocking search, and keeps external focus', async () => {
+    const longChapters = Array.from({ length: 200 }, (_, idx) => makeChapter(idx + 1))
+    const externalButton = document.createElement('button')
+    externalButton.type = 'button'
+    document.body.appendChild(externalButton)
+    externalButton.focus()
+
+    const wrapper = await mountTree({
+      chapters: longChapters,
+      selectedChapterId: 'ch-1',
+      selectedChapterIds: ['ch-1'],
+      revealRequest: null,
+    })
+
+    const region = wrapper.find<HTMLElement>('[role="region"]').element
+    vi.spyOn(region, 'scrollHeight', 'get').mockImplementation(() => {
+      const listEl = region.querySelector<HTMLElement>('ul[role="list"]')
+      const rawHeight = listEl ? Number.parseInt(listEl.style.height, 10) : 0
+      return Number.isFinite(rawHeight) && rawHeight > 0 ? rawHeight : 0
+    })
+    const scrollOffsets: number[] = []
+    vi.spyOn(region, 'scrollTo').mockImplementation((arg: ScrollToOptions | number, y?: number) => {
+      const top = typeof arg === 'number' ? (y ?? 0) : (arg.top ?? 0)
+      scrollOffsets.push(top)
+      region.scrollTop = top
+    })
+    expect(region.scrollTop).toBe(0)
+
+    // Explicit jump to distant chapter ch-150 centers it in view without stealing focus.
+    await wrapper.setProps({
+      selectedChapterId: 'ch-150',
+      selectedChapterIds: ['ch-150'],
+      revealRequest: { seq: 1, chapterId: 'ch-150', align: 'center', clearSearch: true },
+    })
+    await flushPromises()
+    const firstScrollTop = scrollOffsets.at(-1) ?? 0
+    expect(firstScrollTop).toBeGreaterThan(4000)
+    expect(document.activeElement).toBe(externalButton)
+
+    // User manually scrolls away, then clicks diagnostic for same ch-150 again (new seq) -> scrolls back.
+    region.scrollTop = 0
+    const countBeforeRepeat = scrollOffsets.length
+    await wrapper.setProps({
+      revealRequest: { seq: 2, chapterId: 'ch-150', align: 'center', clearSearch: true },
+    })
+    await flushPromises()
+    expect(scrollOffsets.length).toBeGreaterThan(countBeforeRepeat)
+    expect(scrollOffsets.at(-1) ?? 0).toBeGreaterThan(4000)
+
+    // Search filter hides ch-180; explicit reveal with clearSearch clears the search input and scrolls to ch-180.
+    const searchInput = wrapper.find<HTMLInputElement>('[data-testid="outline-search-input"]')
+    await searchInput.setValue('Chapter 10')
+    await nextTick()
+    expect(searchInput.element.value).toBe('Chapter 10')
+
+    await wrapper.setProps({
+      selectedChapterId: 'ch-180',
+      selectedChapterIds: ['ch-180'],
+      revealRequest: { seq: 3, chapterId: 'ch-180', align: 'center', clearSearch: true },
+    })
+    await flushPromises()
+    expect(searchInput.element.value).toBe('')
+    expect(scrollOffsets.at(-1) ?? 0).toBeGreaterThan(firstScrollTop)
+
+    externalButton.remove()
   })
 })

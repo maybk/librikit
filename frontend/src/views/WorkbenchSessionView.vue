@@ -21,7 +21,9 @@ const workbenchStore = useWorkbenchStore()
 const {
   isSlowBusy,
   canExecuteAction,
+  activeDiagnostics,
   activeDiagnosticsCount,
+  hasActiveDiagnosticErrors,
   blockingMessage,
   canPrevChapter,
   canNextChapter,
@@ -66,6 +68,7 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
       :recipes="presetsStore.recipes"
       :selected-recipe-id="workbenchStore.selectedRecipeId"
       :diagnostics-count="activeDiagnosticsCount"
+      :has-diagnostic-errors="hasActiveDiagnosticErrors"
       :diagnostics-open="workbenchStore.diagnosticsOpen"
       :busy="isSlowBusy"
       @change-encoding="requestReRecognize($event, workbenchStore.recipe.recognition)"
@@ -76,10 +79,14 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
 
     <CollapseSection :open="workbenchStore.diagnosticsOpen">
       <DiagnosticsPanel
+        :key="workbenchStore.activeBook.id"
         :diagnostics="workbenchStore.activeBook.diagnostics"
         :ignored-codes="workbenchStore.ignoredDiagnosticCodes"
+        :chapters="workbenchStore.chapters"
+        :selected-chapter-id="workbenchStore.selectedChapterId"
         @jump-chapter="handleJumpChapter"
         @ignore-code="workbenchStore.ignoreDiagnosticCode($event)"
+        @restore-ignored="workbenchStore.restoreIgnoredDiagnostics()"
         @attach-all-suspicious="handleAttachSuspicious"
         @close="workbenchStore.diagnosticsOpen = false"
       />
@@ -90,9 +97,10 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         class="w-(--layout-list-width) shrink-0"
         :chapters="workbenchStore.chapters"
         :trashed-chapters="workbenchStore.trashedChapters"
-        :diagnostics="workbenchStore.activeBook.diagnostics"
+        :diagnostics="activeDiagnostics"
         :selected-chapter-id="workbenchStore.selectedChapterId"
         :selected-chapter-ids="workbenchStore.selectedChapterIds"
+        :reveal-request="workbenchStore.outlineRevealRequest"
         :batch-select-mode="workbenchStore.batchSelectMode"
         :matched-node-ids="workbenchStore.activeFilterMatchedIds"
         :plan="workbenchStore.plan"

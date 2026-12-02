@@ -381,6 +381,13 @@ export interface ChapterDiffViewState {
   reverting: boolean
 }
 
+export interface OutlineRevealRequest {
+  seq: number
+  chapterId: string
+  align: 'auto' | 'center'
+  clearSearch?: boolean
+}
+
 export interface BookUpdatedEvent {
   bookId: string
   revision: number

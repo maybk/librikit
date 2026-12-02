@@ -3,8 +3,13 @@ import type { MessageSchema } from '../zh-CN'
 export const diagnostics: MessageSchema['diagnostics'] = {
   panelTitle: 'Diagnostics',
   empty: 'No structural warnings',
+  allIgnoredEmpty: 'All warnings are currently ignored',
   ignoreCategory: 'Ignore category',
+  restoreIgnored: 'Restore ignored ({count})',
   attachAllSuspicious: 'Attach all to previous',
+  expandMore: 'Show {count} more',
+  collapseItems: 'Collapse',
+  chapterPosition: '#{index}',
   lineTag: 'Line {line}',
   itemCount: '{count} items',
   codes: {

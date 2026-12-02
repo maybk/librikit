@@ -110,7 +110,11 @@ export function createChapterPreviewFlow(
       return
     }
 
-    const targetLine = options.targetLine ?? null
+    const rawTargetLine = options.targetLine ?? null
+    const targetLine =
+      rawTargetLine !== null
+        ? Math.max(0, Math.min(rawTargetLine, Math.max(0, ch.lines - 1)))
+        : null
     const force = Boolean(options.force)
     const alreadyLoaded =
       !force && previewChapterId.value === chapterId && previewTotalLines.value === ch.lines

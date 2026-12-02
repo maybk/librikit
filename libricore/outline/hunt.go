@@ -288,9 +288,7 @@ func huntOversizedChapters(
 			continue
 		}
 		sz := sizes[i]
-		isOversized := sz > hardOutlierRunes ||
-			(float64(sz) > statThresh && float64(sz) > 2*median && sz > minOutlierRunes)
-		if !isOversized {
+		if !isOversizedChapter(sz, statThresh, median) {
 			continue
 		}
 

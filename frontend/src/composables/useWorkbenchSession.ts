@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
-import { groupDiagnostics } from '@/domain/workbench'
+import { filterActiveDiagnostics } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import { usePresetsStore } from '@/stores/usePresetsStore'
 import { useSystemStore } from '@/stores/useSystemStore'
@@ -79,14 +79,16 @@ export function useWorkbenchSession() {
     },
   )
 
-  const activeDiagnosticsCount = computed(() => {
+  const activeDiagnostics = computed(() => {
     const book = workbenchStore.activeBook
-    if (!book) return 0
-    return groupDiagnostics(
-      book.diagnostics,
-      new Set(workbenchStore.ignoredDiagnosticCodes),
-    ).reduce((sum, g) => sum + g.items.length, 0)
+    if (!book) return []
+    return filterActiveDiagnostics(book.diagnostics, new Set(workbenchStore.ignoredDiagnosticCodes))
   })
+
+  const activeDiagnosticsCount = computed(() => activeDiagnostics.value.length)
+  const hasActiveDiagnosticErrors = computed(() =>
+    activeDiagnostics.value.some((diag) => diag.severity === 'error'),
+  )
 
   const blockingMessage = computed(() => {
     const key = workbenchStore.blockingReasonKey
@@ -199,8 +201,8 @@ export function useWorkbenchSession() {
     reRecognizeImpact.value = null
   }
 
-  const handleJumpChapter = (id: string | undefined, line: number) => {
-    if (id) workbenchStore.jumpToChapterLine(id, line >= 0 ? line : 0)
+  const handleJumpChapter = (id: string, line: number | null) => {
+    if (id) workbenchStore.jumpToChapterLine(id, line)
   }
 
   const handleSplitAtLine = async (payload: {
@@ -214,14 +216,18 @@ export function useWorkbenchSession() {
   }
 
   const handleAttachSuspicious = async (chapterIds: string[]) => {
+    const bookId = workbenchStore.activeBookId
+    if (!bookId) return
     const indexMap = new Map(workbenchStore.chapters.map((ch, idx) => [ch.id, idx]))
     const orderedDesc = [...chapterIds].sort(
       (a, b) => (indexMap.get(b) ?? -1) - (indexMap.get(a) ?? -1),
     )
     for (const id of orderedDesc) {
-      if ((indexMap.get(id) ?? 0) > 0) {
-        await workbenchStore.attachChapter(id, 'previous')
-      }
+      if (workbenchStore.activeBookId !== bookId) break
+      const currentIdx = workbenchStore.chapters.findIndex((ch) => ch.id === id)
+      if (currentIdx <= 0) continue
+      const ok = await workbenchStore.attachChapter(id, 'previous')
+      if (!ok) break
     }
   }
 
@@ -258,7 +264,9 @@ export function useWorkbenchSession() {
   return {
     isSlowBusy,
     canExecuteAction,
+    activeDiagnostics,
     activeDiagnosticsCount,
+    hasActiveDiagnosticErrors,
     blockingMessage,
     canPrevChapter,
     canNextChapter,

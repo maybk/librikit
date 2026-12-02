@@ -18,9 +18,15 @@ import {
   simpleHash,
   type PreviewBookRecord,
 } from './fixtures/bookFixture'
+import { refreshPreviewDiagnostics, syncPreviewChapterOrdinal } from './workbenchDiagnostics'
 
-function bumpRecord(rec: PreviewBookRecord, markStructureModified = false): string {
+function bumpRecord(
+  rec: PreviewBookRecord,
+  markStructureModified = false,
+  touchedIds?: ReadonlySet<string>,
+): string {
   const now = new Date().toISOString()
+  refreshPreviewDiagnostics(rec, touchedIds)
   rec.book.stats = recomputeStats(
     rec.outline,
     rec.book.stats.cleanAppliedCount,
@@ -62,6 +68,14 @@ export function splitPreviewChapter(
 
   const now = new Date().toISOString()
   rec.baselines.delete(orig.id)
+  if (orig.kind === 'full_text') {
+    orig.kind = 'front_matter'
+    orig.title = ''
+    orig.rawTitle = ''
+    orig.originalDisplay = ''
+    orig.hasTitleLine = false
+    orig.ordinal = null
+  }
   orig.lines = leftLines.length
   orig.bytes = byteLength(leftBody)
   orig.runes = countRunes(leftBody) + (orig.hasTitleLine ? countRunes(orig.title) : 0)
@@ -91,8 +105,9 @@ export function splitPreviewChapter(
     cleaned: orig.cleaned,
     updatedAt: now,
   }
+  syncPreviewChapterOrdinal(rightEntry, true)
   rec.outline.chapters.splice(idx + 1, 0, rightEntry)
-  bumpRecord(rec, true)
+  bumpRecord(rec, true, new Set([orig.id, newId]))
   return {
     state: deepClone({ book: rec.book, outline: rec.outline }),
     newChapterId: newId,
@@ -152,7 +167,10 @@ export function mergePreviewChapters(
     rec.baselines.delete(id)
     if (id !== host.id) rec.bodies.delete(id)
   }
-  host.title = title.trim() || host.title
+  const nextTitle = title.trim() || host.title
+  const titleChanged = nextTitle !== host.title
+  host.title = nextTitle
+  syncPreviewChapterOrdinal(host, titleChanged)
   host.lines = countLines(mergedBody)
   host.bytes = byteLength(mergedBody)
   host.runes = countRunes(mergedBody) + (host.hasTitleLine ? countRunes(host.title) : 0)
@@ -160,10 +178,9 @@ export function mergePreviewChapters(
   host.originalSha256 = host.contentSha256
   host.originalDisplay = host.title
   host.edited = false
-  host.updatedAt = bumpRecord(rec, true)
 
   rec.outline.chapters.splice(indices[0]!, indices.length, host)
-  rec.book.stats = recomputeStats(rec.outline, rec.book.stats.cleanAppliedCount, true)
+  host.updatedAt = bumpRecord(rec, true, new Set([host.id]))
   return {
     state: deepClone({ book: rec.book, outline: rec.outline }),
     hostChapterId: host.id,
@@ -246,6 +263,8 @@ export function reRecognizePreviewBook(
   rec.outline.trash = []
   rec.bodies = new Map(rec.originalBodies)
   rec.baselines.clear()
+  rec.book.diagnostics = deepClone(rec.originalDiagnostics)
+  refreshPreviewDiagnostics(rec)
   rec.book.sourceRevision += 1
   const now = new Date().toISOString()
   rec.book.stats = recomputeStats(rec.outline, 0)

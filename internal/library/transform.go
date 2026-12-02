@@ -125,6 +125,7 @@ func (m *Manager) ReRecognize(
 	nextBook.RuleSummary = extracted.ruleSummary
 	nextBook.OutlineStyle = extracted.outlineStyle
 	nextBook.Diagnostics = extracted.diagnostics
+	refreshBookDiagnostics("", &nextBook, nextOutline, diagRefreshOptions{})
 	nextBook.Stats = recomputeBookStats(nextOutline, 0, false)
 	nextBook.UpdatedAt = now
 
@@ -220,6 +221,7 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 	opts := defaultCleanOptions()
 	bw := bufio.NewWriterSize(nil, stagedWriteBufferBytes)
 	nextChapters := make([]ChapterEntry, len(state.Outline.Chapters))
+	changedShortIDs := make(map[string]struct{})
 
 	ensureStage := func(priorCount int) error {
 		if stage != nil {
@@ -291,6 +293,9 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 			next.ContentSHA256 = shaHex
 			next.Cleaned = true
 			next.UpdatedAt = now
+			if bodyRunes <= outline.AuthorNoteMaxBodyRunes {
+				changedShortIDs[ch.ID] = struct{}{}
+			}
 		} else if stage != nil {
 			dstPath, pathErr := chapterFilePath(stage.dir, ch.ID)
 			if pathErr != nil {
@@ -319,6 +324,7 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 	}
 	nextBook := state.Book
 	nextBook.Revision++
+	refreshBookDiagnostics(stage.dir, &nextBook, nextOutline, diagRefreshOptions{bodyCheckedIDs: changedShortIDs})
 	nextBook.Stats = recomputeBookStats(nextOutline, state.Book.Stats.CleanAppliedCount+1, state.Book.Stats.StructureModified)
 	nextBook.UpdatedAt = now
 

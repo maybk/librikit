@@ -107,25 +107,23 @@ func assignSpecialLevels(headings []matchedHeading, style libricore.Style) {
 }
 
 func detectLevelJumps(headings []matchedHeading) []libricore.Diagnostic {
+	hasVol := hasAnyVolume(headings)
 	var diags []libricore.Diagnostic
 	var prevLevel libricore.Level
 	for _, h := range headings {
 		if h.Kind != libricore.NodeHeading {
 			continue
 		}
-		if prevLevel != 0 && h.Level > prevLevel+1 {
-			// 例如卷(2)直接跳到节(4)，或部(1)直接跳到节(4)；部(1)→章(3)在无卷书中合法，需区分。
-			if !(prevLevel == libricore.LevelPart && h.Level == libricore.LevelChapter && !hasAnyVolume(headings)) {
-				diags = append(diags, libricore.Diagnostic{
-					Code:     libricore.DiagOutlineLevelJump,
-					Severity: libricore.SeverityInfo,
-					Line:     h.Line,
-					Params: map[string]string{
-						"from": prevLevel.String(),
-						"to":   h.Level.String(),
-					},
-				})
-			}
+		if isIllegalLevelJump(prevLevel, h.Level, hasVol) {
+			diags = append(diags, libricore.Diagnostic{
+				Code:     libricore.DiagOutlineLevelJump,
+				Severity: libricore.SeverityInfo,
+				Line:     h.Line,
+				Params: map[string]string{
+					"from": prevLevel.String(),
+					"to":   h.Level.String(),
+				},
+			})
 		}
 		prevLevel = h.Level
 	}

@@ -170,6 +170,7 @@ func (m *Manager) RevertChapter(bookID, chapterID string) (ChapterMutationResult
 	prevTitle := ch.Title
 	if titleChanged {
 		ch.Title = ch.OriginalDisplay
+		refreshChapterOrdinal(ch)
 	}
 	if bodyChanged {
 		baseText, _, err := readBaselineAndCurrent(dir, chapterID)
@@ -186,7 +187,7 @@ func (m *Manager) RevertChapter(bookID, chapterID string) (ChapterMutationResult
 	ch.Runes = max(0, ch.Runes-utf8.RuneCountInString(prevTitle)+utf8.RuneCountInString(ch.Title))
 	ch.Edited = isChapterModified(*ch)
 	ch.UpdatedAt = now
-	if err := persistBookMetadataLocked(dir, &state, now); err != nil {
+	if err := persistBookMetadataLocked(dir, &state, ch.ID, now); err != nil {
 		return ChapterMutationResult{}, err
 	}
 	return ChapterMutationResult{Book: state.Book, Chapter: *ch}, nil
@@ -271,10 +272,13 @@ func commitChapterBodyLocked(dir string, state *BookState, ch *ChapterEntry, bod
 	ch.Edited = isChapterModified(*ch)
 	ch.UpdatedAt = now
 	cleanupBaselineIfUnmodified(dir, *ch)
-	return persistBookMetadataLocked(dir, state, now)
+	return persistBookMetadataLocked(dir, state, ch.ID, now)
 }
 
-func persistBookMetadataLocked(dir string, state *BookState, now string) error {
+func persistBookMetadataLocked(dir string, state *BookState, chapterID string, now string) error {
+	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+		bodyCheckedIDs: idSet(chapterID),
+	})
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now

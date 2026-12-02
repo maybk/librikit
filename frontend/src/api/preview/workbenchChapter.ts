@@ -17,6 +17,7 @@ import {
   type PreviewBookRecord,
 } from './fixtures/bookFixture'
 import { comparePreviewText, revertPreviewHunk } from './previewDiff'
+import { refreshPreviewDiagnostics, syncPreviewChapterOrdinal } from './workbenchDiagnostics'
 
 const MAX_EDIT_BYTES = 512 * 1024
 const MAX_EDIT_LINES = 10_000
@@ -117,7 +118,10 @@ export function savePreviewChapterContent(
       rec.baselines.set(chapterId, prevBody)
     }
   }
-  if (titleChanged) ch.title = nextTitle
+  if (titleChanged) {
+    ch.title = nextTitle
+    syncPreviewChapterOrdinal(ch, true)
+  }
   if (bodyChanged) {
     rec.bodies.set(chapterId, norm)
     ch.lines = countLines(norm)
@@ -128,6 +132,7 @@ export function savePreviewChapterContent(
   const now = new Date().toISOString()
   ch.runes = countRunes(norm) + (ch.hasTitleLine ? countRunes(ch.title) : 0)
   ch.updatedAt = now
+  refreshPreviewDiagnostics(rec, new Set([chapterId]))
   rec.book.stats = recomputeStats(
     rec.outline,
     rec.book.stats.cleanAppliedCount,
@@ -146,7 +151,12 @@ export function editPreviewChapterMeta(
 ): ChapterMutationResult {
   const ch = rec.outline.chapters.find((c) => c.id === chapterId)
   if (!ch) throw new Error(JSON.stringify({ code: 'not_found' }))
-  if (title !== null && title.trim()) ch.title = title.trim()
+  const nextTitle = title !== null ? title.trim() : ''
+  const titleChanged = Boolean(nextTitle && nextTitle !== ch.title)
+  if (titleChanged) {
+    ch.title = nextTitle
+    syncPreviewChapterOrdinal(ch, true)
+  }
   const levelChanged = level !== null && level !== ch.level
   if (level !== null) ch.level = level
   syncChapterBaseline(rec, ch)
@@ -154,6 +164,7 @@ export function editPreviewChapterMeta(
   const now = new Date().toISOString()
   ch.runes = countRunes(body) + (ch.hasTitleLine ? countRunes(ch.title) : 0)
   ch.updatedAt = now
+  refreshPreviewDiagnostics(rec, new Set([chapterId]))
   rec.book.stats = recomputeStats(
     rec.outline,
     rec.book.stats.cleanAppliedCount,
@@ -224,6 +235,7 @@ export function revertPreviewChapterHunk(
   syncChapterBaseline(rec, ch)
   const now = new Date().toISOString()
   ch.updatedAt = now
+  refreshPreviewDiagnostics(rec)
   rec.book.stats = recomputeStats(
     rec.outline,
     rec.book.stats.cleanAppliedCount,
@@ -256,6 +268,7 @@ export function revertPreviewChapter(
   }
   if (ch.hasTitleLine && ch.originalDisplay && ch.title !== ch.originalDisplay) {
     ch.title = ch.originalDisplay
+    syncPreviewChapterOrdinal(ch, true)
     changed = true
   }
   if (!changed && !ch.edited) {
@@ -266,6 +279,7 @@ export function revertPreviewChapter(
   const now = new Date().toISOString()
   ch.runes = countRunes(body) + (ch.hasTitleLine ? countRunes(ch.title) : 0)
   ch.updatedAt = now
+  refreshPreviewDiagnostics(rec)
   rec.book.stats = recomputeStats(
     rec.outline,
     rec.book.stats.cleanAppliedCount,

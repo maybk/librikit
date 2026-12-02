@@ -18,10 +18,11 @@ const props = withDefaults(
     recipes: readonly PresetItem[]
     selectedRecipeId: string
     diagnosticsCount: number
+    hasDiagnosticErrors?: boolean
     diagnosticsOpen: boolean
     busy?: boolean
   }>(),
-  { busy: false },
+  { hasDiagnosticErrors: undefined, busy: false },
 )
 
 const emit = defineEmits<{
@@ -39,7 +40,9 @@ const recipeOptions = computed<SelectOption[]>(() => [
   })),
 ])
 
-const hasErrors = computed(() => props.book.diagnostics.some((d) => d.severity === 'error'))
+const hasErrors = computed(
+  () => props.hasDiagnosticErrors ?? props.book.diagnostics.some((d) => d.severity === 'error'),
+)
 
 const hasBookChanges = computed(
   () =>

@@ -105,6 +105,15 @@ func (m *Manager) SplitChapter(
 	now := m.nowRFC3339()
 	leftSHA := storage.SHA256Hex(leftBytes)
 	rightSHA := storage.SHA256Hex(rightBytes)
+	if orig.Kind == libricore.NodeFullText {
+		orig.Kind = libricore.NodeFrontMatter
+		orig.Title = ""
+		orig.RawTitle = ""
+		orig.OriginalDisplay = ""
+		orig.HasTitleLine = false
+		orig.Ordinal = nil
+		orig.OrdinalEnd = nil
+	}
 	orig.Runes = countChapterRunes(orig.Title, orig.HasTitleLine, leftBody)
 	orig.Lines = len(leftLines)
 	orig.Bytes = int64(len(leftBytes))
@@ -133,12 +142,17 @@ func (m *Manager) SplitChapter(
 		Cleaned:         orig.Cleaned,
 		UpdatedAt:       now,
 	}
+	refreshChapterOrdinal(&rightEntry)
 
 	nextChapters := make([]ChapterEntry, 0, len(state.Outline.Chapters)+1)
 	nextChapters = append(nextChapters, state.Outline.Chapters[:idx]...)
 	nextChapters = append(nextChapters, orig, rightEntry)
 	nextChapters = append(nextChapters, state.Outline.Chapters[idx+1:]...)
 	state.Outline.Chapters = nextChapters
+	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+		touchedIDs:     idSet(orig.ID, newID),
+		bodyCheckedIDs: idSet(orig.ID, newID),
+	})
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, true)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
@@ -292,10 +306,14 @@ func (m *Manager) mergeChaptersLocked(bookID string, chapterIDs []string, title 
 	if nextTitle == "" {
 		nextTitle = host.Title
 	}
+	titleRenamed := nextTitle != host.Title
 	now := m.nowRFC3339()
 	mergedSHA := storage.SHA256Hex(mergedBytes)
 	host.Title = nextTitle
 	host.OriginalDisplay = nextTitle
+	if titleRenamed {
+		refreshChapterOrdinal(&host)
+	}
 	host.Runes = countChapterRunes(host.Title, host.HasTitleLine, mergedBody)
 	host.Lines = countTextLines(mergedBody)
 	host.Bytes = int64(len(mergedBytes))
@@ -311,6 +329,10 @@ func (m *Manager) mergeChaptersLocked(bookID string, chapterIDs []string, title 
 	nextChapters = append(nextChapters, state.Outline.Chapters[lastIdx+1:]...)
 
 	state.Outline.Chapters = nextChapters
+	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+		touchedIDs:     idSet(host.ID),
+		bodyCheckedIDs: idSet(host.ID),
+	})
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, true)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now

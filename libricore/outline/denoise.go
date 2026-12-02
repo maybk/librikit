@@ -2,14 +2,11 @@ package outline
 
 import (
 	"io"
-	"strconv"
 	"strings"
 
 	"librikit/libricore"
 	"librikit/libricore/textio"
 )
-
-const tinyChapterRuneThreshold = 50
 
 var (
 	authorNoteTitleKeywords = []string{
@@ -26,7 +23,7 @@ var (
 	dialogueMarkers = []string{"“", "”", "「", "」", "『", "』", "说道", "问道", "答道", "笑道", "喊道", "低声"}
 )
 
-// denoiseAndDiagnose 执行一致性去噪与章节质量诊断：仅标记置信度与产出诊断，绝不自动删除内容。
+// denoiseAndDiagnose 执行一致性去噪与章节质量诊断：复用 audit.go 单一规则源并补跑正文前几行作者感言启发式。
 func denoiseAndDiagnose(
 	doc *textio.Document,
 	reader io.ReaderAt,
@@ -34,62 +31,70 @@ func denoiseAndDiagnose(
 	skeletons map[string]string,
 	winnerRuleID string,
 ) []libricore.Diagnostic {
+	auditEntries := make([]AuditEntry, len(nodes))
+	for i, n := range nodes {
+		auditEntries[i] = AuditEntry{
+			ID:           n.ID,
+			Kind:         n.Kind,
+			Title:        n.Title.Display,
+			RawTitle:     n.Title.Raw,
+			Skeleton:     skeletons[n.ID],
+			Ordinal:      n.Title.Ordinal,
+			OrdinalEnd:   n.Title.OrdinalEnd,
+			Level:        n.Level,
+			HasTitleLine: n.Title.Line >= 0,
+			Line:         n.Title.Line,
+			Runes:        n.Runes,
+			RuleID:       n.RuleID,
+		}
+	}
+
 	var diags []libricore.Diagnostic
 
-	// 1. 一致性去噪：夹在相邻连续编号之间且骨架不一致的章级标题视为疑似误判。
-	chapterIndices := make([]int, 0, len(nodes))
-	for i, n := range nodes {
-		if n.Kind == libricore.NodeHeading && n.Level == libricore.LevelChapter {
-			chapterIndices = append(chapterIndices, i)
+	// 1. 一致性去噪：夹在相邻连续编号之间且骨架不一致的章级标题降权并产出诊断。
+	for _, curIdx := range suspiciousChapterIndices(auditEntries) {
+		if nodes[curIdx].Confidence > 0.4 {
+			nodes[curIdx].Confidence = 0.4
 		}
-	}
-	for k := 1; k+1 < len(chapterIndices); k++ {
-		prevIdx := chapterIndices[k-1]
-		curIdx := chapterIndices[k]
-		nextIdx := chapterIndices[k+1]
-
-		prevOrd := nodes[prevIdx].Title.Ordinal
-		nextOrd := nodes[nextIdx].Title.Ordinal
-		if prevOrd == nil || nextOrd == nil {
-			continue
-		}
-		prevEnd := headingEndOrdinal(prevOrd, nodes[prevIdx].Title.OrdinalEnd)
-		if *nextOrd != prevEnd+1 {
-			continue
-		}
-		prevSkel := skeletons[nodes[prevIdx].ID]
-		nextSkel := skeletons[nodes[nextIdx].ID]
-		curSkel := skeletons[nodes[curIdx].ID]
-		if prevSkel != "" && prevSkel == nextSkel && curSkel != prevSkel {
-			if nodes[curIdx].Confidence > 0.4 {
-				nodes[curIdx].Confidence = 0.4
-			}
-			diags = append(diags, libricore.Diagnostic{
-				Code:     libricore.DiagOutlineSuspiciousTitle,
-				Severity: libricore.SeverityWarning,
-				NodeID:   nodes[curIdx].ID,
-				Line:     nodes[curIdx].Title.Line,
-				Params: map[string]string{
-					"title": nodes[curIdx].Title.Display,
-					"rule":  firstNonEmpty(nodes[curIdx].RuleID, winnerRuleID),
-				},
-			})
-		}
+		diags = append(diags, libricore.Diagnostic{
+			Code:     libricore.DiagOutlineSuspiciousTitle,
+			Severity: libricore.SeverityWarning,
+			NodeID:   nodes[curIdx].ID,
+			Line:     nodes[curIdx].Title.Line,
+			Params: map[string]string{
+				"title": nodes[curIdx].Title.Display,
+				"rule":  firstNonEmpty(nodes[curIdx].RuleID, winnerRuleID),
+			},
+		})
 	}
 
-	// 2. 相邻重名、正文过短与疑似作者感言检测。
-	var prevTitle string
+	// 2. 复用统一结构质量审计（相邻重名、极短章节与标题型作者感言）。
+	qualityDiags := auditChapterQuality(auditEntries)
+	diags = append(diags, qualityDiags...)
+
+	// 3. 补跑正文前若干非空行的作者感言启发式（跳过已被标题关键词命中的节点）。
+	titleAuthorNotes := make(map[string]struct{})
+	for _, d := range qualityDiags {
+		if d.Code == libricore.DiagOutlineAuthorNote && d.NodeID != "" {
+			titleAuthorNotes[d.NodeID] = struct{}{}
+		}
+	}
 	for i := range nodes {
 		n := &nodes[i]
 		if n.Kind == libricore.NodeFrontMatter || n.Kind == libricore.NodeFullText {
 			continue
 		}
-
-		// 相邻标题完全相同。
-		if n.Title.Display != "" && n.Title.Display == prevTitle {
+		if n.Kind == libricore.NodeHeading && (n.Level == libricore.LevelPart || n.Level == libricore.LevelVolume) {
+			continue
+		}
+		if _, already := titleAuthorNotes[n.ID]; already {
+			continue
+		}
+		bodyRunes := entryBodyRunes(auditEntries[i])
+		if isAuthorNoteBody(doc, reader, *n, bodyRunes) {
 			diags = append(diags, libricore.Diagnostic{
-				Code:     libricore.DiagOutlineDuplicateTitle,
-				Severity: libricore.SeverityWarning,
+				Code:     libricore.DiagOutlineAuthorNote,
+				Severity: libricore.SeverityInfo,
 				NodeID:   n.ID,
 				Line:     n.Title.Line,
 				Params: map[string]string{
@@ -97,64 +102,19 @@ func denoiseAndDiagnose(
 				},
 			})
 		}
-		prevTitle = n.Title.Display
-
-		// 卷/部仅作结构容器，不对其自身空正文报 tiny_chapter。
-		isContainer := n.Kind == libricore.NodeHeading && (n.Level == libricore.LevelPart || n.Level == libricore.LevelVolume)
-		if !isContainer {
-			bodyRunes := estimateBodyRunes(n)
-			if bodyRunes < tinyChapterRuneThreshold {
-				diags = append(diags, libricore.Diagnostic{
-					Code:     libricore.DiagOutlineTinyChapter,
-					Severity: libricore.SeverityInfo,
-					NodeID:   n.ID,
-					Line:     n.Title.Line,
-					Params: map[string]string{
-						"runes": strconv.Itoa(bodyRunes),
-					},
-				})
-			}
-
-			if isAuthorNote(doc, reader, *n, bodyRunes) {
-				diags = append(diags, libricore.Diagnostic{
-					Code:     libricore.DiagOutlineAuthorNote,
-					Severity: libricore.SeverityInfo,
-					NodeID:   n.ID,
-					Line:     n.Title.Line,
-					Params: map[string]string{
-						"title": n.Title.Display,
-					},
-				})
-			}
-		}
 	}
 
 	return diags
 }
 
-func estimateBodyRunes(n *libricore.Node) int {
-	titleRunes := len([]rune(strings.ReplaceAll(n.Title.Display, " ", "")))
-	if n.Runes <= titleRunes {
-		return 0
-	}
-	return n.Runes - titleRunes
-}
-
-func isAuthorNote(doc *textio.Document, reader io.ReaderAt, n libricore.Node, bodyRunes int) bool {
-	title := n.Title.Display
-	for _, kw := range authorNoteTitleKeywords {
-		if strings.Contains(title, kw) {
-			return true
-		}
-	}
-	if bodyRunes > 400 || n.Title.Line < 0 {
+func isAuthorNoteBody(doc *textio.Document, reader io.ReaderAt, n libricore.Node, bodyRunes int) bool {
+	if bodyRunes > AuthorNoteMaxBodyRunes || n.Title.Line < 0 {
 		return false
 	}
 
-	// 读取正文前 6 行非空内容评估作者感言结构分。
 	var sb strings.Builder
 	collected := 0
-	for lineNo := n.Title.Line + 1; lineNo <= n.Range.EndLine && collected < 6; lineNo++ {
+	for lineNo := n.Title.Line + 1; lineNo <= n.Range.EndLine && collected < AuthorNoteHeadLines; lineNo++ {
 		ln, ok := doc.Line(lineNo)
 		if !ok || ln.Blank {
 			continue
@@ -167,25 +127,7 @@ func isAuthorNote(doc *textio.Document, reader io.ReaderAt, n libricore.Node, bo
 		sb.WriteByte('\n')
 		collected++
 	}
-	head := sb.String()
-	if head == "" {
-		return false
-	}
-
-	score := 0.0
-	if bodyRunes < 300 {
-		score += 0.4
-	}
-	if bodyRunes < 120 {
-		score += 0.15
-	}
-	if !containsAny(head, dialogueMarkers) {
-		score += 0.2
-	}
-	if containsAny(head, metaFirstPersonTokens) && containsAny(head, metaContextTokens) {
-		score += 0.35
-	}
-	return score >= 0.8
+	return IsAuthorNoteHead(sb.String(), bodyRunes)
 }
 
 func containsAny(s string, tokens []string) bool {

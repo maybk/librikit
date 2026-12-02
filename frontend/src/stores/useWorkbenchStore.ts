@@ -170,19 +170,25 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     void preview.loadOutputPreview(state.recipe.value, target)
   }
 
-  const jumpToChapterLine = (chapterId: string, line: number) => {
+  const jumpToChapterLine = (chapterId: string, line: number | null = null) => {
     diffFlow.closeChapterDiff()
     preview.previewMode.value = 'source'
     if (editorFlow.contentMode.value === 'edit') {
       void editorFlow.setContentMode('raw')
     }
-    chaptersFlow.selectChapter(chapterId, line)
+    const targetLine = line !== null && line >= 0 ? line : null
+    chaptersFlow.selectChapter(chapterId, targetLine)
+    state.requestOutlineReveal(chapterId, { align: 'center', clearSearch: true })
   }
 
   const ignoreDiagnosticCode = (code: string) => {
     if (!state.ignoredDiagnosticCodes.value.includes(code)) {
       state.ignoredDiagnosticCodes.value = [...state.ignoredDiagnosticCodes.value, code]
     }
+  }
+
+  const restoreIgnoredDiagnostics = () => {
+    state.ignoredDiagnosticCodes.value = []
   }
 
   const toggleStepPanel = () => {
@@ -225,6 +231,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     chapterDiffLoading: diffFlow.chapterDiffLoading,
     chapterDiffReverting: diffFlow.chapterDiffReverting,
     highlightLine: state.highlightLine,
+    outlineRevealRequest: state.outlineRevealRequest,
     batchSelectMode: state.batchSelectMode,
     books: libraryFlow.books,
     isImporting: libraryFlow.isImporting,
@@ -297,6 +304,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     saveCurrentAsRecipe: bookFlow.saveCurrentAsRecipe,
     executeExport: bookFlow.executeExport,
     ignoreDiagnosticCode,
+    restoreIgnoredDiagnostics,
     toggleStepPanel,
   }
 })

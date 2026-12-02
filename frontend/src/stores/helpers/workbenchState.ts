@@ -6,6 +6,7 @@ import type {
   BookManifest,
   BookState,
   ChapterMutationResult,
+  OutlineRevealRequest,
   PlanPreview,
 } from '@/types/workbench'
 import { validateRecipeDraft } from '@/validate/recipe'
@@ -22,6 +23,8 @@ export function createWorkbenchState(onManifestAccepted: (manifest: BookManifest
   const cleanReport = ref<BookCleanReport | null>(null)
   const ignoredDiagnosticCodes = ref<string[]>([])
   const highlightLine = ref<number | null>(null)
+  const outlineRevealRequest = ref<OutlineRevealRequest | null>(null)
+  let outlineRevealSeq = 0
   const diagnosticsOpen = ref(false)
   const batchSelectMode = ref(false)
   const isOpening = ref(false)
@@ -95,6 +98,23 @@ export function createWorkbenchState(onManifestAccepted: (manifest: BookManifest
     return true
   }
 
+  const requestOutlineReveal = (
+    chapterId: string,
+    opts: { align?: 'auto' | 'center'; clearSearch?: boolean } = {},
+  ) => {
+    outlineRevealSeq += 1
+    outlineRevealRequest.value = {
+      seq: outlineRevealSeq,
+      chapterId,
+      align: opts.align ?? 'auto',
+      clearSearch: opts.clearSearch,
+    }
+  }
+
+  const clearOutlineReveal = () => {
+    outlineRevealRequest.value = null
+  }
+
   return {
     bookState,
     recipe,
@@ -106,6 +126,7 @@ export function createWorkbenchState(onManifestAccepted: (manifest: BookManifest
     cleanReport,
     ignoredDiagnosticCodes,
     highlightLine,
+    outlineRevealRequest,
     diagnosticsOpen,
     batchSelectMode,
     isOpening,
@@ -117,6 +138,8 @@ export function createWorkbenchState(onManifestAccepted: (manifest: BookManifest
     isCurrent,
     acceptBookState,
     acceptChapterMutation,
+    requestOutlineReveal,
+    clearOutlineReveal,
   }
 }
 

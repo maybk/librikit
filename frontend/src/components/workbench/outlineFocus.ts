@@ -1,7 +1,7 @@
-import { nextTick, type Ref } from 'vue'
+import { nextTick, watch, type Ref } from 'vue'
 import type { Virtualizer } from '@tanstack/vue-virtual'
 import { findNextDiagnosticChapterId } from '@/domain/workbench'
-import type { ChapterEntry, Diagnostic } from '@/types/workbench'
+import type { ChapterEntry, Diagnostic, OutlineRevealRequest } from '@/types/workbench'
 
 export const OUTLINE_SELECT_ATTR = 'data-outline-select'
 
@@ -16,8 +16,10 @@ export interface OutlineKeyContext {
   showBatchBar: boolean
 }
 
+export type OutlineScrollAlign = 'auto' | 'center'
+
 export type OutlineKeyAction =
-  | { type: 'select'; id: string }
+  | { type: 'select'; id: string; align?: OutlineScrollAlign }
   | { type: 'focus'; id: string }
   | { type: 'range-select'; id: string }
   | { type: 'toggle-multi'; id: string }
@@ -113,15 +115,15 @@ export function resolveOutlineKeyAction(
       direction,
     )
     if (!nextId) return null
-    return { type: 'select', id: nextId }
+    return { type: 'select', id: nextId, align: 'center' }
   }
 
   return null
 }
 
 export interface OutlineKeyHandlers {
-  selectAndFocus: (id: string) => void
-  focusRow: (id: string) => Promise<void>
+  selectAndFocus: (id: string, align?: OutlineScrollAlign) => void
+  focusRow: (id: string, align?: OutlineScrollAlign) => Promise<void>
   rangeSelect: (id: string) => void
   toggleMulti: (id: string) => void
   clearMulti: () => void
@@ -137,7 +139,7 @@ export function dispatchOutlineKeyAction(
 ) {
   switch (action.type) {
     case 'select':
-      handlers.selectAndFocus(action.id)
+      handlers.selectAndFocus(action.id, action.align)
       return
     case 'focus':
       void handlers.focusRow(action.id)
@@ -161,20 +163,36 @@ export function dispatchOutlineKeyAction(
   }
 }
 
-/** 管理虚拟化章节目录的滚动定位与键盘焦点恢复。 */
+/** 管理虚拟化章节目录的滚动定位、外部显式跳转跟随与键盘焦点恢复。 */
 export function useOutlineFocus(
   scrollElement: Readonly<Ref<HTMLElement | null>>,
   virtualizer: Readonly<Ref<Virtualizer<HTMLElement, Element>>>,
   chapters: Readonly<Ref<readonly ChapterEntry[]>>,
   selectChapter: (id: string) => void,
+  revealOpts?: {
+    allChapters: Readonly<Ref<readonly ChapterEntry[]>>
+    selectedChapterId: Readonly<Ref<string | null>>
+    revealRequest: Readonly<Ref<OutlineRevealRequest | null>>
+    query: Ref<string>
+  },
 ) {
   let focusRequest = 0
+  let revealRequestToken = 0
+  let lastRevealSeq = 0
+  let lastInternalSelectId: string | null = null
 
-  const focusRow = async (id: string) => {
+  const scrollToChapter = (id: string, align: OutlineScrollAlign = 'auto') => {
+    const index = chapters.value.findIndex((chapter) => chapter.id === id)
+    if (index < 0) return false
+    virtualizer.value.scrollToIndex(index, { align })
+    return true
+  }
+
+  const focusRow = async (id: string, align: OutlineScrollAlign = 'auto') => {
     const index = chapters.value.findIndex((chapter) => chapter.id === id)
     if (index < 0) return
     const request = ++focusRequest
-    virtualizer.value.scrollToIndex(index)
+    virtualizer.value.scrollToIndex(index, { align })
     await nextTick()
     if (request !== focusRequest) return
     const list = scrollElement.value
@@ -183,9 +201,46 @@ export function useOutlineFocus(
     target?.focus({ preventScroll: true })
   }
 
-  const selectAndFocus = (id: string) => {
+  const selectAndFocus = (id: string, align: OutlineScrollAlign = 'auto') => {
+    lastInternalSelectId = id
     selectChapter(id)
-    void focusRow(id)
+    void focusRow(id, align)
+  }
+
+  if (revealOpts) {
+    watch(
+      [() => revealOpts.revealRequest.value, () => revealOpts.selectedChapterId.value] as const,
+      async ([req, nextId], [, prevId]) => {
+        if (req && req.seq !== lastRevealSeq) {
+          lastRevealSeq = req.seq
+          lastInternalSelectId = null
+          const token = ++revealRequestToken
+          if (
+            req.clearSearch &&
+            revealOpts.query.value.trim() !== '' &&
+            !chapters.value.some((c) => c.id === req.chapterId) &&
+            revealOpts.allChapters.value.some((c) => c.id === req.chapterId)
+          ) {
+            revealOpts.query.value = ''
+          }
+          await nextTick()
+          if (token !== revealRequestToken) return
+          scrollToChapter(req.chapterId, req.align)
+          return
+        }
+
+        if (!nextId || nextId === prevId) return
+        if (lastInternalSelectId === nextId) {
+          lastInternalSelectId = null
+          return
+        }
+        const token = ++revealRequestToken
+        await nextTick()
+        if (token !== revealRequestToken || revealOpts.selectedChapterId.value !== nextId) return
+        scrollToChapter(nextId, 'auto')
+      },
+      { flush: 'post' },
+    )
   }
 
   return { focusRow, selectAndFocus }

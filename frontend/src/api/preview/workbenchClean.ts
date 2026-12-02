@@ -14,6 +14,7 @@ import {
   simpleHash,
   type PreviewBookRecord,
 } from './fixtures/bookFixture'
+import { refreshPreviewDiagnostics } from './workbenchDiagnostics'
 
 const AD_PATTERN = /(最新章节|免费阅读|www\.|http:\/\/|https:\/\/|求月票)/i
 
@@ -163,6 +164,7 @@ export function applyPreviewClean(
       ch.edited = false
       rec.baselines.delete(ch.id)
     }
+    refreshPreviewDiagnostics(rec)
     rec.book.stats = recomputeStats(
       rec.outline,
       rec.book.stats.cleanAppliedCount + 1,

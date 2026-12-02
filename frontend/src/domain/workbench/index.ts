@@ -13,6 +13,7 @@ export {
 export {
   buildChapterSeverityMap,
   collectSuspiciousChapterIds,
+  filterActiveDiagnostics,
   findNextDiagnosticChapterId,
   groupDiagnostics,
   type DiagnosticGroup,

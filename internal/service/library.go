@@ -97,12 +97,9 @@ func (s *Service) DeleteBook(bookID string) error {
 	return s.libraryMgr.DeleteBook(bookID)
 }
 
-// OpenBook 打开受管书籍，刷新最近打开时间并装配其已保存配方（或默认配方）。
+// OpenBook 打开受管书籍，刷新最近打开时间、自动收敛历史诊断并装配已保存配方（或默认配方）。
 func (s *Service) OpenBook(_ context.Context, bookID string) (BookSessionSnapshot, error) {
-	if _, err := s.libraryMgr.TouchLastOpened(bookID); err != nil {
-		return BookSessionSnapshot{}, err
-	}
-	state, err := s.libraryMgr.GetBookState(bookID)
+	state, err := s.libraryMgr.OpenBook(bookID)
 	if err != nil {
 		return BookSessionSnapshot{}, err
 	}

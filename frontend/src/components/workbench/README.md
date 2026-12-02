@@ -11,7 +11,7 @@
 - `AddBookDialog.vue`：添加书籍弹窗，支持选择本地文件后自动清洗书名并提取作者，导入受管书库并停留在首页。
 - `BookEditDialog.vue`：编辑单本受管书籍书名、作者与题材分类的弹窗。
 - `EncodingPicker.vue`：编码置信度徽标与手动切换编码弹层。
-- `DiagnosticsPanel.vue`：按类别分组的结构诊断面板，支持跳转、忽略与批量并入上一章。
+- `DiagnosticsPanel.vue`：按类别分组的结构诊断面板，支持章节定位、展开收起、跳转、忽略/恢复及批量并入上一章。
 - `OutlineHeaderBar.vue`：目录树顶栏，承载标题、批量勾选切换、章节搜索框与多选操作条。
 - `OutlineBatchActions.vue`：目录多选状态条，提供取消多选、相邻章合并与受保护批量删章操作。
 - `OutlineFooterBar.vue`：目录树底栏，展示章节/均字数统计与本书回收站入口按钮。

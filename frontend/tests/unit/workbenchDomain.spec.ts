@@ -9,6 +9,7 @@ import {
   createDefaultRecipe,
   createPresetDraft,
   defaultNamingTemplateForSplit,
+  filterActiveDiagnostics,
   findNextDiagnosticChapterId,
   groupDiagnostics,
   renderNamingExample,
@@ -158,6 +159,7 @@ describe('workbench domain & validation', () => {
     ]
     const groups = groupDiagnostics(diags, new Set())
     expect(groups.map((g) => g.code)).toEqual(['outline.ordinal_gap', 'outline.suspicious_title'])
+    expect(filterActiveDiagnostics(diags, new Set(['outline.ordinal_gap']))).toHaveLength(1)
     expect(findNextDiagnosticChapterId(sampleChapters, diags, 'ch-1', 1)).toBe('ch-2')
     expect(findNextDiagnosticChapterId(sampleChapters, diags, 'ch-2', 1)).toBe('ch-3')
     expect(findNextDiagnosticChapterId(sampleChapters, diags, 'ch-2', -1)).toBe('ch-3')

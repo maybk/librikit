@@ -357,4 +357,55 @@ describe('useWorkbenchStore (managed library, chapter editing, trash & clean)', 
       restoreSpy.mockRestore()
     }
   })
+
+  it('reveals outline on diagnostic jumps, clamps out-of-range lines, refreshes diagnostics on attach, and restores ignored codes', async () => {
+    const store = useWorkbenchStore()
+    await store.loadMetadata()
+    expect(await store.openBook(BOOK_SANGUO_ID)).toBe(true)
+    await flushPromises()
+
+    // Jumping to a chapter-level diagnostic requests centered outline reveal with search clearing and no highlight line.
+    store.jumpToChapterLine('ch-suspicious', null)
+    await flushPromises()
+    expect(store.selectedChapterId).toBe('ch-suspicious')
+    expect(store.highlightLine).toBeNull()
+    expect(store.outlineRevealRequest).toMatchObject({
+      chapterId: 'ch-suspicious',
+      align: 'center',
+      clearSearch: true,
+    })
+    const firstSeq = store.outlineRevealRequest!.seq
+
+    // Jumping with an out-of-range line clamps safely instead of returning an empty chapter window.
+    store.jumpToChapterLine('ch-2', 99999)
+    await flushPromises()
+    expect(store.previewLines.length).toBeGreaterThan(0)
+    expect(store.outlineRevealRequest!.seq).toBeGreaterThan(firstSeq)
+
+    // Attaching the suspicious chapter immediately clears its diagnostics with zero dangling nodeIds.
+    expect(
+      store.activeBook?.diagnostics.some(
+        (d) => d.code === 'outline.suspicious_title' && d.nodeId === 'ch-suspicious',
+      ),
+    ).toBe(true)
+    expect(await store.attachChapter('ch-suspicious', 'previous')).toBe(true)
+    await flushPromises()
+    const validIds = new Set(store.chapters.map((c) => c.id))
+    for (const d of store.activeBook?.diagnostics ?? []) {
+      expect(d.line).toBe(-1)
+      if (d.nodeId) expect(validIds.has(d.nodeId)).toBe(true)
+    }
+    expect(store.activeBook?.diagnostics.some((d) => d.code === 'outline.suspicious_title')).toBe(
+      false,
+    )
+    expect(store.activeBook?.diagnostics.some((d) => d.code === 'outline.ordinal_reorder')).toBe(
+      false,
+    )
+
+    // Ignoring and restoring diagnostic categories updates state cleanly.
+    store.ignoreDiagnosticCode('outline.ordinal_gap')
+    expect(store.ignoredDiagnosticCodes).toEqual(['outline.ordinal_gap'])
+    store.restoreIgnoredDiagnostics()
+    expect(store.ignoredDiagnosticCodes).toEqual([])
+  })
 })

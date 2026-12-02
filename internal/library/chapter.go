@@ -200,6 +200,7 @@ func (m *Manager) SaveChapterContent(
 		nextTitle := strings.TrimSpace(*title)
 		if nextTitle != "" && nextTitle != ch.Title {
 			ch.Title = nextTitle
+			refreshChapterOrdinal(ch)
 			titleChanged = true
 		}
 	}
@@ -228,6 +229,10 @@ func (m *Manager) SaveChapterContent(
 	now := m.nowRFC3339()
 	ch.UpdatedAt = now
 
+	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+		touchedIDs:     idSet(chapterID),
+		bodyCheckedIDs: idSet(chapterID),
+	})
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
@@ -279,6 +284,7 @@ func (m *Manager) EditChapterMeta(
 				oldLen = utf8.RuneCountInString(ch.Title)
 			}
 			ch.Title = nextTitle
+			refreshChapterOrdinal(ch)
 			if ch.HasTitleLine {
 				ch.Runes = max(0, ch.Runes-oldLen) + utf8.RuneCountInString(nextTitle)
 			}
@@ -297,6 +303,10 @@ func (m *Manager) EditChapterMeta(
 	now := m.nowRFC3339()
 	ch.Edited = isChapterModified(*ch)
 	ch.UpdatedAt = now
+	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+		touchedIDs:     idSet(chapterID),
+		bodyCheckedIDs: idSet(chapterID),
+	})
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified || levelChanged)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now

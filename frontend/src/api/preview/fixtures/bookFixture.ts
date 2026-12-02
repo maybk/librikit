@@ -23,6 +23,7 @@ export interface PreviewBookRecord {
   baselines: Map<string, string>
   originalChapters: ChapterEntry[]
   originalBodies: Map<string, string>
+  originalDiagnostics: Diagnostic[]
 }
 
 export const PREVIEW_BOOK_LINES: string[] = [
@@ -259,21 +260,21 @@ function buildSeedChapters(now: string): {
       code: 'outline.ordinal_gap',
       severity: 'warning',
       nodeId: 'ch-4',
-      line: 0,
+      line: -1,
       params: { after: '第二章 张翼德怒鞭督邮', before: '第四章 废汉帝陈留践位', missing: '3' },
     },
     {
       code: 'outline.suspicious_title',
       severity: 'warning',
       nodeId: 'ch-suspicious',
-      line: 0,
+      line: -1,
       params: { title: '第三章 他在酒馆里随口提起的一段旧事。' },
     },
     {
       code: 'outline.ordinal_reorder',
-      severity: 'info',
+      severity: 'warning',
       nodeId: 'ch-suspicious',
-      line: 0,
+      line: -1,
       params: { from: '4', to: '3' },
     },
   ]
@@ -370,6 +371,7 @@ export function createPreviewBookRecord(opts: {
     baselines: new Map<string, string>(),
     originalChapters: structuredClone(seeded.chapters),
     originalBodies: new Map(seeded.bodies),
+    originalDiagnostics: structuredClone(seeded.diagnostics),
   }
 }
 

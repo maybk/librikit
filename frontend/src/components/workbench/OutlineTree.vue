@@ -24,6 +24,7 @@ import type {
   AttachDirection,
   ChapterEntry,
   Diagnostic,
+  OutlineRevealRequest,
   PlanPreview,
   TrashedChapter,
 } from '@/types/workbench'
@@ -35,6 +36,7 @@ const props = withDefaults(
     diagnostics: readonly Diagnostic[]
     selectedChapterId: string | null
     selectedChapterIds: readonly string[]
+    revealRequest?: OutlineRevealRequest | null
     batchSelectMode?: boolean
     matchedNodeIds?: ReadonlySet<string> | null
     plan?: PlanPreview | null
@@ -46,6 +48,7 @@ const props = withDefaults(
   }>(),
   {
     trashedChapters: () => [],
+    revealRequest: null,
     batchSelectMode: false,
     matchedNodeIds: null,
     plan: null,
@@ -135,6 +138,12 @@ const { focusRow, selectAndFocus } = useOutlineFocus(
   rowVirtualizer,
   filteredChapters,
   (id) => emit('select', id),
+  {
+    allChapters: toRef(props, 'chapters'),
+    selectedChapterId: toRef(props, 'selectedChapterId'),
+    revealRequest: toRef(props, 'revealRequest'),
+    query,
+  },
 )
 
 const handleKeydown = createOutlineKeydownHandler({

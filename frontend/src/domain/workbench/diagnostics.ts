@@ -12,6 +12,14 @@ const SEVERITY_ORDER: Record<DiagnosticSeverity, number> = {
   info: 2,
 }
 
+export function filterActiveDiagnostics(
+  diagnostics: readonly Diagnostic[],
+  ignoredCodes?: ReadonlySet<string>,
+): Diagnostic[] {
+  if (!ignoredCodes || ignoredCodes.size === 0) return [...diagnostics]
+  return diagnostics.filter((diag) => !ignoredCodes.has(diag.code))
+}
+
 export function groupDiagnostics(
   diagnostics: readonly Diagnostic[],
   ignoredCodes?: ReadonlySet<string>,

@@ -90,6 +90,7 @@ func (m *Manager) DeleteChapters(bookID string, chapterIDs []string) (BookState,
 
 	state.Outline.Chapters = remaining
 	state.Outline.Trash = append(addedTrash, state.Outline.Trash...)
+	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{})
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
@@ -184,9 +185,16 @@ func (m *Manager) RestoreChapters(bookID string, chapterIDs []string) (BookState
 		chapters = slices.Insert(chapters, insertAt, item.ChapterEntry)
 	}
 
+	restoredIDs := make(map[string]struct{}, len(toRestore))
+	for _, item := range toRestore {
+		restoredIDs[item.ID] = struct{}{}
+	}
 	now := m.nowRFC3339()
 	state.Outline.Chapters = chapters
 	state.Outline.Trash = keptTrash
+	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+		bodyCheckedIDs: restoredIDs,
+	})
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
