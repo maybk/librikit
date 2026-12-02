@@ -1,12 +1,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { useWorkbenchSearchShortcuts } from '@/composables/useWorkbenchSearchShortcuts'
 import { filterActiveDiagnostics } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import { usePresetsStore } from '@/stores/usePresetsStore'
 import { useSystemStore } from '@/stores/useSystemStore'
 import { useWorkbenchStore } from '@/stores/useWorkbenchStore'
 import type { HeadingLevel, RecognitionSpec } from '@/types/recipe'
+import type { BookSearchViewState, ChapterFindViewState } from '@/types/search'
 import type {
   ChapterDiffViewState,
   ChapterEditorViewState,
@@ -36,6 +38,21 @@ export function useWorkbenchSession() {
   const handleBeforeUnload = () => {
     if (workbenchStore.isEditorDirty) void workbenchStore.flushPendingEdit()
   }
+
+  useWorkbenchSearchShortcuts({
+    isActiveBookOpen: () => Boolean(workbenchStore.activeBook),
+    isEditingChapter: () =>
+      workbenchStore.previewMode === 'source' &&
+      workbenchStore.contentMode === 'edit' &&
+      !workbenchStore.chapterDiffOpen,
+    canOpenChapterFind: () =>
+      Boolean(workbenchStore.selectedChapter) &&
+      workbenchStore.previewMode === 'source' &&
+      workbenchStore.contentMode !== 'edit' &&
+      !workbenchStore.chapterDiffOpen,
+    openBookSearch: (initialQuery) => workbenchStore.openBookSearch(initialQuery),
+    openChapterFind: (initialQuery) => workbenchStore.openChapterFind(initialQuery),
+  })
 
   onMounted(async () => {
     window.addEventListener('beforeunload', handleBeforeUnload)
@@ -116,7 +133,35 @@ export function useWorkbenchSession() {
     truncated: workbenchStore.previewTruncated,
     loading: workbenchStore.previewLoading,
     loadingMore: workbenchStore.previewLoadingMore,
+    loadMoreError: workbenchStore.previewLoadMoreError,
+    autoLoadCapped: workbenchStore.previewAutoLoadCapped,
     highlightLine: workbenchStore.highlightLine,
+    highlightSeq: workbenchStore.highlightSeq,
+  }))
+
+  const bookSearchViewState = computed<BookSearchViewState>(() => ({
+    query: workbenchStore.bookSearchQuery,
+    matchCase: workbenchStore.bookSearchMatchCase,
+    regex: workbenchStore.bookSearchRegex,
+    loading: workbenchStore.bookSearchLoading,
+    error: workbenchStore.bookSearchError,
+    result: workbenchStore.bookSearchResult,
+    activeMatchKey: workbenchStore.activeBookSearchMatchKey,
+    collapsedChapterIds: workbenchStore.bookSearchCollapsedIds,
+    focusSeq: workbenchStore.bookSearchFocusSeq,
+  }))
+
+  const chapterFindViewState = computed<ChapterFindViewState>(() => ({
+    open: workbenchStore.chapterFindOpen,
+    query: workbenchStore.chapterFindQuery,
+    matchCase: workbenchStore.chapterFindMatchCase,
+    regex: workbenchStore.chapterFindRegex,
+    loading: workbenchStore.chapterFindLoading,
+    error: workbenchStore.chapterFindError,
+    currentIndex: workbenchStore.chapterFindIndex,
+    totalCount: workbenchStore.chapterFindMatches.length,
+    truncated: workbenchStore.chapterFindTruncated,
+    focusSeq: workbenchStore.chapterFindFocusSeq,
   }))
 
   const editorViewState = computed<ChapterEditorViewState>(() => ({
@@ -271,6 +316,8 @@ export function useWorkbenchSession() {
     canPrevChapter,
     canNextChapter,
     sourceWindowViewState,
+    bookSearchViewState,
+    chapterFindViewState,
     editorViewState,
     chapterDiffViewState,
     outputPreviewViewState,

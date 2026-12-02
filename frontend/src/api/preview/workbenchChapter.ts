@@ -40,8 +40,8 @@ export function readPreviewChapterWindow(
   rec: PreviewBookRecord,
   chapterId: string,
   fromLine: number,
-  maxLines = 400,
-  maxBytes = 256 * 1024,
+  maxLines = 10_000,
+  maxBytes = 1024 * 1024,
 ): ChapterWindow {
   const body = rec.bodies.get(chapterId)
   if (body === undefined) throw new Error(JSON.stringify({ code: 'not_found' }))

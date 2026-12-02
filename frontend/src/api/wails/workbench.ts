@@ -2,6 +2,7 @@ import * as WorkbenchAPI from '@bindings/librikit/internal/api/workbenchapi'
 import { Events } from '@wailsio/runtime'
 import type { WorkbenchPort } from '@/api/ports'
 import type { CleanSpec, HeadingLevel, Recipe, RecognitionSpec } from '@/types/recipe'
+import type { BookSearchRequest, BookSearchResult } from '@/types/search'
 import type {
   ApplyCleanResult,
   AttachDirection,
@@ -46,12 +47,14 @@ import {
   normalizeApplyCleanResult,
   normalizeBookCleanReport,
   normalizeBookPlanResult,
+  normalizeBookSearchResult,
   normalizeBookSessionSnapshot,
   normalizeBuiltinCleanDef,
   normalizeChapterDiff,
   normalizeChapterMutationResult,
   normalizeOutputPreview,
   normalizeRevertChapterHunkResult,
+  toNativeBookSearchRequest,
 } from './mappers/workbenchPreviewMapper'
 
 export const workbenchApi: WorkbenchPort = {
@@ -109,8 +112,8 @@ export const workbenchApi: WorkbenchPort = {
     bookId: string,
     chapterId: string,
     fromLine: number,
-    maxLines = 400,
-    maxBytes = 256 * 1024,
+    maxLines = 10_000,
+    maxBytes = 1024 * 1024,
   ): Promise<ChapterWindow> {
     return normalizeChapterWindow(
       await WorkbenchAPI.ReadChapterWindow(bookId, chapterId, fromLine, maxLines, maxBytes),
@@ -119,6 +122,12 @@ export const workbenchApi: WorkbenchPort = {
 
   async readChapterForEdit(bookId: string, chapterId: string): Promise<ChapterEditContent> {
     return normalizeChapterEditContent(await WorkbenchAPI.ReadChapterForEdit(bookId, chapterId))
+  },
+
+  async searchBook(bookId: string, req: BookSearchRequest): Promise<BookSearchResult> {
+    return normalizeBookSearchResult(
+      await WorkbenchAPI.SearchBook(bookId, toNativeBookSearchRequest(req)),
+    )
   },
 
   async saveChapterContent(

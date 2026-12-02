@@ -1,4 +1,4 @@
-import type { CleanSpec, DocumentFormat, HeadingLevel, Recipe, RecognitionSpec } from './recipe'
+import type { DocumentFormat, HeadingLevel, Recipe, RecognitionSpec } from './recipe'
 
 export type EncodingMethod = 'bom' | 'utf8' | 'detect' | 'manual'
 export type NodeKind = 'front_matter' | 'heading' | 'special' | 'full_text'
@@ -354,7 +354,10 @@ export interface SourceWindowViewState {
   truncated: boolean
   loading: boolean
   loadingMore?: boolean
+  loadMoreError?: boolean
+  autoLoadCapped?: boolean
   highlightLine: number | null
+  highlightSeq?: number
 }
 
 export interface OutputPreviewViewState {
@@ -393,5 +396,3 @@ export interface BookUpdatedEvent {
   revision: number
   part: string
 }
-
-export type { CleanSpec }

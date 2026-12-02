@@ -6,7 +6,9 @@
 
 - `workbenchState.ts`：单书工作台核心响应式状态、全量与单章增量修订号单调采纳及可执行阻断派生状态。
 - `workbenchLibrary.ts`：受管书籍列表刷新、文件名解析、单本/多路径导入、元数据更新及删除流程。
-- `workbenchPreview.ts`：按章窗口分页 LRU 缓存与预览模式管理，对外聚合规划与清洗预览能力。
+- `workbenchPreview.ts`：常规章完整加载与超长章分段 LRU 缓存、自动续载及预览模式管理，对外聚合规划与清洗预览能力。
+- `workbenchSearch.ts`：左栏目录/搜索切换与防抖可取消全书搜索流程。
+- `workbenchChapterFind.ts`：阅读/文本模式章内查找与正文统一高亮投影。
 - `workbenchPlan.ts`：输出文件预览、输出计划重算与按需清洗预览/陈旧失效流程。
 - `workbenchEditor.ts`：正文三模式切换、章节编辑器草稿状态、防抖自动保存、超大章节拦截与按书编辑器缓存回收钩子。
 - `workbenchDiff.ts`：单章改动对比加载、按差异块撤回（含修订号冲突自刷新）与整章还原流程。

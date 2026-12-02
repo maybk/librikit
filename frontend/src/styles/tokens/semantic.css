@@ -42,6 +42,8 @@
   --input: var(--kit-graphite-6);
   --ring: var(--brand-solid);
   --selection-bg: var(--brand-selection);
+  --search-match-bg: color-mix(in oklab, var(--tone-warning-solid) 20%, transparent);
+  --search-match-active-bg: color-mix(in oklab, var(--tone-brand-solid) 30%, transparent);
 
   --sidebar: var(--kit-graphite-2);
   --sidebar-foreground: var(--kit-graphite-11);
@@ -118,6 +120,8 @@
   --border-strong: oklch(1 0 0 / 0.14);
   --input: oklch(1 0 0 / 0.12);
   --ring: var(--brand-fg);
+  --search-match-bg: color-mix(in oklab, var(--tone-warning-solid) 24%, transparent);
+  --search-match-active-bg: color-mix(in oklab, var(--tone-brand-solid) 38%, transparent);
 
   --sidebar: oklch(0.14 0.015 234);
   --sidebar-foreground: var(--kit-graphite-11);

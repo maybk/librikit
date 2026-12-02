@@ -30,3 +30,12 @@ export {
   type OutlineSummary,
   type SplitBoundaryMarker,
 } from './outlineProjection'
+export {
+  buildSearchMatchKey,
+  compileSearchMatcher,
+  findMatchesInChapter,
+  splitHighlightSegments,
+  type CompiledSearchMatcher,
+  type CompileSearchMatcherResult,
+  type SearchMatcherOptions,
+} from './searchHighlight'

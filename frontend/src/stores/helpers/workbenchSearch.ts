@@ -1,0 +1,261 @@
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { workbenchApi } from '@/api/workbench'
+import { readUserError } from '@/domain/error'
+import { buildSearchMatchKey } from '@/domain/workbench'
+import { errorMessage } from '@/presentation/error'
+import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
+import type { BookSearchMatch, BookSearchResult, WorkbenchLeftTab } from '@/types/search'
+
+const SEARCH_DEBOUNCE_MS = 180
+
+export interface WorkbenchBookSearchCallbacks {
+  jumpToChapterLine: (chapterId: string, line: number | null) => void
+  onFocusBookHighlight?: () => void
+}
+
+export interface ActiveBookSearchMatch {
+  chapterId: string
+  line: number
+  matchCol: number
+  inTitle: boolean
+}
+
+/** 管理工作台左侧栏模式切换（目录 / 全书搜索）与按需流式全书搜索状态。 */
+export function createWorkbenchBookSearchFlow(
+  state: WorkbenchRuntimeState,
+  callbacks: WorkbenchBookSearchCallbacks,
+) {
+  const leftTab = ref<WorkbenchLeftTab>('outline')
+  const query = ref('')
+  const matchCase = ref(false)
+  const regex = ref(false)
+  const loading = ref(false)
+  const error = ref('')
+  const result = shallowRef<BookSearchResult | null>(null)
+  const activeMatch = ref<ActiveBookSearchMatch | null>(null)
+  const collapsedChapterIds = shallowRef<ReadonlySet<string>>(new Set())
+  const focusSeq = ref(0)
+
+  let searchSeq = 0
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+  const clearTimer = () => {
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+  }
+
+  onScopeDispose(clearTimer)
+
+  const activeMatchKey = computed<string | null>(() => {
+    const cur = activeMatch.value
+    return cur ? buildSearchMatchKey(cur.chapterId, cur.line, cur.matchCol) : null
+  })
+
+  const executeSearch = async (): Promise<void> => {
+    const bookId = state.bookState.value?.book.id
+    const q = query.value
+    if (!bookId || !q) {
+      searchSeq += 1
+      loading.value = false
+      error.value = ''
+      result.value = null
+      if (activeMatch.value) {
+        activeMatch.value = null
+        state.setHighlightLine(null)
+      }
+      return
+    }
+
+    const reqId = ++searchSeq
+    loading.value = true
+    error.value = ''
+    try {
+      const res = await workbenchApi.searchBook(bookId, {
+        query: q,
+        matchCase: matchCase.value,
+        regex: regex.value,
+      })
+      if (reqId !== searchSeq || !state.isCurrent(bookId)) return
+      result.value = res
+      if (collapsedChapterIds.value.size > 0) {
+        const validIds = new Set(res.groups.map((g) => g.chapterId))
+        const pruned = new Set<string>()
+        for (const id of collapsedChapterIds.value) {
+          if (validIds.has(id)) pruned.add(id)
+        }
+        collapsedChapterIds.value = pruned
+      }
+      if (activeMatch.value) {
+        const key = buildSearchMatchKey(
+          activeMatch.value.chapterId,
+          activeMatch.value.line,
+          activeMatch.value.matchCol,
+        )
+        const exists = res.groups.some((g) =>
+          g.matches.some((m) => buildSearchMatchKey(m.chapterId, m.line, m.matchCol) === key),
+        )
+        if (!exists) activeMatch.value = null
+      }
+    } catch (err) {
+      if (
+        reqId !== searchSeq ||
+        !state.isCurrent(bookId) ||
+        readUserError(err)?.code === 'canceled'
+      ) {
+        return
+      }
+      error.value = errorMessage(err)
+      result.value = null
+      activeMatch.value = null
+    } finally {
+      if (reqId === searchSeq) loading.value = false
+    }
+  }
+
+  const scheduleSearch = (immediate = false) => {
+    clearTimer()
+    if (!query.value || immediate) {
+      void executeSearch()
+      return
+    }
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null
+      void executeSearch()
+    }, SEARCH_DEBOUNCE_MS)
+  }
+
+  const setLeftTab = (tab: WorkbenchLeftTab) => {
+    leftTab.value = tab
+    if (tab === 'search') {
+      callbacks.onFocusBookHighlight?.()
+      focusSeq.value += 1
+    }
+  }
+
+  const openBookSearch = (initialQuery?: string) => {
+    leftTab.value = 'search'
+    callbacks.onFocusBookHighlight?.()
+    if (initialQuery !== undefined && initialQuery.trim() !== '') {
+      query.value = initialQuery
+      scheduleSearch(true)
+    }
+    focusSeq.value += 1
+  }
+
+  const applyFromChapterFind = (nextQuery: string, nextMatchCase: boolean, nextRegex: boolean) => {
+    matchCase.value = nextMatchCase
+    regex.value = nextRegex
+    query.value = nextQuery
+    leftTab.value = 'search'
+    callbacks.onFocusBookHighlight?.()
+    focusSeq.value += 1
+    scheduleSearch(true)
+  }
+
+  const setQuery = (next: string) => {
+    query.value = next
+    callbacks.onFocusBookHighlight?.()
+    scheduleSearch(false)
+  }
+
+  const setMatchCase = (next: boolean) => {
+    matchCase.value = next
+    callbacks.onFocusBookHighlight?.()
+    scheduleSearch(true)
+  }
+
+  const setRegex = (next: boolean) => {
+    regex.value = next
+    callbacks.onFocusBookHighlight?.()
+    scheduleSearch(true)
+  }
+
+  const clearSearch = () => {
+    clearTimer()
+    searchSeq += 1
+    query.value = ''
+    loading.value = false
+    error.value = ''
+    result.value = null
+    if (activeMatch.value) {
+      activeMatch.value = null
+      state.setHighlightLine(null)
+    }
+    collapsedChapterIds.value = new Set()
+  }
+
+  const resetAll = () => {
+    clearSearch()
+    leftTab.value = 'outline'
+    matchCase.value = false
+    regex.value = false
+  }
+
+  const toggleGroupCollapsed = (chapterId: string) => {
+    const next = new Set(collapsedChapterIds.value)
+    if (next.has(chapterId)) next.delete(chapterId)
+    else next.add(chapterId)
+    collapsedChapterIds.value = next
+  }
+
+  const toggleAllGroups = () => {
+    const groups = result.value?.groups ?? []
+    if (groups.length === 0) return
+    const allCollapsed = groups.every((g) => collapsedChapterIds.value.has(g.chapterId))
+    collapsedChapterIds.value = allCollapsed ? new Set() : new Set(groups.map((g) => g.chapterId))
+  }
+
+  const jumpToMatch = (match: BookSearchMatch) => {
+    callbacks.onFocusBookHighlight?.()
+    activeMatch.value = {
+      chapterId: match.chapterId,
+      line: match.line,
+      matchCol: match.matchCol,
+      inTitle: match.inTitle,
+    }
+    callbacks.jumpToChapterLine(match.chapterId, match.inTitle ? -1 : match.line)
+  }
+
+  watch(
+    () =>
+      [state.bookState.value?.book.id ?? '', state.bookState.value?.book.revision ?? 0] as const,
+    ([nextBookId, nextRev], [prevBookId, prevRev]) => {
+      if (nextBookId !== prevBookId) {
+        resetAll()
+        return
+      }
+      if (nextBookId && nextRev !== prevRev && query.value) {
+        scheduleSearch(false)
+      }
+    },
+  )
+
+  return {
+    leftTab,
+    query,
+    matchCase,
+    regex,
+    loading,
+    error,
+    result,
+    activeMatch,
+    activeMatchKey,
+    collapsedChapterIds,
+    focusSeq,
+    setLeftTab,
+    openBookSearch,
+    applyFromChapterFind,
+    setQuery,
+    setMatchCase,
+    setRegex,
+    clearSearch,
+    resetAll,
+    toggleGroupCollapsed,
+    toggleAllGroups,
+    jumpToMatch,
+  }
+}
+
+export type WorkbenchBookSearchFlow = ReturnType<typeof createWorkbenchBookSearchFlow>

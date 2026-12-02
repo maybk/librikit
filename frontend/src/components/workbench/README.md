@@ -29,7 +29,13 @@
 - `ChapterEditor.vue`：基于 CodeMirror 6 的章节正文与标题编辑器，支持自动保存、章内查找替换、跨章撤销历史保留与超大章节保护提示。
 - `chapterEditorEngine.ts`：CodeMirror 6 核心编辑器封装（自绘光标、主题令牌绑定、本地化查找替换面板、按章 LRU 状态缓存、按书缓存回收与 IME 安全同步）。
 - `ChapterDiffView.vue`：章节改动对比视图，展示标题与正文行级/字级差异，支持按差异块撤回与整章确认还原。
-- `SourceTextViewer.vue`：双向分页虚拟滚动正文查看器，支持章首标题横幅、阅读/文本双模式排版、空正文提示与行右键拆章。
+- `WorkbenchLeftPane.vue`：工作台左侧双标签容器（目录 / 搜索），顶栏与中右栏齐平。
+- `BookSearchPanel.vue`：全书搜索输入、大小写与正则选项及结果状态面板。
+- `BookSearchResultList.vue`：按章分组的虚拟滚动搜索结果列表，支持折叠、跳转与键盘浏览。
+- `ChapterFindBar.vue`：阅读/文本模式悬浮章内查找条，支持上下步进、正则与转全书搜索。
+- `HighlightedText.vue`：基于纯文本切片的安全 `<mark>` 高亮组件。
+- `SourceTextViewer.vue`：虚拟滚动正文查看器，支持常规章完整浏览、超长章滚底续载、匹配高亮与行右键拆章。
+- `sourceViewerVirtual.ts`：`SourceTextViewer` 的虚拟滚动测量、定位同步与滚底自动续载逻辑。
 - `SourceWindowBanner.vue`：正文查看器前后窗口分页加载提示横幅。
 - `SourceTextLine.vue`：单行正文渲染单元，负责自适应行号槽原位拆章与阅读/文本双模式排版。
 - `lineGutter.ts`：正文与输出预览共用的行号槽宽度与折行初始行高估算辅助。

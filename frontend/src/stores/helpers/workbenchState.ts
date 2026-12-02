@@ -23,6 +23,7 @@ export function createWorkbenchState(onManifestAccepted: (manifest: BookManifest
   const cleanReport = ref<BookCleanReport | null>(null)
   const ignoredDiagnosticCodes = ref<string[]>([])
   const highlightLine = ref<number | null>(null)
+  const highlightSeq = ref(0)
   const outlineRevealRequest = ref<OutlineRevealRequest | null>(null)
   let outlineRevealSeq = 0
   const diagnosticsOpen = ref(false)
@@ -115,6 +116,13 @@ export function createWorkbenchState(onManifestAccepted: (manifest: BookManifest
     outlineRevealRequest.value = null
   }
 
+  const setHighlightLine = (line: number | null) => {
+    highlightLine.value = line
+    if (line !== null) {
+      highlightSeq.value += 1
+    }
+  }
+
   return {
     bookState,
     recipe,
@@ -126,6 +134,7 @@ export function createWorkbenchState(onManifestAccepted: (manifest: BookManifest
     cleanReport,
     ignoredDiagnosticCodes,
     highlightLine,
+    highlightSeq,
     outlineRevealRequest,
     diagnosticsOpen,
     batchSelectMode,
@@ -140,6 +149,7 @@ export function createWorkbenchState(onManifestAccepted: (manifest: BookManifest
     acceptChapterMutation,
     requestOutlineReveal,
     clearOutlineReveal,
+    setHighlightLine,
   }
 }
 

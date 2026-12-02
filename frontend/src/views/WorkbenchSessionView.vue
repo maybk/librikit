@@ -2,12 +2,12 @@
 import CollapseSection from '@/components/common/CollapseSection.vue'
 import DiagnosticsPanel from '@/components/workbench/DiagnosticsPanel.vue'
 import FileBar from '@/components/workbench/FileBar.vue'
-import OutlineTree from '@/components/workbench/OutlineTree.vue'
 import OutputPreview from '@/components/workbench/OutputPreview.vue'
 import ReRecognizeImpactDialog from '@/components/workbench/ReRecognizeImpactDialog.vue'
 import SourcePreview from '@/components/workbench/SourcePreview.vue'
 import StepPanel from '@/components/workbench/StepPanel.vue'
 import StepPanelToggle from '@/components/workbench/StepPanelToggle.vue'
+import WorkbenchLeftPane from '@/components/workbench/WorkbenchLeftPane.vue'
 import { useFileDropTarget } from '@/composables/useFileDropTarget'
 import { useWorkbenchSession } from '@/composables/useWorkbenchSession'
 import { useDesktopWindowStore } from '@/stores/useDesktopWindowStore'
@@ -28,6 +28,8 @@ const {
   canPrevChapter,
   canNextChapter,
   sourceWindowViewState,
+  bookSearchViewState,
+  chapterFindViewState,
   editorViewState,
   chapterDiffViewState,
   outputPreviewViewState,
@@ -93,8 +95,8 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
     </CollapseSection>
 
     <div class="flex min-h-0 flex-1 overflow-hidden">
-      <OutlineTree
-        class="w-(--layout-list-width) shrink-0"
+      <WorkbenchLeftPane
+        :active-tab="workbenchStore.leftTab"
         :chapters="workbenchStore.chapters"
         :trashed-chapters="workbenchStore.trashedChapters"
         :diagnostics="activeDiagnostics"
@@ -105,10 +107,12 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :matched-node-ids="workbenchStore.activeFilterMatchedIds"
         :plan="workbenchStore.plan"
         :busy="isSlowBusy"
+        :search-state="bookSearchViewState"
         :delete-chapters="(ids) => workbenchStore.deleteChapters(ids)"
         :revert-chapter="(id) => workbenchStore.revertChapter(id)"
         :restore-chapters="(ids) => workbenchStore.restoreChapters(ids)"
         :empty-trash="() => workbenchStore.emptyTrash()"
+        @update:active-tab="workbenchStore.setLeftTab($event)"
         @select="workbenchStore.selectChapter($event)"
         @toggle-multi="workbenchStore.toggleChapterSelection($event)"
         @range-select="workbenchStore.selectChapterRange($event)"
@@ -118,6 +122,12 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         @edit-chapter="(id, title, level) => workbenchStore.editChapterMeta(id, title, level)"
         @view-diff="workbenchStore.openChapterDiff($event)"
         @attach-chapter="(id, dir) => workbenchStore.attachChapter(id, dir)"
+        @update:search-query="workbenchStore.setBookSearchQuery($event)"
+        @update:search-match-case="workbenchStore.setBookSearchMatchCase($event)"
+        @update:search-regex="workbenchStore.setBookSearchRegex($event)"
+        @toggle-search-group="workbenchStore.toggleBookSearchGroup($event)"
+        @toggle-all-search-groups="workbenchStore.toggleAllBookSearchGroups()"
+        @select-search-match="workbenchStore.jumpToBookSearchMatch($event)"
       />
 
       <SourcePreview
@@ -127,6 +137,8 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :preview-mode="workbenchStore.previewMode"
         :content-mode="workbenchStore.contentMode"
         :source-window="sourceWindowViewState"
+        :chapter-find="chapterFindViewState"
+        :text-highlight="workbenchStore.activeTextHighlight"
         :editor="editorViewState"
         :chapter-diff="chapterDiffViewState"
         :output-preview="outputPreviewViewState"
@@ -150,6 +162,13 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         @prev-chapter="workbenchStore.selectAdjacentChapter(-1)"
         @next-chapter="workbenchStore.selectAdjacentChapter(1)"
         @select-output-target="workbenchStore.openOutputFilePreview($event)"
+        @close-chapter-find="workbenchStore.closeChapterFind()"
+        @update:chapter-find-query="workbenchStore.setChapterFindQuery($event)"
+        @update:chapter-find-match-case="workbenchStore.setChapterFindMatchCase($event)"
+        @update:chapter-find-regex="workbenchStore.setChapterFindRegex($event)"
+        @chapter-find-prev="workbenchStore.stepChapterFind(-1)"
+        @chapter-find-next="workbenchStore.stepChapterFind(1)"
+        @promote-chapter-find="workbenchStore.promoteChapterFindToBook()"
       />
 
       <StepPanelToggle

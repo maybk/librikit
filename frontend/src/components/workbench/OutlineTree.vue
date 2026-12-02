@@ -38,6 +38,7 @@ const props = withDefaults(
     selectedChapterIds: readonly string[]
     revealRequest?: OutlineRevealRequest | null
     batchSelectMode?: boolean
+    hideTitleRow?: boolean
     matchedNodeIds?: ReadonlySet<string> | null
     plan?: PlanPreview | null
     busy?: boolean
@@ -50,13 +51,10 @@ const props = withDefaults(
     trashedChapters: () => [],
     revealRequest: null,
     batchSelectMode: false,
+    hideTitleRow: false,
     matchedNodeIds: null,
     plan: null,
     busy: false,
-    deleteChapters: undefined,
-    revertChapter: undefined,
-    restoreChapters: undefined,
-    emptyTrash: undefined,
   },
 )
 
@@ -182,6 +180,7 @@ const handleKeydown = createOutlineKeydownHandler({
     <OutlineHeaderBar
       v-model:query="query"
       :batch-select-mode="batchSelectMode"
+      :hide-title-row="hideTitleRow"
       :selected-count="selectedChapterIds.length"
       :total-chapters="chapters.length"
       :merge-check="mergeCheck"

@@ -9,12 +9,16 @@ import { t } from '@/lib/i18n'
 
 const query = defineModel<string>('query', { required: true })
 
-const props = defineProps<{
-  batchSelectMode: boolean
-  selectedCount: number
-  totalChapters: number
-  mergeCheck: MergeSelectionCheck
-}>()
+const props = withDefaults(
+  defineProps<{
+    batchSelectMode: boolean
+    selectedCount: number
+    totalChapters: number
+    mergeCheck: MergeSelectionCheck
+    hideTitleRow?: boolean
+  }>(),
+  { hideTitleRow: false },
+)
 
 const emit = defineEmits<{
   'toggle-batch-select': []
@@ -28,7 +32,7 @@ const showBatchBar = computed(() => props.batchSelectMode || props.selectedCount
 
 <template>
   <div class="space-y-2 border-b border-border p-2.5">
-    <div class="flex items-center justify-between gap-2 px-1">
+    <div v-if="!hideTitleRow" class="flex items-center justify-between gap-2 px-1">
       <span class="text-caption font-semibold text-foreground">{{
         t('workbench.outline.title')
       }}</span>

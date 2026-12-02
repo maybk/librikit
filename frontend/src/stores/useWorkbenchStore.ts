@@ -9,7 +9,9 @@ import {
 import { createChapterDiffFlow } from '@/stores/helpers/workbenchDiff'
 import { createChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
 import { createLibraryFlow } from '@/stores/helpers/workbenchLibrary'
+import { createWorkbenchChapterFindFlow } from '@/stores/helpers/workbenchChapterFind'
 import { createChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
+import { createWorkbenchBookSearchFlow } from '@/stores/helpers/workbenchSearch'
 import { createWorkbenchState } from '@/stores/helpers/workbenchState'
 import { useNoticeStore } from '@/stores/useNoticeStore'
 import { usePresetsStore } from '@/stores/usePresetsStore'
@@ -140,7 +142,10 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     ) {
       await editorFlow.flushPendingEdit()
     }
-    if (mode !== 'source') diffFlow.closeChapterDiff()
+    if (mode !== 'source') {
+      diffFlow.closeChapterDiff()
+      chapterFindFlow.closeFind()
+    }
     preview.previewMode.value = mode
     if (mode === 'diff' && state.bookState.value) {
       void preview.ensureCleanPreview()
@@ -158,6 +163,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
 
   const setContentMode = async (mode: ContentViewMode) => {
     diffFlow.closeChapterDiff()
+    if (mode === 'edit') chapterFindFlow.closeFind()
     await editorFlow.setContentMode(mode)
   }
 
@@ -176,10 +182,23 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     if (editorFlow.contentMode.value === 'edit') {
       void editorFlow.setContentMode('raw')
     }
-    const targetLine = line !== null && line >= 0 ? line : null
+    const targetLine = line !== null && line >= -1 ? line : null
     chaptersFlow.selectChapter(chapterId, targetLine)
     state.requestOutlineReveal(chapterId, { align: 'center', clearSearch: true })
   }
+
+  let onFocusBookHighlight: (() => void) | null = null
+  const bookSearchFlow = createWorkbenchBookSearchFlow(state, {
+    jumpToChapterLine,
+    onFocusBookHighlight: () => onFocusBookHighlight?.(),
+  })
+  const chapterFindFlow = createWorkbenchChapterFindFlow(
+    state,
+    preview,
+    bookSearchFlow,
+    () => selectedChapter.value,
+  )
+  onFocusBookHighlight = chapterFindFlow.useBookHighlight
 
   const ignoreDiagnosticCode = (code: string) => {
     if (!state.ignoredDiagnosticCodes.value.includes(code)) {
@@ -231,7 +250,29 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     chapterDiffLoading: diffFlow.chapterDiffLoading,
     chapterDiffReverting: diffFlow.chapterDiffReverting,
     highlightLine: state.highlightLine,
+    highlightSeq: state.highlightSeq,
     outlineRevealRequest: state.outlineRevealRequest,
+    leftTab: bookSearchFlow.leftTab,
+    bookSearchQuery: bookSearchFlow.query,
+    bookSearchMatchCase: bookSearchFlow.matchCase,
+    bookSearchRegex: bookSearchFlow.regex,
+    bookSearchLoading: bookSearchFlow.loading,
+    bookSearchError: bookSearchFlow.error,
+    bookSearchResult: bookSearchFlow.result,
+    activeBookSearchMatchKey: bookSearchFlow.activeMatchKey,
+    bookSearchCollapsedIds: bookSearchFlow.collapsedChapterIds,
+    bookSearchFocusSeq: bookSearchFlow.focusSeq,
+    chapterFindOpen: chapterFindFlow.open,
+    chapterFindQuery: chapterFindFlow.query,
+    chapterFindMatchCase: chapterFindFlow.matchCase,
+    chapterFindRegex: chapterFindFlow.regex,
+    chapterFindFocusSeq: chapterFindFlow.focusSeq,
+    chapterFindIndex: chapterFindFlow.currentIndex,
+    chapterFindMatches: chapterFindFlow.matches,
+    chapterFindTruncated: chapterFindFlow.truncated,
+    chapterFindError: chapterFindFlow.error,
+    chapterFindLoading: chapterFindFlow.loading,
+    activeTextHighlight: chapterFindFlow.activeTextHighlight,
     batchSelectMode: state.batchSelectMode,
     books: libraryFlow.books,
     isImporting: libraryFlow.isImporting,
@@ -250,6 +291,8 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     previewTruncated: preview.previewTruncated,
     previewLoading: preview.previewLoading,
     previewLoadingMore: preview.previewLoadingMore,
+    previewLoadMoreError: preview.previewLoadMoreError,
+    previewAutoLoadCapped: preview.previewAutoLoadCapped,
     activeOutputTarget: preview.activeOutputTarget,
     outputPreview: preview.outputPreview,
     outputPreviewLoading: preview.outputPreviewLoading,
@@ -306,5 +349,21 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     ignoreDiagnosticCode,
     restoreIgnoredDiagnostics,
     toggleStepPanel,
+    setLeftTab: bookSearchFlow.setLeftTab,
+    openBookSearch: bookSearchFlow.openBookSearch,
+    setBookSearchQuery: bookSearchFlow.setQuery,
+    setBookSearchMatchCase: bookSearchFlow.setMatchCase,
+    setBookSearchRegex: bookSearchFlow.setRegex,
+    clearBookSearch: bookSearchFlow.clearSearch,
+    toggleBookSearchGroup: bookSearchFlow.toggleGroupCollapsed,
+    toggleAllBookSearchGroups: bookSearchFlow.toggleAllGroups,
+    jumpToBookSearchMatch: bookSearchFlow.jumpToMatch,
+    openChapterFind: chapterFindFlow.openFind,
+    closeChapterFind: chapterFindFlow.closeFind,
+    setChapterFindQuery: chapterFindFlow.setQuery,
+    setChapterFindMatchCase: chapterFindFlow.setMatchCase,
+    setChapterFindRegex: chapterFindFlow.setRegex,
+    stepChapterFind: chapterFindFlow.step,
+    promoteChapterFindToBook: chapterFindFlow.promoteToBookSearch,
   }
 })

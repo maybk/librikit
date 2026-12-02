@@ -3,11 +3,13 @@ import { computed, ref } from 'vue'
 import ChapterBreakDialog from '@/components/workbench/ChapterBreakDialog.vue'
 import ChapterDiffView from '@/components/workbench/ChapterDiffView.vue'
 import ChapterEditor from '@/components/workbench/ChapterEditor.vue'
+import ChapterFindBar from '@/components/workbench/ChapterFindBar.vue'
 import CleanDiffView from '@/components/workbench/CleanDiffView.vue'
 import OutputFilePreview from '@/components/workbench/OutputFilePreview.vue'
 import SourcePreviewToolbar from '@/components/workbench/SourcePreviewToolbar.vue'
 import SourceTextViewer from '@/components/workbench/SourceTextViewer.vue'
 import type { HeadingLevel } from '@/types/recipe'
+import type { ChapterFindViewState, TextHighlightSpec } from '@/types/search'
 import type {
   BookCleanReport,
   ChapterDiffViewState,
@@ -28,6 +30,8 @@ const props = withDefaults(
     previewMode: PreviewViewMode
     contentMode: ContentViewMode
     sourceWindow: SourceWindowViewState
+    chapterFind?: ChapterFindViewState
+    textHighlight?: TextHighlightSpec | null
     editor?: ChapterEditorViewState
     chapterDiff?: ChapterDiffViewState
     outputPreview?: OutputPreviewViewState
@@ -46,6 +50,19 @@ const props = withDefaults(
   {
     bookId: '',
     chapters: () => [],
+    chapterFind: () => ({
+      open: false,
+      query: '',
+      matchCase: false,
+      regex: false,
+      loading: false,
+      error: '',
+      currentIndex: -1,
+      totalCount: 0,
+      truncated: false,
+      focusSeq: 0,
+    }),
+    textHighlight: null,
     editor: () => ({
       hasTitleLine: true,
       draftTitle: '',
@@ -91,6 +108,13 @@ const emit = defineEmits<{
   'prev-chapter': []
   'next-chapter': []
   'select-output-target': [target: OutputPreviewTarget]
+  'close-chapter-find': []
+  'update:chapterFindQuery': [value: string]
+  'update:chapterFindMatchCase': [value: boolean]
+  'update:chapterFindRegex': [value: boolean]
+  'chapter-find-prev': []
+  'chapter-find-next': []
+  'promote-chapter-find': []
 }>()
 
 const viewerChapter = computed(() =>
@@ -173,23 +197,39 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
       @switch-to-raw="emit('update:contentMode', 'raw')"
     />
 
-    <SourceTextViewer
-      v-else
-      :chapter="viewerChapter"
-      :lines="sourceWindow.lines"
-      :start-line="sourceWindow.startLine"
-      :total-lines="sourceWindow.totalLines ?? 0"
-      :has-prev="sourceWindow.hasPrev ?? false"
-      :truncated="sourceWindow.truncated"
-      :loading="sourceWindow.loading"
-      :loading-more="sourceWindow.loadingMore ?? false"
-      :highlight-line="sourceWindow.highlightLine"
-      :mono-font="contentMode === 'raw'"
-      :busy="busy"
-      @load-more="emit('load-more')"
-      @load-prev="emit('load-prev')"
-      @request-split="openSplitDialog"
-    />
+    <div v-else class="relative flex min-h-0 flex-1 flex-col">
+      <ChapterFindBar
+        :find="chapterFind"
+        @update:query="emit('update:chapterFindQuery', $event)"
+        @update:match-case="emit('update:chapterFindMatchCase', $event)"
+        @update:regex="emit('update:chapterFindRegex', $event)"
+        @prev="emit('chapter-find-prev')"
+        @next="emit('chapter-find-next')"
+        @promote-book-search="emit('promote-chapter-find')"
+        @close="emit('close-chapter-find')"
+      />
+
+      <SourceTextViewer
+        :chapter="viewerChapter"
+        :lines="sourceWindow.lines"
+        :start-line="sourceWindow.startLine"
+        :total-lines="sourceWindow.totalLines ?? 0"
+        :has-prev="sourceWindow.hasPrev ?? false"
+        :truncated="sourceWindow.truncated"
+        :loading="sourceWindow.loading"
+        :loading-more="sourceWindow.loadingMore ?? false"
+        :load-more-error="sourceWindow.loadMoreError ?? false"
+        :auto-load-capped="sourceWindow.autoLoadCapped ?? false"
+        :highlight-line="sourceWindow.highlightLine"
+        :highlight-seq="sourceWindow.highlightSeq ?? 0"
+        :text-highlight="textHighlight"
+        :mono-font="contentMode === 'raw'"
+        :busy="busy"
+        @load-more="emit('load-more')"
+        @load-prev="emit('load-prev')"
+        @request-split="openSplitDialog"
+      />
+    </div>
 
     <ChapterBreakDialog
       v-model:open="splitDialogOpen"

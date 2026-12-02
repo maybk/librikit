@@ -1,19 +1,29 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Scissors } from '@lucide/vue'
+import HighlightedText from '@/components/workbench/HighlightedText.vue'
 import { LEADING_SPACE_RE } from '@/components/workbench/lineGutter'
+import type { CompiledSearchMatcher } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 
-const props = defineProps<{
-  lineNumber: number
-  rawText: string
-  gutterWidthClass: string
-  monoFont: boolean
-  canSplit: boolean
-  isTitle: boolean
-  isBlank: boolean
-  contextActive: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    lineNumber: number
+    rawText: string
+    gutterWidthClass: string
+    monoFont: boolean
+    canSplit: boolean
+    isTitle: boolean
+    isBlank: boolean
+    contextActive: boolean
+    highlightMatcher?: CompiledSearchMatcher | null
+    activeMatchCol?: number | null
+  }>(),
+  {
+    highlightMatcher: null,
+    activeMatchCol: null,
+  },
+)
 
 const emit = defineEmits<{
   split: []
@@ -90,6 +100,11 @@ const splitAriaLabel = computed(() =>
           ? 'text-reading-title font-semibold tracking-tight'
           : 'text-reading text-justify [line-break:strict] [text-autospace:normal]',
     ]"
-    >{{ displayText }}</span
   >
+    <HighlightedText
+      :text="displayText"
+      :matcher="highlightMatcher"
+      :active-match-col="activeMatchCol"
+    />
+  </span>
 </template>

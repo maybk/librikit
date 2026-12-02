@@ -48,7 +48,7 @@ LibriKit 采用 **Kit Instrument** 原生桌面设计语言：克制、清晰、
 | `--layout-sheet-width` | `24rem` (384px) | 右侧覆盖抽屉宽度（`DetailSheet`） |
 | `--layout-card-min-width` | `18.5rem` (296px) | 书卡网格单列最小宽度（工作台起始大厅自适应 2~4 列） |
 
-> **核心不变量**：在「工作台编辑态 ↔ 合并 ↔ 批量」间切换时，常驻右栏共用 `--layout-rail-width`（`336px`），中缝零横向跳变；工作台编辑态的中栏顶栏与右栏步骤条同高（`h-11`），横向分割线齐平。
+> **核心不变量**：在「工作台编辑态 ↔ 合并 ↔ 批量」间切换时，常驻右栏共用 `--layout-rail-width`（`336px`），中缝零横向跳变；工作台编辑态的左栏标签头、中栏顶栏与右栏步骤条同高（`h-11`），三栏横向分割线齐平。
 
 ---
 
@@ -60,7 +60,7 @@ LibriKit 采用 **Kit Instrument** 原生桌面设计语言：克制、清晰、
 | :--- | :--- | :--- | :--- |
 | **书卡起始页** | 工作台大厅（`/workbench`） | 统一 `--layout-page-*` 边距；顶栏 `#actions` 承载检索与添加书籍，画布为整页拖放响应 + `--layout-card-min-width` 纯书卡网格（0 记录时展示居中极简空态） | `SearchField` / `StatusBadge` / `EmptyState` |
 | **双栏工作页** | 合并、批量 | 统一 `--layout-page-*` 边距；左侧 `flex-1` 实线主卡 + 右侧 `336px` 常驻配置右轨 | `SplitWorkspace` + `SideRail` + `DataPanel` + `EmptyState` |
-| **全幅三栏编辑页** | 工作台会话（`/workbench/session`） | 无外边距贴边；顶栏呈现融合 Tab（`全部书籍` / `书名 ×`），下方为文件栏 + 左目录树（`312px`）+ 中预览 + 分界线贴边拉耳 + 可折叠右步骤栏（`336px`）+ 底输出栏 | `WorkbenchChromeTabs` / `FileBar` / `OutlineTree` / `SourcePreview` / `StepPanelToggle` / `StepPanel` / `OutputPreview` |
+| **全幅三栏编辑页** | 工作台会话（`/workbench/session`） | 无外边距贴边；顶栏呈现融合 Tab（`全部书籍` / `书名 ×`），下方为文件栏 + 左导航栏（`312px`，目录 / 搜索双标签）+ 中预览（含章内查找浮条）+ 分界线贴边拉耳 + 可折叠右步骤栏（`336px`）+ 底输出栏 | `WorkbenchChromeTabs` / `FileBar` / `WorkbenchLeftPane` / `SourcePreview` / `StepPanelToggle` / `StepPanel` / `OutputPreview` |
 | **管理与列表页** | 预设、任务、设置 | 统一 `--layout-page-*` 边距；预设为主从分栏（左 `312px`），任务为满宽列表 + 覆盖抽屉（`384px`），设置为二级侧栏 + 定宽表单 | `DataPanel` / `DetailSheet` / `ListItem` / `SettingsSidebar` |
 
 ---

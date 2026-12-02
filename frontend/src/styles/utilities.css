@@ -26,6 +26,28 @@
     background-color: color-mix(in oklab, var(--surface-2) 78%, transparent);
     border: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
   }
+
+  /* 行内搜索匹配高亮：2px 微倒角 + 光学纵向补偿（抵消西文主字体上留白偏大）+ 半透明叠色不反白，兼顾阅读连续性与选区自然叠色。 */
+  .search-mark {
+    border-radius: 2px;
+    padding-block: 1.5px 2.5px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    background-color: var(--search-match-bg);
+    color: inherit;
+  }
+
+  .search-mark-active {
+    background-color: var(--search-match-active-bg);
+  }
+
+  .font-mono .search-mark {
+    padding-block: 2px;
+  }
+
+  .search-mark-compact {
+    padding-block: 0.5px 1.5px;
+  }
 }
 
 @layer utilities {

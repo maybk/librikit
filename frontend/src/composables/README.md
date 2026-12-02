@@ -16,4 +16,5 @@
 - `usePresetDraft.ts`：预设编辑器草稿同步（仅变更排序或启停时保留未保存表单编辑）。
 - `useRelativeNow.ts`：共享相对时间刷新时钟。
 - `useSortableList.ts`：跨端零闪烁列表拖拽排序封装（Vue 主导 DOM 顺序、拖拽态悬停抑制与落位过渡冻结）。
+- `useWorkbenchSearchShortcuts.ts`：工作台全书搜索与章内查找快捷键绑定（编辑模式放行原生查找）。
 - `useWorkbenchSession.ts`：单书工作台页面的路由参数同步、离页自动保存、重切影响确认与快捷操作编排。

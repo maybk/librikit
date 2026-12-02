@@ -5,6 +5,7 @@ import type * as libraryModels from '@bindings/librikit/internal/library/models'
 import type * as serviceModels from '@bindings/librikit/internal/service/models'
 import type * as sessionModels from '@bindings/librikit/internal/session/models'
 import type { DocumentFormat } from '@/types/recipe'
+import type { BookSearchRequest, BookSearchResult } from '@/types/search'
 import type {
   ApplyCleanResult,
   BookCleanReport,
@@ -203,5 +204,46 @@ export function normalizeRevertChapterHunkResult(
     book: normalizeBookManifest(src.book),
     chapter: normalizeChapterEntry(src.chapter),
     diff: normalizeChapterDiff(src.diff),
+  }
+}
+
+export function toNativeBookSearchRequest(req: BookSearchRequest): libraryModels.BookSearchRequest {
+  return {
+    query: req.query,
+    matchCase: req.matchCase || undefined,
+    regex: req.regex || undefined,
+    chapterId: req.chapterId || undefined,
+    maxMatches: req.maxMatches || undefined,
+  }
+}
+
+export function normalizeBookSearchResult(src: libraryModels.BookSearchResult): BookSearchResult {
+  return {
+    bookId: src.bookId ?? '',
+    bookRevision: src.bookRevision ?? 0,
+    query: src.query ?? '',
+    totalMatches: src.totalMatches ?? 0,
+    returnedMatches: src.returnedMatches ?? 0,
+    matchedChapters: src.matchedChapters ?? 0,
+    truncated: Boolean(src.truncated),
+    groups: Array.isArray(src.groups)
+      ? src.groups.map((g) => ({
+          chapterId: g.chapterId ?? '',
+          chapterTitle: g.chapterTitle ?? '',
+          chapterIndex: g.chapterIndex ?? 0,
+          totalInBook: g.totalInBook ?? 0,
+          matches: Array.isArray(g.matches)
+            ? g.matches.map((m) => ({
+                chapterId: m.chapterId ?? '',
+                line: m.line ?? 0,
+                inTitle: Boolean(m.inTitle),
+                before: m.before ?? '',
+                match: m.match ?? '',
+                after: m.after ?? '',
+                matchCol: m.matchCol ?? 0,
+              }))
+            : [],
+        }))
+      : [],
   }
 }

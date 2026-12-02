@@ -119,17 +119,21 @@ const chapterEditorTheme = EditorView.theme({
     backgroundColor: 'var(--selection-bg)',
   },
   '.cm-selectionMatch': {
-    backgroundColor: 'color-mix(in oklab, var(--tone-warning-soft) 85%, transparent)',
+    backgroundColor: 'color-mix(in oklab, var(--tone-warning-solid) 14%, transparent)',
     borderRadius: '2px',
+    paddingBlock: '1.5px 2.5px',
+    boxDecorationBreak: 'clone',
+    '-webkit-box-decoration-break': 'clone',
   },
   '.cm-searchMatch': {
-    backgroundColor: 'color-mix(in oklab, var(--tone-warning-soft) 90%, transparent)',
-    outline: '1px solid var(--tone-warning-border)',
+    backgroundColor: 'var(--search-match-bg)',
     borderRadius: '2px',
+    paddingBlock: '1.5px 2.5px',
+    boxDecorationBreak: 'clone',
+    '-webkit-box-decoration-break': 'clone',
   },
   '.cm-searchMatch.cm-searchMatch-selected': {
-    backgroundColor: 'var(--tone-brand-soft)',
-    outline: '1px solid var(--tone-brand-border)',
+    backgroundColor: 'var(--search-match-active-bg)',
   },
   '.cm-placeholder': {
     color: 'var(--muted-foreground)',

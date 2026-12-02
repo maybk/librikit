@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { HTMLAttributes } from 'vue'
+import { useTemplateRef, type HTMLAttributes } from 'vue'
 import { Search, X } from '@lucide/vue'
 import AppInput, { type AppInputSize } from '@/components/base/AppInput.vue'
 import { t } from '@/lib/i18n'
@@ -12,6 +12,7 @@ const props = withDefaults(
     placeholder?: string
     size?: AppInputSize
     toolbar?: boolean
+    invalid?: boolean
     testId?: string
     class?: HTMLAttributes['class']
   }>(),
@@ -19,17 +20,37 @@ const props = withDefaults(
     placeholder: undefined,
     size: 'sm',
     toolbar: false,
+    invalid: false,
     testId: undefined,
     class: undefined,
   },
 )
+
+const emit = defineEmits<{
+  keydown: [event: KeyboardEvent]
+}>()
+
+const rootRef = useTemplateRef<HTMLElement>('rootRef')
+
+const focus = (selectAll = false) => {
+  const input = rootRef.value?.querySelector('input')
+  if (!(input instanceof HTMLInputElement)) return
+  input.focus()
+  if (selectAll && input.value) input.select()
+}
+
+defineExpose({ focus })
 </script>
 
 <template>
   <div
+    ref="rootRef"
     :class="
       cn(
-        'flex min-w-0 items-center gap-1.5 rounded-lg border border-input bg-card shadow-[var(--shadow-control)] transition-[border-color,box-shadow,background-color] duration-150 hover:border-border has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/20 dark:bg-background/55 dark:has-[input:focus-visible]:bg-card',
+        'flex min-w-0 items-center gap-1.5 rounded-lg border bg-card shadow-[var(--shadow-control)] transition-[border-color,box-shadow,background-color] duration-150 dark:bg-background/55 dark:has-[input:focus-visible]:bg-card',
+        props.invalid
+          ? 'border-tone-danger-border has-[input:focus-visible]:border-tone-danger-solid has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-tone-danger-soft'
+          : 'border-input hover:border-border has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/20',
         props.size === 'sm' ? 'h-8' : 'h-9',
         $slots.suffix ? 'pr-1 pl-2.5' : 'px-2.5',
         props.toolbar && ($slots.suffix ? 'max-w-72 min-w-48 flex-1' : 'max-w-56 min-w-40 flex-1'),
@@ -45,8 +66,10 @@ const props = withDefaults(
       :data-testid="props.testId"
       :placeholder="props.placeholder || t('common.searchPlaceholder')"
       :aria-label="props.placeholder || t('common.searchPlaceholder')"
+      :aria-invalid="props.invalid || undefined"
       class="h-full flex-1 border-0 bg-transparent px-0 py-0 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent dark:focus-visible:bg-transparent [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
       @update:model-value="modelValue = String($event)"
+      @keydown="emit('keydown', $event)"
     />
     <button
       v-if="modelValue"

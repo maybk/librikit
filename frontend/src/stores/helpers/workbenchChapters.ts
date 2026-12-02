@@ -45,15 +45,16 @@ export function createWorkbenchChaptersFlow(
     if (state.selectedChapterId.value === chapterId && lineToHighlight === null) {
       state.selectedChapterIds.value = [chapterId]
       selectionAnchorId.value = chapterId
-      state.highlightLine.value = null
+      state.setHighlightLine(null)
       return
     }
     state.selectedChapterId.value = chapterId
     state.selectedChapterIds.value = [chapterId]
     selectionAnchorId.value = chapterId
-    state.highlightLine.value = lineToHighlight
+    state.setHighlightLine(lineToHighlight)
     diff.closeChapterDiff()
-    syncAfterChapterSelect(chapterId, lineToHighlight)
+    const targetLine = lineToHighlight !== null ? Math.max(0, lineToHighlight) : null
+    syncAfterChapterSelect(chapterId, targetLine)
   }
 
   const toggleChapterSelection = (chapterId: string) => {
