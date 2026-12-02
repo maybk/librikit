@@ -6,11 +6,13 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"librikit/internal/library"
 	"librikit/internal/storage"
 	"librikit/libricore"
+	"librikit/libricore/libritest"
 )
 
 func importBookForLifecycle(t *testing.T, lib *library.Manager, dir, name string) library.BookState {
@@ -93,6 +95,8 @@ func TestSessionConcurrentPreviewAndInvalidateRaceFree(t *testing.T) {
 	if err != nil || finalPlan.Plan == nil {
 		t.Fatalf("final PreviewPlan failed: %+v err=%v", finalPlan, err)
 	}
+	mgr.CloseAll()
+	libritest.AssertNoGoroutineLeak(t)
 }
 
 func TestSessionIdleTimerAutoEvictsAndStopsWhenEmpty(t *testing.T) {
@@ -101,55 +105,54 @@ func TestSessionIdleTimerAutoEvictsAndStopsWhenEmpty(t *testing.T) {
 	outDir := filepath.Join(t.TempDir(), "exports")
 	cacheDir := storage.RunScratchDir(root, "session-test")
 	lib := library.NewManager(root, "session-test")
-
-	mgr := NewManager(lib, cacheDir)
-	mgr.idleTTL = 40 * time.Millisecond
-	defer mgr.CloseAll()
-
 	state := importBookForLifecycle(t, lib, extDir, "idle.txt")
 	recipe := libricore.DefaultRecipe()
 	recipe.Output.Location = libricore.OutputLocation{Mode: libricore.OutputLocationCustom, Path: outDir}
 
-	// PreviewOutput 会装配临时 .book.txt，随后单书空闲无需任何外部调用也应由按需定时器自动回收。
-	if _, err := mgr.PreviewOutput(context.Background(), state.Book.ID, recipe, nil, outDir, 1, false, 4096); err != nil {
-		t.Fatalf("PreviewOutput: %v", err)
-	}
-	mgr.mu.Lock()
-	initialEntries := len(mgr.entries)
-	hasTimer := mgr.sweepTimer != nil
-	mgr.mu.Unlock()
-	if initialEntries != 1 || !hasTimer {
-		t.Fatalf("expected 1 cached entry with armed sweep timer, got entries=%d hasTimer=%v", initialEntries, hasTimer)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewManager(lib, cacheDir)
+		defer mgr.CloseAll()
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		mgr.mu.Lock()
-		n := len(mgr.entries)
-		timerNil := mgr.sweepTimer == nil
-		mgr.mu.Unlock()
-		matches, globErr := filepath.Glob(filepath.Join(cacheDir, "*.book.txt"))
-		if globErr == nil && n == 0 && timerNil && len(matches) == 0 {
-			break
+		// PreviewOutput 会装配临时 .book.txt，随后单书空闲无需任何外部调用也应由按需定时器自动回收。
+		if _, err := mgr.PreviewOutput(t.Context(), state.Book.ID, recipe, nil, outDir, 1, false, 4096); err != nil {
+			t.Fatalf("PreviewOutput: %v", err)
 		}
-		time.Sleep(15 * time.Millisecond)
-	}
+		mgr.mu.Lock()
+		initialEntries := len(mgr.entries)
+		hasTimer := mgr.sweepTimer != nil
+		mgr.mu.Unlock()
+		if initialEntries != 1 || !hasTimer {
+			t.Fatalf("expected 1 cached entry with armed sweep timer, got entries=%d hasTimer=%v", initialEntries, hasTimer)
+		}
 
-	mgr.mu.Lock()
-	remaining := len(mgr.entries)
-	timerAfter := mgr.sweepTimer
-	mgr.mu.Unlock()
-	if remaining != 0 || timerAfter != nil {
-		t.Fatalf("expected idle session evicted and timer stopped, got remaining=%d timer=%v", remaining, timerAfter)
-	}
-	// 验证缓存目录下的临时装配文件已随会话关闭被清理。
-	matches, err := filepath.Glob(filepath.Join(cacheDir, "*.book.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(matches) != 0 {
-		t.Fatalf("expected assembled .book.txt cleaned on idle eviction, found %v", matches)
-	}
+		// 未达空闲 TTL 前不应提前回收。
+		synctest.Sleep(sessionIdleTTL - time.Millisecond)
+		mgr.mu.Lock()
+		midEntries := len(mgr.entries)
+		midTimer := mgr.sweepTimer != nil
+		mgr.mu.Unlock()
+		if midEntries != 1 || !midTimer {
+			t.Fatalf("entry evicted before idle TTL: entries=%d hasTimer=%v", midEntries, midTimer)
+		}
+
+		// 到达空闲 TTL 后按需定时器确定性触发并停表。
+		synctest.Sleep(time.Millisecond)
+		mgr.mu.Lock()
+		remaining := len(mgr.entries)
+		timerAfter := mgr.sweepTimer
+		mgr.mu.Unlock()
+		if remaining != 0 || timerAfter != nil {
+			t.Fatalf("expected idle session evicted and timer stopped, got remaining=%d timer=%v", remaining, timerAfter)
+		}
+		// 验证缓存目录下的临时装配文件已随会话关闭被清理。
+		matches, err := filepath.Glob(filepath.Join(cacheDir, "*.book.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(matches) != 0 {
+			t.Fatalf("expected assembled .book.txt cleaned on idle eviction, found %v", matches)
+		}
+	})
 }
 
 func TestSessionIdleSweepSkipsInUseEntry(t *testing.T) {

@@ -20,6 +20,7 @@ import (
 	"librikit/internal/storage"
 	"librikit/internal/task"
 	"librikit/libricore"
+	"librikit/libricore/libritest"
 	"librikit/libricore/merge"
 	"librikit/libricore/outline/builtin"
 )
@@ -511,4 +512,5 @@ func TestServiceBootstrapConcurrentWithExportAndShutdownTimeoutPreservesRunDir(t
 	if _, err := os.Stat(svc2.runTmpDir); !os.IsNotExist(err) {
 		t.Fatalf("expected runTmpDir removed after clean Shutdown, err=%v", err)
 	}
+	libritest.AssertNoGoroutineLeak(t)
 }

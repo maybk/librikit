@@ -3,9 +3,14 @@ package task
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"librikit/libricore"
+	"librikit/libricore/libritest"
 )
 
 func TestShutdownCanBeRetriedAfterDeadline(t *testing.T) {
@@ -112,4 +117,51 @@ func TestStartCreatesOnlyOneDispatcher(t *testing.T) {
 		default:
 		}
 	})
+}
+
+func TestManagerShutdownLeavesNoLeakedGoroutines(t *testing.T) {
+	root := t.TempDir()
+	srcPath := filepath.Join(t.TempDir(), "sample.txt")
+	outDir := filepath.Join(t.TempDir(), "out")
+	if err := os.WriteFile(srcPath, []byte("第一章 启程\n正文内容。\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	completed := make(chan struct{}, 1)
+	manager := NewManager(root, "", 2, Hooks{
+		OnChanged: func(rec Summary) {
+			if rec.Status == StatusCompleted {
+				select {
+				case completed <- struct{}{}:
+				default:
+				}
+			}
+		},
+	})
+	manager.Start()
+	t.Cleanup(func() {
+		_ = manager.Shutdown(context.Background())
+	})
+
+	recipe := libricore.DefaultRecipe()
+	recipe.Output.Location = libricore.OutputLocation{Mode: libricore.OutputLocationCustom, Path: outDir}
+	if _, err := manager.Submit(SubmitRequest{
+		Kind:       KindSingle,
+		Name:       "leak-check",
+		SourcePath: srcPath,
+		Recipe:     recipe,
+	}); err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+
+	select {
+	case <-completed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("task did not complete in time")
+	}
+
+	if err := manager.Shutdown(t.Context()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	libritest.AssertNoGoroutineLeak(t)
 }
