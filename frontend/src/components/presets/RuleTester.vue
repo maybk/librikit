@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 import AppTextarea from '@/components/base/AppTextarea.vue'
 import InlineAlert from '@/components/common/InlineAlert.vue'
 import OptionGroup from '@/components/common/OptionGroup.vue'
@@ -18,23 +18,32 @@ const props = defineProps<{
 const sampleText = ref(props.item.example ? `${props.item.example}\nSample body paragraph.` : '')
 const hits = ref<RuleMatchHit[]>([])
 const testError = ref('')
+let testSeq = 0
 
 const executeTest = async () => {
+  const req = ++testSeq
   if (!props.item.pattern?.trim() || !sampleText.value.trim()) {
     hits.value = []
     testError.value = ''
     return
   }
   try {
-    hits.value = await props.runTest(props.item, sampleText.value)
+    const nextHits = await props.runTest(props.item, sampleText.value)
+    if (req !== testSeq) return
+    hits.value = nextHits
     testError.value = ''
   } catch (err) {
+    if (req !== testSeq) return
     hits.value = []
     testError.value = errorMessage(err)
   }
 }
 
 const { trigger } = useDebouncedRecompute(executeTest, 220)
+
+onScopeDispose(() => {
+  testSeq += 1
+})
 
 watch(
   () => [
@@ -44,7 +53,10 @@ watch(
     props.item.ignoreCase,
     sampleText.value,
   ],
-  () => trigger(),
+  () => {
+    testSeq += 1
+    trigger()
+  },
   { immediate: true },
 )
 </script>

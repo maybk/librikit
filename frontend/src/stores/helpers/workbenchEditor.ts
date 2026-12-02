@@ -43,11 +43,17 @@ export function createChapterEditorFlow(
   let loadSeq = 0
   let inFlightSave: Promise<boolean> | null = null
 
+  const pendingTitle = computed<string | null>(() => {
+    if (!editorHasTitleLine.value) return null
+    const trimmed = draftTitle.value.trim()
+    if (!trimmed || trimmed === savedTitle.value.trim()) return null
+    return trimmed
+  })
+
+  const isBodyDirty = computed(() => draftBody.value !== savedBody.value)
+
   const isEditorDirty = computed(
-    () =>
-      Boolean(editorChapterId.value) &&
-      (draftBody.value !== savedBody.value ||
-        (editorHasTitleLine.value && draftTitle.value.trim() !== savedTitle.value.trim())),
+    () => Boolean(editorChapterId.value) && (isBodyDirty.value || pendingTitle.value !== null),
   )
 
   const clearAutosaveTimer = () => {
@@ -91,9 +97,9 @@ export function createChapterEditorFlow(
     if (!current.outline.chapters.some((c) => c.id === chapterId)) return true
 
     const bookId = current.book.id
+    const prevRevision = current.book.revision
     const bodySnapshot = draftBody.value
-    const titleSnapshot = editorHasTitleLine.value ? draftTitle.value.trim() : ''
-    const titleArg = editorHasTitleLine.value && titleSnapshot ? titleSnapshot : null
+    const titleArg = pendingTitle.value
 
     editorStatus.value = 'saving'
     editorError.value = ''
@@ -118,8 +124,10 @@ export function createChapterEditorFlow(
             editorStatus.value = 'saved'
           }
         }
-        preview.markCleanStale()
-        void preview.recomputePlan()
+        if (mutated.book.revision !== prevRevision) {
+          preview.markCleanStale()
+          void preview.recomputePlan()
+        }
         return true
       } catch (err) {
         if (editorChapterId.value === chapterId) {
@@ -196,7 +204,9 @@ export function createChapterEditorFlow(
       scheduleAutosave()
     } else {
       clearAutosaveTimer()
-      editorStatus.value = 'saved'
+      const titleMatchesSaved =
+        !editorHasTitleLine.value || draftTitle.value.trim() === savedTitle.value.trim()
+      editorStatus.value = titleMatchesSaved ? 'saved' : 'idle'
     }
   }
 

@@ -153,6 +153,51 @@ describe('useWorkbenchStore (managed library, chapter editing, trash & clean)', 
     }
   })
 
+  it('does not loop autosave when chapter title draft is cleared to empty', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = useWorkbenchStore()
+      await store.openBook(BOOK_SANGUO_ID)
+      await flushPromises()
+
+      store.selectChapter('ch-1')
+      await store.setContentMode('edit')
+      await flushPromises()
+
+      const saveSpy = vi.spyOn(workbenchApi, 'saveChapterContent')
+      const planSpy = vi.spyOn(workbenchApi, 'previewPlan')
+      try {
+        // 清空标题但不改正文时，不标记脏改，不触发自动保存循环。
+        store.updateDraft({ title: '   ' })
+        expect(store.isEditorDirty).toBe(false)
+        expect(store.editorStatus).toBe('idle')
+        vi.advanceTimersByTime(3000)
+        await flushPromises()
+        expect(saveSpy).not.toHaveBeenCalled()
+        expect(planSpy).not.toHaveBeenCalled()
+
+        // 同时修改正文并保留空标题时，仅保存一次正文并立即收敛，不再重复触发。
+        store.updateDraft({ body: '正文有更新，标题暂时清空。' })
+        expect(store.isEditorDirty).toBe(true)
+        vi.advanceTimersByTime(650)
+        await flushPromises()
+        expect(saveSpy).toHaveBeenCalledTimes(1)
+        expect(store.isEditorDirty).toBe(false)
+        expect(store.editorStatus).toBe('saved')
+
+        vi.advanceTimersByTime(3000)
+        await flushPromises()
+        expect(saveSpy).toHaveBeenCalledTimes(1)
+        expect(planSpy).toHaveBeenCalledTimes(1)
+      } finally {
+        saveSpy.mockRestore()
+        planSpy.mockRestore()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('applies book cleaning directly, reports re-recognize impact, and resets on confirmed re-recognize', async () => {
     const store = useWorkbenchStore()
     await store.openBook(BOOK_SANGUO_ID)
