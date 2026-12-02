@@ -144,6 +144,10 @@ export function SaveRecipe(bookID: string, recipe: libricore$0.Recipe): $Cancell
     return $Call.ByID(1990522932, bookID, recipe);
 }
 
+export function SearchBook(bookID: string, req: library$0.BookSearchRequest): $CancellablePromise<library$0.BookSearchResult> {
+    return $Call.ByID(999210830, bookID, req);
+}
+
 export function SplitChapter(bookID: string, chapterID: string, splitLine: number, newTitle: string, level: libricore$0.Level): $CancellablePromise<service$0.SplitChapterResult> {
     return $Call.ByID(2346248326, bookID, chapterID, splitLine, newTitle, level);
 }

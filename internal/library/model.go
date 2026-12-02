@@ -19,8 +19,14 @@ const (
 	MaxSaveChapterBytes = 4 * 1024 * 1024
 
 	// MaxReadWindowLines 与 MaxReadWindowBytes 限制单次章节行窗口分页读取大小。
-	MaxReadWindowLines = 500
-	MaxReadWindowBytes = 256 * 1024
+	MaxReadWindowLines = 10_000
+	MaxReadWindowBytes = 1024 * 1024
+
+	// 全书与单章只读搜索的安全边界与默认返回配额。
+	MaxSearchQueryBytes        = 512
+	DefaultSearchMaxMatches    = 500
+	HardSearchMaxMatches       = 2000
+	DefaultSearchMaxPerChapter = 50
 
 	maxManifestBytes = 8 * 1024 * 1024
 	maxRecipeBytes   = 512 * 1024
@@ -237,6 +243,47 @@ type BookCleanReport struct {
 	ChangedChapters int                    `json:"changedChapters"`
 	Samples         []BookCleanDiffSample  `json:"samples,omitempty"`
 	Diagnostics     []libricore.Diagnostic `json:"diagnostics,omitempty"`
+}
+
+// BookSearchRequest 描述受管书籍全书或单章只读搜索条件。
+type BookSearchRequest struct {
+	Query      string `json:"query"`
+	MatchCase  bool   `json:"matchCase,omitempty"`
+	Regex      bool   `json:"regex,omitempty"`
+	ChapterID  string `json:"chapterId,omitempty"`
+	MaxMatches int    `json:"maxMatches,omitempty"`
+}
+
+// BookSearchMatch 描述单处标题或正文行命中及其按字符裁剪后的三段上下文。
+type BookSearchMatch struct {
+	ChapterID string `json:"chapterId"`
+	Line      int    `json:"line"`
+	InTitle   bool   `json:"inTitle,omitempty"`
+	Before    string `json:"before"`
+	Match     string `json:"match"`
+	After     string `json:"after"`
+	MatchCol  int    `json:"matchCol"`
+}
+
+// BookSearchChapterGroup 汇总单个章节下的搜索命中分组。
+type BookSearchChapterGroup struct {
+	ChapterID    string            `json:"chapterId"`
+	ChapterTitle string            `json:"chapterTitle"`
+	ChapterIndex int               `json:"chapterIndex"`
+	TotalInBook  int               `json:"totalInBook"`
+	Matches      []BookSearchMatch `json:"matches"`
+}
+
+// BookSearchResult 返回受管书籍流式搜索的按章分组命中与截断摘要。
+type BookSearchResult struct {
+	BookID          string                   `json:"bookId"`
+	BookRevision    uint64                   `json:"bookRevision"`
+	Query           string                   `json:"query"`
+	TotalMatches    int                      `json:"totalMatches"`
+	ReturnedMatches int                      `json:"returnedMatches"`
+	MatchedChapters int                      `json:"matchedChapters"`
+	Truncated       bool                     `json:"truncated"`
+	Groups          []BookSearchChapterGroup `json:"groups"`
 }
 
 // Summary 将完整 BookManifest 投影为书库卡片摘要。

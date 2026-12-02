@@ -2,6 +2,7 @@ package library
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -63,31 +64,54 @@ func (m *Manager) ReadChapterWindow(
 	}
 
 	br := bufio.NewReaderSize(f, 64*1024)
-	lines := make([]string, 0, min(maxLines, 128))
+	lines := make([]string, 0, min(maxLines, 256))
 	totalLines := 0
 	collectedBytes := 0
 	truncated := false
 
-	for {
-		rawLine, readErr := br.ReadString('\n')
-		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return ChapterWindow{}, apperr.Wrap(apperr.CodeInternal, "read chapter window", readErr)
+	// 零分配跳过 fromLine 之前的行。
+	for totalLines < fromLine {
+		hasLine, eof, skipErr := discardLine(br)
+		if skipErr != nil {
+			return ChapterWindow{}, apperr.Wrap(apperr.CodeInternal, "read chapter window", skipErr)
 		}
-		if rawLine == "" && errors.Is(readErr, io.EOF) {
+		if hasLine {
+			totalLines++
+		}
+		if eof {
 			break
 		}
-		line := strings.TrimSuffix(strings.TrimSuffix(rawLine, "\n"), "\r")
-		if totalLines >= fromLine {
+	}
+
+	if totalLines >= fromLine {
+		for {
+			rawLine, readErr := br.ReadString('\n')
+			if readErr != nil && !errors.Is(readErr, io.EOF) {
+				return ChapterWindow{}, apperr.Wrap(apperr.CodeInternal, "read chapter window", readErr)
+			}
+			if rawLine == "" && errors.Is(readErr, io.EOF) {
+				break
+			}
+			line := strings.TrimSuffix(strings.TrimSuffix(rawLine, "\n"), "\r")
 			if len(lines) < maxLines && (len(lines) == 0 || collectedBytes+len(line)+1 <= maxBytes) {
 				lines = append(lines, line)
 				collectedBytes += len(line) + 1
-			} else {
-				truncated = true
+				totalLines++
+				if errors.Is(readErr, io.EOF) {
+					// 若文件末尾存在显式换行符（如 "a\n"），最后一行之后不再凭空追加幽灵空行。
+					break
+				}
+				continue
 			}
-		}
-		totalLines++
-		if errors.Is(readErr, io.EOF) {
-			// 若文件末尾存在显式换行符（如 "a\n"），最后一行之后不再凭空追加幽灵空行。
+			truncated = true
+			totalLines++
+			if !errors.Is(readErr, io.EOF) {
+				rem, countErr := countRemainingLines(br)
+				if countErr != nil {
+					return ChapterWindow{}, apperr.Wrap(apperr.CodeInternal, "count remaining chapter lines", countErr)
+				}
+				totalLines += rem
+			}
 			break
 		}
 	}
@@ -108,6 +132,48 @@ func (m *Manager) ReadChapterWindow(
 		Truncated:  truncated,
 		NextLine:   nextLine,
 	}, nil
+}
+
+func discardLine(br *bufio.Reader) (hasLine bool, eof bool, err error) {
+	for {
+		frag, readErr := br.ReadSlice('\n')
+		if len(frag) > 0 {
+			hasLine = true
+		}
+		if errors.Is(readErr, bufio.ErrBufferFull) {
+			continue
+		}
+		if errors.Is(readErr, io.EOF) {
+			return hasLine, true, nil
+		}
+		return hasLine, false, readErr
+	}
+}
+
+func countRemainingLines(r io.Reader) (int, error) {
+	var buf [32 * 1024]byte
+	lines := 0
+	sawAny := false
+	var lastByte byte
+	for {
+		n, err := r.Read(buf[:])
+		if n > 0 {
+			chunk := buf[:n]
+			sawAny = true
+			lines += bytes.Count(chunk, []byte{'\n'})
+			lastByte = chunk[len(chunk)-1]
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	if sawAny && lastByte != '\n' {
+		lines++
+	}
+	return lines, nil
 }
 
 // ReadChapterForEdit 加载单章完整正文供编辑模式使用，超过安全上限时拒绝并返回结构化错误。

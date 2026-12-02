@@ -129,6 +129,14 @@ func (s *Service) ReadChapterForEdit(bookID, chapterID string) (library.ChapterE
 	return s.libraryMgr.ReadChapterForEdit(bookID, chapterID)
 }
 
+func (s *Service) SearchBook(
+	ctx context.Context,
+	bookID string,
+	req library.BookSearchRequest,
+) (library.BookSearchResult, error) {
+	return s.sessionMgr.SearchBook(ctx, bookID, req)
+}
+
 func (s *Service) SaveChapterContent(
 	bookID, chapterID string,
 	title *string,

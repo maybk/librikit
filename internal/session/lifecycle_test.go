@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"librikit/internal/apperr"
 	"librikit/internal/library"
 	"librikit/internal/storage"
 	"librikit/libricore"
@@ -175,4 +176,43 @@ func TestSessionIdleSweepSkipsInUseEntry(t *testing.T) {
 	if evicted := mgr.SweepExpired(); evicted != 1 {
 		t.Fatalf("released idle entry should be evicted, got %d", evicted)
 	}
+}
+
+func TestSessionSearchBookConcurrentAndNoLeak(t *testing.T) {
+	root := t.TempDir()
+	extDir := t.TempDir()
+	lib := library.NewManager(root, "session-test")
+	state := importBookForLifecycle(t, lib, extDir, "search.txt")
+	mgr := NewManager(lib, storage.RunScratchDir(root, "session-test"))
+
+	var wg sync.WaitGroup
+	for i := range 6 {
+		wg.Go(func() {
+			for range 8 {
+				req := library.BookSearchRequest{Query: "正文"}
+				if i%2 == 1 {
+					req.ChapterID = state.Outline.Chapters[0].ID
+				}
+				res, err := mgr.SearchBook(t.Context(), state.Book.ID, req)
+				if err != nil {
+					if apperr.CodeOf(err) != apperr.CodeCanceled {
+						t.Errorf("SearchBook unexpected err: %v", err)
+					}
+					continue
+				}
+				if res.TotalMatches == 0 {
+					t.Errorf("SearchBook returned 0 matches for existing text")
+				}
+			}
+		})
+	}
+	wg.Wait()
+
+	finalRes, err := mgr.SearchBook(t.Context(), state.Book.ID, library.BookSearchRequest{Query: "正文"})
+	if err != nil || finalRes.TotalMatches == 0 {
+		t.Fatalf("final SearchBook = (%+v, %v)", finalRes, err)
+	}
+
+	mgr.CloseAll()
+	libritest.AssertNoGoroutineLeak(t)
 }

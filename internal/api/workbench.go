@@ -77,6 +77,10 @@ func (a *WorkbenchAPI) ReadChapterForEdit(bookID, chapterID string) (library.Cha
 	return a.svc.ReadChapterForEdit(bookID, chapterID)
 }
 
+func (a *WorkbenchAPI) SearchBook(bookID string, req library.BookSearchRequest) (library.BookSearchResult, error) {
+	return a.svc.SearchBook(context.Background(), bookID, req)
+}
+
 func (a *WorkbenchAPI) SaveChapterContent(bookID, chapterID string, title *string, body string) (library.ChapterMutationResult, error) {
 	res, err := a.svc.SaveChapterContent(bookID, chapterID, title, body)
 	if err == nil {

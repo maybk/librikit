@@ -247,6 +247,38 @@ func (m *Manager) PreviewOutput(
 	return res, nil
 }
 
+// SearchBook 在单书会话域内执行可取消的流式只读搜索；同书同域新搜索自动取消前序在途扫描，不与导出规划互斥。
+func (m *Manager) SearchBook(
+	ctx context.Context,
+	bookID string,
+	req library.BookSearchRequest,
+) (library.BookSearchResult, error) {
+	e := m.acquireEntry(bookID)
+	defer m.releaseEntry(e)
+
+	domain := "search:book"
+	if req.ChapterID != "" {
+		domain = "search:chapter"
+	}
+	workCtx, seq, done := e.beginWork(domain, ctx)
+	defer done()
+	if workCtx.Err() != nil || !e.isLatestWork(domain, seq) {
+		return library.BookSearchResult{}, apperr.Wrap(apperr.CodeCanceled, "book search canceled", workCtx.Err())
+	}
+
+	res, err := m.lib.SearchBook(workCtx, bookID, req)
+	if err != nil {
+		return library.BookSearchResult{}, err
+	}
+	if workCtx.Err() != nil || !e.isLatestWork(domain, seq) {
+		return library.BookSearchResult{}, apperr.Wrap(apperr.CodeCanceled, "book search superseded", workCtx.Err())
+	}
+	e.mu.Lock()
+	e.lastUsed = m.nowFn()
+	e.mu.Unlock()
+	return res, nil
+}
+
 // PreflightExport 在提交后台导出任务前执行一次无副作用规划预检，拦截空过滤、命名冲突或同源覆盖。
 func (m *Manager) PreflightExport(
 	ctx context.Context,

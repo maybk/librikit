@@ -82,6 +82,55 @@ export interface BookOutline {
 }
 
 /**
+ * BookSearchChapterGroup 汇总单个章节下的搜索命中分组。
+ */
+export interface BookSearchChapterGroup {
+    "chapterId": string;
+    "chapterTitle": string;
+    "chapterIndex": number;
+    "totalInBook": number;
+    "matches": BookSearchMatch[] | null;
+}
+
+/**
+ * BookSearchMatch 描述单处标题或正文行命中及其按字符裁剪后的三段上下文。
+ */
+export interface BookSearchMatch {
+    "chapterId": string;
+    "line": number;
+    "inTitle"?: boolean;
+    "before": string;
+    "match": string;
+    "after": string;
+    "matchCol": number;
+}
+
+/**
+ * BookSearchRequest 描述受管书籍全书或单章只读搜索条件。
+ */
+export interface BookSearchRequest {
+    "query": string;
+    "matchCase"?: boolean;
+    "regex"?: boolean;
+    "chapterId"?: string;
+    "maxMatches"?: number;
+}
+
+/**
+ * BookSearchResult 返回受管书籍流式搜索的按章分组命中与截断摘要。
+ */
+export interface BookSearchResult {
+    "bookId": string;
+    "bookRevision": number;
+    "query": string;
+    "totalMatches": number;
+    "returnedMatches": number;
+    "matchedChapters": number;
+    "truncated": boolean;
+    "groups": BookSearchChapterGroup[] | null;
+}
+
+/**
  * BookSourceInfo 描述导入书籍的原始来源归档元信息（原始外部路径仅作参考展示与防同源覆盖）。
  */
 export interface BookSourceInfo {

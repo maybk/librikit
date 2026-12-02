@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"librikit/internal/library"
 	"librikit/internal/service"
 	"librikit/internal/settings"
 	"librikit/internal/storage"
@@ -149,6 +150,11 @@ func TestWorkbenchChapterWorkflowAndMergeAPI(t *testing.T) {
 	win, err := wbAPI.ReadChapterWindow(imported.Book.ID, ch0.ID, 0, 2, 1024)
 	if err != nil || !win.Truncated || win.NextLine != 2 {
 		t.Fatalf("ReadChapterWindow: %+v err=%v", win, err)
+	}
+
+	searchRes, err := wbAPI.SearchBook(imported.Book.ID, library.BookSearchRequest{Query: "正文"})
+	if err != nil || searchRes.TotalMatches < 2 || len(searchRes.Groups) != 1 {
+		t.Fatalf("SearchBook: %+v err=%v", searchRes, err)
 	}
 
 	splitRes, err := wbAPI.SplitChapter(imported.Book.ID, ch0.ID, 1, "第二段", libricore.LevelChapter)
