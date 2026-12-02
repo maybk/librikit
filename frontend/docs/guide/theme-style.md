@@ -14,7 +14,7 @@
 
 ## 主题、表面与语义色
 
-- **外观与品牌色**：支持 `system` / `light` / `dark` 三种外观模式与 `kit` / `pine` / `ink` 三套品牌主题色，持久化于 `~/.librikit/settings.json`（`theme` / `accent`）与 `localStorage['librikit:appearance']`。
+- **外观与品牌色**：支持 `system` / `light` / `dark` 三种外观模式与 `kit` / `pine` / `ink` 三套品牌主题色，持久化于 `~/.librikit/config/settings.json`（`theme` / `accent`）与 `localStorage['librikit:appearance']`。
 - **防白屏同步**：`frontend/index.html` 在挂载前同步加载 `public/theme-init.js` 设置 `<html class="dark" data-theme="..." data-accent="...">`，并与 Go 端 `internal/app/window.go` 初始窗口底色对齐。
 - **四级表面层级**：`bg-surface-0`（工作台画布与侧栏）、`bg-surface-1`（卡片与面板）、`bg-surface-2`（内嵌槽位与代码块）、`bg-surface-3`（弹窗与浮层）。
 - **六色语义通道**：状态徽标、提示条与通知统一通过 `neutral` / `brand` / `info` / `success` / `warning` / `danger` 六色语义通道渲染，不在业务组件中硬编码调色板类名或十六进制色值。

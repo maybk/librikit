@@ -2,24 +2,31 @@
 
 ## 本地数据目录
 
-LibriKit 将本地设置、预设与配方、临时缓存与运行日志保存在用户主目录下的 `~/.librikit/`：
+LibriKit 将本地配置、受管书库、运行状态、临时文件与日志保存在用户主目录下的 `~/.librikit/`：
 
 ```text
 ~/.librikit/
-├── settings.json              # 通用、默认输出与外观设置
-├── books/                     # 受管书库（每书独立目录，含 book.json、outline.json、recipe.json、raw/、chapters/、baselines/ 与 trash/）
+├── config/
+│   ├── settings.json          # 应用通用、输出与外观设置
+│   └── presets/               # 用户预设（rules/、cleansets/、naming/、recipes/）与内置启停覆盖
+├── books/                     # 受管书库（按书分目录存放原件、按章正文、元数据及按需创建的 baselines/、trash/）
 ├── state/
-│   └── output-dirs.json       # 近期输出根目录记录（用于目标目录权限边界校验）
-├── tasks.json                 # 任务历史记录（最多保留 500 条终态记录）
-├── presets/                   # 用户预设与内置预设启停覆盖
-├── cache/                     # 临时导出快照与转码缓存（启动时自动清理超过 24 小时的残留）
+│   ├── tasks/
+│   │   ├── index.json         # 任务摘要索引（终态最多保留 500 条）
+│   │   └── items/             # 单任务详情（<taskId>.json，按需读写）
+│   ├── snapshots/             # 导出任务冻结快照（启动时清理孤儿快照）
+│   ├── journals/              # 书库原子替换事务日志与临界区备份（启动时优先恢复）
+│   └── output-dirs.json       # 近期导出根目录记录（供启动清理外部残留临时目录）
+├── tmp/
+│   ├── CACHEDIR.TAG           # 标准备份排除标记（引导 Borg / Restic / tar 自动跳过临时目录）
+│   └── run-<runId>/           # 单次进程临时目录（含 scratch/ 与 staging/；退出清理，启动回收旧目录）
 └── logs/
     └── librikit.log           # 结构化运行日志（按大小自动轮转）
 ```
 
-配置文件通过同目录临时文件原子写入，权限仅限当前用户读写（Unix `0600` / Windows Protected DACL）；启动时若检测到 `settings.json` 损坏，会自动备份为 `settings.json.corrupt-<timestamp>` 并恢复默认设置。
+配置文件通过同目录临时文件原子写入，权限仅限当前用户读写（Unix `0600` / Windows Protected DACL）；启动时若检测到 `config/settings.json` 损坏，会自动备份为 `settings.json.corrupt-<timestamp>` 并恢复默认设置。五域划分原则、崩溃自愈协议与跨平台通用设计见 [`storage-layout.md`](./storage-layout.md)。
 
-## 应用设置模型 (`settings.json`)
+## 应用设置模型 (`config/settings.json`)
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
