@@ -101,6 +101,9 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
     await nextTick()
 
     expect(wrapper.find('[data-testid="source-chapter-heading"]').text()).toBe('Chapter 1')
+    const lineCountMeta = wrapper.get('[data-testid="preview-line-count"]')
+    expect(lineCountMeta.classes()).toContain('tabular-nums')
+    expect(lineCountMeta.classes()).not.toContain('font-mono')
     const rows = wrapper.findAll('[data-index]')
     expect(rows).toHaveLength(3)
     expect(rows[0]!.attributes('style')).toContain('translateY(0px)')

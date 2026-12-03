@@ -174,7 +174,10 @@ const toggleExpand = (code: string) => {
             <StatusBadge :tone="diagnosticSeverityTone(group.severity)" dot>
               {{ formatDiagnosticCodeTitle(group.code) }}
             </StatusBadge>
-            <span class="font-mono text-micro text-muted-foreground tabular-nums">
+            <span
+              :data-testid="`diagnostic-group-count-${group.code}`"
+              class="text-micro text-muted-foreground tabular-nums"
+            >
               {{ t('diagnostics.itemCount', { count: String(group.totalCount) }) }}
             </span>
           </div>

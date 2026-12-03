@@ -154,7 +154,8 @@ const editorBadge = computed(() => {
 
       <span
         v-if="previewMode === 'source' && lineCountLabel"
-        class="hidden shrink-0 font-mono text-micro text-muted-foreground tabular-nums @[640px]:inline"
+        data-testid="preview-line-count"
+        class="hidden shrink-0 text-micro text-muted-foreground tabular-nums @[640px]:inline"
       >
         {{ lineCountLabel }}
       </span>

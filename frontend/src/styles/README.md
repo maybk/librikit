@@ -14,3 +14,4 @@
 - **语义变量优先**：颜色、圆角、阴影与边框统一使用 `tokens/` 中定义的语义变量（如 `bg-surface-1`、`text-muted-foreground`），避免在组件中硬编码色值。
 - **主题机制**：明暗模式通过根节点 `.dark` 类切换，品牌强调色通过 `html[data-accent]` 属性切换。
 - **品牌色分工**：实心填充使用 `bg-primary` 与 `text-primary-foreground`；表面上的品牌文字、图标与指示元素统一使用 `tone-brand-*`（禁止裸用 `text-primary`），保障明暗双模式对比度。
+- **字体分工**：`font-mono` 仅用于代码、路径、正则、原文对比与纯 ASCII 令牌；含中文计数或元信息保持默认无衬线字体并配 `tabular-nums`，避免跨字体族基线错位。

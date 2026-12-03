@@ -67,6 +67,11 @@ describe('DiagnosticsPanel', () => {
       },
     })
 
+    // Group count beside the sans-serif badge keeps tabular-nums without font-mono baseline drift.
+    const groupCount = wrapper.get('[data-testid="diagnostic-group-count-outline.tiny_chapter"]')
+    expect(groupCount.classes()).toContain('tabular-nums')
+    expect(groupCount.classes()).not.toContain('font-mono')
+
     // Global diagnostic renders as static element, not a clickable button.
     const staticGlobal = wrapper.find('[data-testid="diagnostic-static-textio.low_confidence-0"]')
     expect(staticGlobal.exists()).toBe(true)

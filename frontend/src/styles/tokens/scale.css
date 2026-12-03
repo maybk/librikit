@@ -30,7 +30,9 @@
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI Variable Text',
     'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   --app-font-mono:
-    'SF Mono', 'Cascadia Mono', 'JetBrains Mono', ui-monospace, Menlo, Monaco, Consolas, monospace;
+    'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono',
+    'DejaVu Sans Mono', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', ui-monospace,
+    monospace;
 
   /* Reading Surface Typography Contract */
   --reading-body-size: 15px;
