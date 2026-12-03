@@ -70,7 +70,7 @@ func (a *UpdateAPI) Cancel() bool {
 	return a.checker.CancelDownload()
 }
 
-// Install 对已下载的更新包二次校验 SHA-256、暂停后台任务队列、原地替换并自动重启应用。
+// Install 对已下载的更新包二次校验 SHA-256、暂停后台任务队列、应用更新并自动重启应用。
 // 使用 WithoutCancel，避免窗口关闭或调用上下文结束中断安装与回滚临界区。
 func (a *UpdateAPI) Install(ctx context.Context) error {
 	return a.checker.InstallAndRestart(context.WithoutCancel(ctx))

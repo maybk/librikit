@@ -24,7 +24,7 @@ LibriKit 是基于 Wails v3、Go 与 Vue 3 + TypeScript + Vite+ 构建的跨平�
 - `internal/session`：活跃书籍会话与输出规划预览缓存管理（LRU 淘汰与并发取消）。
 - `internal/task`：1..4 并发任务队列、五态状态机、持久化历史与节流进度推送。
 - `internal/preset`：四类预设管理、内置只读覆盖、引用完整性检查、规则实时测试与导入导出。
-- `internal/update`：官方版本更新检查、镜像加速下载、SHA-256 校验、三端原地自更新回滚与重启交接。
+- `internal/update`：官方版本更新检查、安装形态识别、镜像加速下载、SHA-256 校验与三端自更新。
 - `internal/service`：桌面端应用编排，协调启动初始化、缓存清理、设置、会话、任务、预设、目录操作与退出流程。
 - `internal/api`：Wails 服务薄适配层，仅做参数转发与跨包编排；领域逻辑与文件 I/O 下沉至对应 `internal/*` 子包。
 - `main.go` 与 `internal/app`：应用装配、三端融合标题栏窗口、固定托盘常驻、单实例拉起、文件拖放与全局事件推送。

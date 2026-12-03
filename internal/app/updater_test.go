@@ -39,7 +39,7 @@ func TestUpdaterWiresProgressAndApplyFlow(t *testing.T) {
 	})
 	installed := false
 	for _, option := range []update.Option{
-		update.WithSelfUpdateCapable(true),
+		update.WithInstallMode(update.InstallModeInPlace),
 		update.WithHTTPClient(server.Client()),
 		update.WithReleaseURLs(server.URL),
 		update.WithProxyPrefix(""),

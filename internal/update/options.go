@@ -121,7 +121,7 @@ func WithRestartHandler(fn func(restartFn func() error) error) Option {
 	}
 }
 
-// WithUpdateFinishedHook 在安装事务结束时释放维护状态；restarting 表示重启已完成交接。
+// WithUpdateFinishedHook 在安装事务结束时释放维护状态；restarting 表示已触发重启。
 func WithUpdateFinishedHook(fn func(restarting bool)) Option {
 	return func(c *Checker) {
 		if fn != nil {
@@ -130,9 +130,12 @@ func WithUpdateFinishedHook(fn func(restarting bool)) Option {
 	}
 }
 
-// WithSelfUpdateCapable 显式指定当前运行环境是否满足原地自更新条件（如 macOS .app 形态或非只读挂载）。
-func WithSelfUpdateCapable(capable bool) Option {
+// WithInstallMode 显式指定当前运行环境的安装形态与自更新策略。
+func WithInstallMode(mode InstallMode) Option {
 	return func(c *Checker) {
-		c.selfUpdateCapable = capable
+		switch mode {
+		case InstallModeInPlace, InstallModeWindowsInstaller, InstallModeUnsupported:
+			c.installMode = mode
+		}
 	}
 }

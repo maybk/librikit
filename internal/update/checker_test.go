@@ -118,16 +118,22 @@ func TestVersionAndReleaseURLHelpers(t *testing.T) {
 		}
 	}
 
-	if got := ExpectedAssetNames("0.2.1", "darwin", "amd64"); len(got) != 2 || got[0] != "librikit-0.2.1-macos-amd64.dmg" {
+	if got := ExpectedAssetNames("0.2.1", "darwin", "amd64", InstallModeInPlace); len(got) != 2 || got[0] != "librikit-0.2.1-macos-amd64.dmg" {
 		t.Fatalf("unexpected darwin amd64 asset names: %v", got)
 	}
-	if got := ExpectedAssetNames("0.2.1", "windows", "arm64"); len(got) != 1 || got[0] != "librikit-0.2.1-windows-arm64.zip" {
-		t.Fatalf("unexpected windows arm64 asset names: %v", got)
+	if got := ExpectedAssetNames("0.2.1", "windows", "arm64", InstallModeInPlace); len(got) != 1 || got[0] != "librikit-0.2.1-windows-arm64.zip" {
+		t.Fatalf("unexpected windows arm64 portable asset names: %v", got)
 	}
-	if got := ExpectedAssetNames("0.2.1", "linux", "arm64"); len(got) != 1 || got[0] != "librikit-0.2.1-linux-arm64.tar.gz" {
+	if got := ExpectedAssetNames("0.2.1", "windows", "arm64", InstallModeWindowsInstaller); len(got) != 1 || got[0] != "librikit-0.2.1-windows-arm64-setup.exe" {
+		t.Fatalf("unexpected windows arm64 installer asset names: %v", got)
+	}
+	if got := ExpectedAssetNames("0.2.1", "windows", "amd64", InstallModeUnsupported); got != nil {
+		t.Fatalf("expected nil for unsupported mode, got %v", got)
+	}
+	if got := ExpectedAssetNames("0.2.1", "linux", "arm64", InstallModeInPlace); len(got) != 1 || got[0] != "librikit-0.2.1-linux-arm64.tar.gz" {
 		t.Fatalf("unexpected linux arm64 asset names: %v", got)
 	}
-	if got := ExpectedAssetNames("0.2.1", "freebsd", "amd64"); got != nil {
+	if got := ExpectedAssetNames("0.2.1", "freebsd", "amd64", InstallModeInPlace); got != nil {
 		t.Fatalf("expected nil for unsupported platform, got %v", got)
 	}
 
@@ -316,7 +322,7 @@ func TestCheckerChecksumDoesNotUseDownloadMirror(t *testing.T) {
 		t.Fatalf("unexpected info=%+v mirrorCalls=%d", info, mirrorCalls.Load())
 	}
 
-	// 官方摘要不可用时禁止回退到镜像提供的摘要，且必须禁用原地自更新。
+	// 官方摘要不可用时禁止回退到镜像提供的摘要，且必须禁用自动更新。
 	sumsAvailable.Store(false)
 	infoNoSums, err := checker.Check(context.Background())
 	if err != nil {

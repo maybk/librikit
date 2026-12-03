@@ -107,7 +107,7 @@ func (c *Checker) CleanupStaged() {
 	dispatchState(snap, listener)
 }
 
-// InstallAndRestart 执行阶段二：对已暂存更新包做二次 SHA-256 校验、暂停任务队列、原地替换并重启。
+// InstallAndRestart 执行阶段二：对已暂存更新包做二次 SHA-256 校验、暂停任务队列、应用更新并重启。
 // 若管理员授权被取消或替换前失败，将保留已校验的暂存包以便用户直接重试而无需重新下载。
 func (c *Checker) InstallAndRestart(ctx context.Context) error {
 	staged, err := c.beginInstall()
@@ -127,7 +127,7 @@ func (c *Checker) InstallAndRestart(ctx context.Context) error {
 	return err
 }
 
-// Apply 兼容单步入口：下载、校验 SHA-256 并执行平台原地更新，返回重启新进程的函数。
+// Apply 兼容单步入口：下载、校验 SHA-256 并执行平台自更新，返回重启新进程的函数。
 func (c *Checker) Apply(ctx context.Context, onProgress ProgressFunc) (func() error, error) {
 	dlCtx, err := c.beginUpdateWithDownloadCancel(ctx)
 	if err != nil {

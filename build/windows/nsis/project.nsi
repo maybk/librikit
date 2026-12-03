@@ -52,13 +52,19 @@ ManifestDPIAware true
 
 !include "MUI2.nsh"
 
+Var PassiveMode
+Var UpdateMode
+Var WaitPid
+
 !define MUI_ICON "..\icon.ico"
 !define MUI_UNICON "..\icon.ico"
 # !define MUI_WELCOMEFINISHPAGE_BITMAP "resources\leftimage.bmp" #Include this to add a bitmap on the left side of the Welcome Page. Must be a size of 164x314
 !define MUI_ABORTWARNING # This will warn the user if they exit from the installer.
 
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !insertmacro MUI_PAGE_WELCOME # Welcome to the installer page.
 # !insertmacro MUI_PAGE_LICENSE "resources\eula.txt" # Adds a EULA page to the installer
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !insertmacro MUI_PAGE_DIRECTORY # In which folder install page.
 !insertmacro MUI_PAGE_INSTFILES # Installing page.
 
@@ -66,6 +72,7 @@ ManifestDPIAware true
 # user's standard token rather than inheriting the installer's elevated token.
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION "LaunchAsDesktopUser"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !insertmacro MUI_PAGE_FINISH # Finished installation page.
 
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -90,6 +97,9 @@ LangString MSG_CHECKING_ENV ${LANG_SIMPCHINESE} "正在检查运行环境..."
 
 LangString MSG_STOPPING_CLIENT ${LANG_ENGLISH} "Closing running ${INFO_PRODUCTNAME}..."
 LangString MSG_STOPPING_CLIENT ${LANG_SIMPCHINESE} "正在关闭运行中的 ${INFO_PRODUCTNAME}..."
+
+LangString MSG_WAITING_CLIENT_EXIT ${LANG_ENGLISH} "Waiting for ${INFO_PRODUCTNAME} to exit..."
+LangString MSG_WAITING_CLIENT_EXIT ${LANG_SIMPCHINESE} "正在等待 ${INFO_PRODUCTNAME} 退出..."
 
 LangString MSG_DEPLOYING_FILES ${LANG_ENGLISH} "Deploying ${INFO_PRODUCTNAME} files..."
 LangString MSG_DEPLOYING_FILES ${LANG_SIMPCHINESE} "正在部署 ${INFO_PRODUCTNAME} 程序文件..."
@@ -125,6 +135,20 @@ InstallDir "${PLACEHOLDER_INSTALL_DIR}"
 ShowInstDetails hide
 ShowUnInstDetails hide
 
+# Wait gracefully for the launching desktop process (/WAITPID=<pid>) to exit before replacing files.
+!macro librikit.waitForUpdatingParent
+    ${If} $WaitPid != ""
+        # SYNCHRONIZE (0x00100000) suffices to wait for process exit without broader rights.
+        System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i $WaitPid) p .r0'
+        ${If} $0 != 0
+        ${AndIf} $0 != ""
+            DetailPrint "$(MSG_WAITING_CLIENT_EXIT)"
+            System::Call 'kernel32::WaitForSingleObject(p r0, i 15000) i .r1'
+            System::Call 'kernel32::CloseHandle(p r0)'
+        ${EndIf}
+    ${EndIf}
+!macroend
+
 # Silently close the desktop client only if it is currently running; never emit
 # localized taskkill "process not found" errors during fresh installs.
 !macro librikit.stopDesktopClient
@@ -133,6 +157,26 @@ ShowUnInstDetails hide
     ${If} $0 == "0"
         DetailPrint "$(MSG_STOPPING_CLIENT)"
         Sleep 500
+    ${EndIf}
+!macroend
+
+# Wait briefly for Windows kernel or antivirus handles on installed binaries to release after exit.
+!macro librikit.waitFileUnlocked TARGET_FILE
+    ${If} ${FileExists} "${TARGET_FILE}"
+        StrCpy $2 0
+        ${Do}
+            ClearErrors
+            FileOpen $3 "${TARGET_FILE}" a
+            ${IfNot} ${Errors}
+                FileClose $3
+                ${ExitDo}
+            ${EndIf}
+            IntOp $2 $2 + 1
+            ${If} $2 >= 25
+                ${ExitDo}
+            ${EndIf}
+            Sleep 200
+        ${Loop}
     ${EndIf}
 !macroend
 
@@ -149,6 +193,12 @@ ShowUnInstDetails hide
     !endif
 !macroend
 
+Function SkipIfPassive
+    ${If} $PassiveMode == "1"
+        Abort
+    ${EndIf}
+FunctionEnd
+
 Function LaunchAsDesktopUser
     SetOutPath "$INSTDIR"
     !if "${REQUEST_EXECUTION_LEVEL}" == "admin"
@@ -160,6 +210,30 @@ FunctionEnd
 
 Function .onInit
     !insertmacro wails.checkArchitecture
+
+    StrCpy $PassiveMode "0"
+    StrCpy $UpdateMode "0"
+    StrCpy $WaitPid ""
+
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} "$R0" "/P" $R1
+    ${IfNot} ${Errors}
+    ${AndIf} $R1 == ""
+        StrCpy $PassiveMode "1"
+    ${EndIf}
+    ClearErrors
+    ${GetOptions} "$R0" "/UPDATE" $R1
+    ${IfNot} ${Errors}
+    ${AndIf} $R1 == ""
+        StrCpy $UpdateMode "1"
+    ${EndIf}
+    ClearErrors
+    ${GetOptions} "$R0" "/WAITPID=" $R1
+    ${IfNot} ${Errors}
+    ${AndIf} $R1 != ""
+        StrCpy $WaitPid "$R1"
+    ${EndIf}
 
     ${If} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"
         SetRegView 64
@@ -176,11 +250,24 @@ Function .onInit
     ${EndIf}
 FunctionEnd
 
+Function .onInstSuccess
+    ${If} $UpdateMode == "1"
+    ${AndIf} $PassiveMode == "1"
+        Call LaunchAsDesktopUser
+    ${EndIf}
+FunctionEnd
+
 Section
     !insertmacro wails.setShellContext
 
+    ${If} $PassiveMode == "1"
+        SetAutoClose true
+    ${EndIf}
+
     DetailPrint "$(MSG_CHECKING_ENV)"
+    !insertmacro librikit.waitForUpdatingParent
     !insertmacro librikit.stopDesktopClient
+    !insertmacro librikit.waitFileUnlocked "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
     !insertmacro wails.webview2runtime
 

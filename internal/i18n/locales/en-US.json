@@ -82,10 +82,10 @@
     },
     "update_install_failed": {
       "title": "Update installation failed",
-      "hint": "Could not replace application files in place. Close busy files or install manually."
+      "hint": "Could not install the update. Close busy files or install manually."
     },
     "update_unsupported": {
-      "title": "In-place update unavailable",
+      "title": "Auto-update unavailable",
       "hint": "Download the latest version manually from GitHub Releases."
     },
     "update_busy": {

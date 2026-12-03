@@ -251,7 +251,7 @@ func (s *Service) HasRunningTasks() bool {
 	return s.taskMgr.HasRunning()
 }
 
-// BeginUpdate 在执行应用内自更新替换前暂停后台任务队列并等待运行中任务安全退出。
+// BeginUpdate 在执行应用内更新前暂停后台任务队列并等待运行中任务安全退出。
 func (s *Service) BeginUpdate(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()

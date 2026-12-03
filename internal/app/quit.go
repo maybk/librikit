@@ -30,7 +30,7 @@ type quitGuard struct {
 	onError     func(error)
 }
 
-// markRestarting 标记本次退出源自原地更新重启交接，跳过任务确认弹窗避免阻塞重启。
+// markRestarting 标记本次退出源自应用内更新重启，跳过任务确认弹窗避免阻塞重启。
 func (q *quitGuard) markRestarting() {
 	if q == nil {
 		return

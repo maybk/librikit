@@ -90,8 +90,11 @@ func isSafePathToken(s string) bool {
 	return s != "" && !strings.ContainsAny(s, "/?#\\") && s != "." && s != ".."
 }
 
-// ExpectedAssetNames 返回指定平台与架构用于应用内自更新的候选发布资产文件名列表（按优先级排序）。
-func ExpectedAssetNames(version, goos, goarch string) []string {
+// ExpectedAssetNames 按安装形态返回指定平台与架构用于应用内自更新的候选发布资产文件名列表（按优先级排序）。
+func ExpectedAssetNames(version, goos, goarch string, mode InstallMode) []string {
+	if mode == InstallModeUnsupported {
+		return nil
+	}
 	ver := strings.TrimPrefix(strings.TrimSpace(version), "v")
 	if ver == "" {
 		return nil
@@ -117,6 +120,11 @@ func ExpectedAssetNames(version, goos, goarch string) []string {
 		}
 	case "windows":
 		if goarch == "amd64" || goarch == "arm64" {
+			if mode == InstallModeWindowsInstaller {
+				return []string{
+					prefix + ver + "-windows-" + goarch + "-setup.exe",
+				}
+			}
 			return []string{
 				prefix + ver + "-windows-" + goarch + ".zip",
 			}

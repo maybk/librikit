@@ -63,6 +63,10 @@ func buildPOSIXFileUpdateVerified(stageDir, targetDir string, names []string, in
 		)
 	}
 	lines = append(lines, "trap - EXIT HUP INT TERM")
+	for _, name := range names {
+		oldQ := shellQuote(path.Join(targetDir, name+".old"))
+		lines = append(lines, "rm -f "+oldQ+" || true")
+	}
 	return strings.Join(lines, "\n")
 }
 

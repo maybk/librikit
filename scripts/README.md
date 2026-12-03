@@ -10,6 +10,7 @@
 - `prepare_release.sh`：发版前统一更新 `build/config.yml` 版本号与 `CHANGELOG.md` 正式版本标题及日期。
 - `package_macos_dmg.sh`：基于 `dmgbuild` 与 `build/darwin/dmg/` 资产打包 macOS `.dmg` 安装镜像。
 - `verify_macos_bundle.sh`：校验 macOS `.app` 的清单版本、架构切片与目标系统版本。
+- `smoke_windows_installer.ps1`：校验 Windows NSIS 安装器的静默安装、升级残留清理、父进程等待与静默卸载。
 - `test_extract_pending_version.sh`：`extract_pending_version.sh` 的边界回归测试。
 - `test_extract_release_notes.sh`：`extract_release_notes.sh`、`render_release_notes.sh` 与 `CHANGELOG.md` 格式守卫测试。
 - `test_prepare_release.sh`：`prepare_release.sh` 的版本同步与幂等性回归测试。

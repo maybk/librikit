@@ -25,7 +25,7 @@ Vue 前端 -> Wails bindings -> internal/api -> internal/service -> libricore
 | [`internal/logging`](../../internal/logging/README.md) | 统一结构化脱敏 `slog.Handler`、动态日志级别与防符号链接轮转写入 | 仅依赖 Go 标准库与 `internal/redact` |
 | [`internal/redact`](../../internal/redact/README.md) | 结构化键值、JSON、HTTP 认证头、URI 凭据与三端用户路径敏感信息脱敏 | 零内部依赖 |
 | [`internal/storage`](../../internal/storage/README.md) | `~/.librikit` 五域目录布局、私有原子写入、跨目录原子替换、三端权限收紧与日志有界读取 | 仅依赖标准库、`golang.org/x/sys` 与 `internal/redact` |
-| [`internal/update`](../../internal/update/README.md) | 官方版本更新检查、镜像加速下载、SHA-256 校验、三端原地自更新与回滚 | 严格校验发布地址白名单，包管理安装路径禁止原地覆盖 |
+| [`internal/update`](../../internal/update/README.md) | 官方版本更新检查、安装形态识别、镜像加速下载、SHA-256 校验与三端自更新 | 严格校验官方白名单，Scoop、Linux 系统包及只读路径仅引导手动下载 |
 | [`libricore`](../../libricore/README.md) | 纯 Go 章节感知长文本处理内核 | 严禁引用 `librikit/internal/**` 或 Wails |
 
 ## 目录结构

@@ -169,7 +169,7 @@ func TestPrepareQuitCancelsDownloadBlocksNewWorkAndResumes(t *testing.T) {
 			WithReleaseURLs(srv.URL),
 			WithProxyPrefix(""),
 			WithPlatform("windows", "amd64"),
-			WithSelfUpdateCapable(true),
+			WithInstallMode(InstallModeInPlace),
 			WithAssetURLValidator(func(rawURL, _, _ string) bool {
 				return strings.HasPrefix(rawURL, srv.URL+"/")
 			}),

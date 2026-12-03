@@ -10,6 +10,7 @@ LibriKit 使用 GitHub Actions 统一编排 Rolling 预发布与正式版本发�
 - [`release.yml`](../../.github/workflows/release.yml)：`v*` 版本标签触发的正式 GitHub Release 发布、过期 Rolling 清理与 `maybk/homebrew-tap` 同步触发
 - [`package_macos_dmg.sh`](../../scripts/package_macos_dmg.sh) 与 [`build/darwin/dmg/settings.py`](../../build/darwin/dmg/settings.py)：使用 `dmgbuild` 直接写入 `.DS_Store`、`Applications` 拖拽快捷方式、Retina `@1x/@2x` 引导背景图与卷标图标
 - [`verify_macos_bundle.sh`](../../scripts/verify_macos_bundle.sh)：校验 macOS `.app` 清单、架构切片与目标系统版本
+- [`smoke_windows_installer.ps1`](../../scripts/smoke_windows_installer.ps1)：校验 Windows NSIS 安装器静默安装、升级清理与卸载生命周期
 - [`extract_pending_version.sh`](../../scripts/extract_pending_version.sh)：读取并校验 `CHANGELOG.md` 顶部唯一的待发布版本
 - [`extract_release_notes.sh`](../../scripts/extract_release_notes.sh)：从 `CHANGELOG.md` 提取指定版本的更新内容
 - [`render_release_notes.sh`](../../scripts/render_release_notes.sh)：渲染正式版与 Rolling 预发布的 GitHub Release 说明与三端下载表
@@ -82,7 +83,7 @@ wails3 task linux:create:rpm
 普通 CI 同时作为 Rolling 和正式发布的质量门禁。Ubuntu 校验与 Linux 发行包固定在 `ubuntu-24.04` 构建，保持动态库运行基线一致。
 
 - `ci.yml` 在 `main` push 和 Pull Request 上运行 Linux 全量门禁（前端、三端交叉 `go vet`、`golangci-lint` v2、`govulncheck`、竞态测试、编译与契约检查）、macOS / Windows 原生 Go 竞态测试及跨 Job 产物回环校验；被 Release / Rolling 复用时自动跳过与打包阶段重复的跨端测试，全程仅使用 `contents: read` 权限。
-- `release-assets.yml` 拆分为 6 个并行 Job：macOS 使用 2 个 `macos-latest` Job，分别负责 `arm64` 构建与静态分析、竞态测试，以及 `amd64` / `universal` 共享构建打包；Windows `amd64` 与 `arm64` 分别在 `windows-latest` 与 `windows-11-arm` 原生构建并执行测试；Linux `amd64` 与 `arm64` 分别在 `ubuntu-24.04` 与 `ubuntu-24.04-arm` 原生构建、执行竞态测试并通过 `xvfb` 验证应用启动。
+- `release-assets.yml` 拆分为 6 个并行 Job：macOS 使用 2 个 `macos-latest` Job，分别负责 `arm64` 构建与静态分析、竞态测试，以及 `amd64` / `universal` 共享构建打包；Windows `amd64` 与 `arm64` 分别在 `windows-latest` 与 `windows-11-arm` 原生构建、执行测试并通过 `smoke_windows_installer.ps1` 校验 NSIS 安装、升级与卸载；Linux `amd64` 与 `arm64` 分别在 `ubuntu-24.04` 与 `ubuntu-24.04-arm` 原生构建、执行竞态测试并通过 `xvfb` 验证应用启动。
 - `rolling.yml` 每日 `05:17`（UTC+8）定时运行，也支持在 `main` 分支手动触发（可选 `force` 强制重打）。工作流取 `origin/main` 最新提交，复用已通过的 push CI（未通过或无记录时先运行 `ci.yml`），基于 `CHANGELOG.md` 顶部的 `## [x.y.z] - 未发布` 将内嵌版本构建为 `<version>-pre` 并发布至 `v<version>-pre`（资产命名为 `librikit-<version>-rolling-<12位SHA>-<platform>`）。
 - `release.yml` 仅由 `vMAJOR.MINOR.PATCH` 标签触发（排除 `*-*` 预发布标签），要求标签版本与 `build/config.yml` 及带日期的 `CHANGELOG.md` 版本段落一致，且标签提交已包含在 `main` 分支中。
 - 自动发布产物为 13 个平台安装包加 `SHA256SUMS.txt`（共 14 个文件）：

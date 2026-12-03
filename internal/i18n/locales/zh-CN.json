@@ -18,7 +18,7 @@
     },
     "elevation_required": {
       "title": "需要管理员权限",
-      "hint": "目标目录受系统保护，需要管理员权限才能完成替换。"
+      "hint": "目标目录受系统保护，需要管理员权限才能完成安装。"
     },
     "elevation_cancelled": {
       "title": "已取消授权",
@@ -82,10 +82,10 @@
     },
     "update_install_failed": {
       "title": "安装更新失败",
-      "hint": "无法原地替换应用文件，请确认文件未被占用或手动安装。"
+      "hint": "无法完成更新安装，请确认文件未被占用或手动安装。"
     },
     "update_unsupported": {
-      "title": "当前环境不支持原地更新",
+      "title": "当前环境不支持自动更新",
       "hint": "请前往 GitHub Releases 页面手动下载最新版本。"
     },
     "update_busy": {

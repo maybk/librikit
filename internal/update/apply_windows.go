@@ -6,12 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
-
-	"golang.org/x/sys/windows"
 
 	"librikit/internal/apperr"
 )
@@ -23,6 +23,77 @@ func applyPlatformUpdate(ctx context.Context, archivePath string, _ ProgressFunc
 	}
 	targetDir := filepath.Dir(selfExe)
 
+	mode := CurrentInstallMode()
+	switch strings.ToLower(filepath.Ext(archivePath)) {
+	case ".exe":
+		if mode != InstallModeWindowsInstaller {
+			return nil, ErrSelfUpdateNotReady
+		}
+		return applyWindowsInstallerUpdate(ctx, archivePath, targetDir, os.TempDir(), os.Getpid(), startElevatedWindows)
+	case ".zip":
+		if mode != InstallModeInPlace {
+			return nil, ErrSelfUpdateNotReady
+		}
+		return applyWindowsPortableZipUpdate(archivePath, targetDir)
+	default:
+		return nil, apperr.New(apperr.CodeUpdateInstallFailed, fmt.Sprintf("unsupported Windows update package format: %s", filepath.Base(archivePath)))
+	}
+}
+
+func applyWindowsInstallerUpdate(
+	ctx context.Context,
+	archivePath, targetDir, tempDir string,
+	parentPID int,
+	launchElevated func(ctx context.Context, file, parameters, directory string) error,
+) (func() error, error) {
+	args, err := buildWindowsInstallerArgs(parentPID, targetDir)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.CodeUpdateInstallFailed, "prepare Windows installer arguments", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	installerDir, err := os.MkdirTemp(tempDir, installerTempDirPrefix)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.CodeUpdateInstallFailed, "create temporary installer directory", err)
+	}
+	stagedSetup := filepath.Join(installerDir, filepath.Base(archivePath))
+	if err := retryReplaceOnTransient(func() error {
+		return os.Rename(archivePath, stagedSetup)
+	}); err != nil {
+		_ = os.RemoveAll(installerDir)
+		return nil, apperr.Wrap(apperr.CodeUpdateInstallFailed, "stage Windows installer binary", err)
+	}
+
+	restore := func() {
+		if err := retryReplaceOnTransient(func() error {
+			return os.Rename(stagedSetup, archivePath)
+		}); err != nil {
+			slog.Warn("update.restore_staged_installer_failed", "component", "update", "error", err)
+			return
+		}
+		_ = os.RemoveAll(installerDir)
+	}
+
+	// 使用受保护的 targetDir 作为提权安装程序工作目录，避免从普通用户可写的临时目录解析相对路径或 DLL。
+	if err := launchElevated(ctx, stagedSetup, args, targetDir); err != nil {
+		restore()
+		if errors.Is(err, errElevationCancelled) {
+			return nil, apperr.New(apperr.CodeElevationCancelled, "administrator authorization cancelled")
+		}
+		if errors.Is(err, errElevationRequired) {
+			return nil, apperr.Wrap(apperr.CodeElevationRequired, "Windows UAC authorization failed", err)
+		}
+		return nil, apperr.Wrap(apperr.CodeUpdateInstallFailed, "launch elevated Windows installer", err)
+	}
+
+	// 安装程序已提权接管升级并在完成后通过 LaunchAsDesktopUser 降权拉起新版，
+	// 主进程只需正常进入 StageRestarting 并优雅退出，由 NSIS 等待 PID 释放后覆盖文件。
+	return func() error { return nil }, nil
+}
+
+func applyWindowsPortableZipUpdate(archivePath, targetDir string) (func() error, error) {
 	stageDir, err := os.MkdirTemp("", "librikit-win-stage-*")
 	if err != nil {
 		return nil, apperr.Wrap(apperr.CodeUpdateInstallFailed, "create temporary extraction directory", err)
@@ -38,19 +109,9 @@ func applyPlatformUpdate(ctx context.Context, archivePath string, _ ProgressFunc
 		return nil, err
 	}
 
-	files := []string{"librikit.exe"}
-	if needsWindowsElevation(targetDir) {
-		if elevErr := replaceWindowsFilesElevated(ctx, stageDir, targetDir, files); elevErr != nil {
-			return nil, elevErr
-		}
-	} else if err := ReplaceFilesWithBackup(stageDir, targetDir, files, 0o755, false); err != nil {
-		if errors.Is(err, os.ErrPermission) && !errors.Is(err, ErrRollbackFailed) {
-			if elevErr := replaceWindowsFilesElevated(ctx, stageDir, targetDir, files); elevErr != nil {
-				return nil, elevErr
-			}
-		} else {
-			return nil, apperr.Wrap(apperr.CodeUpdateInstallFailed, "replace application files", err)
-		}
+	// librikit.exe.old 仍被当前运行进程映像占用，留待重启后由 CleanDirectoryBackups 清理。
+	if err := ReplaceFilesWithBackup(stageDir, targetDir, []string{"librikit.exe"}, 0o755, false); err != nil {
+		return nil, apperr.Wrap(apperr.CodeUpdateInstallFailed, "replace application files", err)
 	}
 
 	targetExe := filepath.Join(targetDir, "librikit.exe")
@@ -58,26 +119,6 @@ func applyPlatformUpdate(ctx context.Context, archivePath string, _ ProgressFunc
 		return startDetachedProcess(targetExe, targetDir, restartArguments())
 	}
 	return restart, nil
-}
-
-// needsWindowsElevation 在执行文件替换前快速探测目标目录是否可写，
-// 避免在 Program Files 等只读安装目录触发 ~2.5s 瞬时锁重试后再弹出 UAC。
-// 客户端清单已声明 requestedExecutionLevel="asInvoker"，不会受 UAC VirtualStore 干扰。
-func needsWindowsElevation(targetDir string) bool {
-	return needsWindowsElevationWithProbe(targetDir, os.CreateTemp)
-}
-
-func needsWindowsElevationWithProbe(targetDir string, createTemp func(dir, pattern string) (*os.File, error)) bool {
-	f, err := createTemp(targetDir, ".librikit-write-probe-*")
-	if err != nil {
-		return errors.Is(err, os.ErrPermission)
-	}
-	probePath := f.Name()
-	_ = f.Close()
-	_ = retryReplaceOnTransient(func() error {
-		return removeIfExists(probePath)
-	})
-	return false
 }
 
 func startDetachedProcess(exePath, workDir string, args []string) error {
@@ -92,52 +133,4 @@ func startDetachedProcess(exePath, workDir string, args []string) error {
 	}
 	_ = cmd.Process.Release()
 	return nil
-}
-
-func windowsCmdExePath() string {
-	if sysDir, err := windows.GetSystemDirectory(); err == nil && sysDir != "" {
-		return filepath.Join(sysDir, "cmd.exe")
-	}
-	root := os.Getenv("SystemRoot")
-	if root == "" {
-		root = `C:\Windows`
-	}
-	return filepath.Join(root, "System32", "cmd.exe")
-}
-
-func replaceWindowsFilesElevated(ctx context.Context, stageDir, targetDir string, files []string) error {
-	expectedSums := make(map[string]string, len(files))
-	for _, name := range files {
-		sum, err := fileSHA256Hex(filepath.Join(stageDir, name))
-		if err != nil {
-			return apperr.Wrap(apperr.CodeUpdateVerifyFailed, "hash staged Windows binary", err)
-		}
-		expectedSums[name] = sum
-	}
-	scriptPath := filepath.Join(stageDir, "apply-update.cmd")
-	okSentinel := filepath.Join(stageDir, "done.ok")
-	errSentinel := filepath.Join(stageDir, "done.err")
-
-	content := buildWindowsFileUpdateVerified(stageDir, targetDir, files, okSentinel, errSentinel, expectedSums)
-	if err := os.WriteFile(scriptPath, []byte(content), 0o700); err != nil {
-		return apperr.Wrap(apperr.CodeUpdateInstallFailed, "write elevated update script", err)
-	}
-
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	code, err := runElevatedWindows(context.WithoutCancel(ctx), windowsCmdExePath(), `/d /c ""`+scriptPath+`""`, targetDir)
-	if err != nil {
-		if errors.Is(err, errElevationCancelled) {
-			return apperr.New(apperr.CodeElevationCancelled, "administrator authorization cancelled")
-		}
-		return apperr.Wrap(apperr.CodeElevationRequired, "Windows UAC authorization failed", err)
-	}
-	if code != 0 {
-		return apperr.New(apperr.CodeUpdateInstallFailed, fmt.Sprintf("elevated installer exited with code %d", code))
-	}
-	if _, err := os.Stat(okSentinel); err == nil {
-		return nil
-	}
-	return apperr.New(apperr.CodeUpdateInstallFailed, "elevated installation did not complete")
 }

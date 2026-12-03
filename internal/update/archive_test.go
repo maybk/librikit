@@ -177,37 +177,6 @@ func TestExtractArchiveAndAtomicReplaceHelpers(t *testing.T) {
 			t.Fatalf("expected ok=false for non-app-bundle path %q", invalid)
 		}
 	}
-
-	if !CanInstallInPlace("darwin", "/Applications/librikit.app/Contents/MacOS/librikit", "") {
-		t.Fatal("expected darwin .app bundle to support in-place self-update")
-	}
-	if CanInstallInPlace("darwin", "/usr/local/bin/librikit", "") {
-		t.Fatal("expected bare darwin binary outside .app not to support in-place self-update")
-	}
-	if !CanInstallInPlace("windows", `C:\Program Files\LibriKit\librikit.exe`, "") {
-		t.Fatal("expected windows exe to support in-place self-update")
-	}
-	if !CanInstallInPlace("linux", "/usr/local/bin/librikit", "") {
-		t.Fatal("expected linux binary in /usr/local/bin to support in-place self-update")
-	}
-	for _, pkgManaged := range []string{"/usr/bin/librikit", "/snap/librikit/current/librikit", "/nix/store/hash-librikit/bin/librikit"} {
-		if CanInstallInPlace("linux", pkgManaged, "") {
-			t.Fatalf("expected package-managed linux path %q not to allow tar.gz in-place self-update", pkgManaged)
-		}
-	}
-	if CanInstallInPlace("linux", "/tmp/.mount_librikit/usr/bin/librikit", "/home/user/LibriKit.AppImage") {
-		t.Fatal("expected linux AppImage mount not to support tar.gz in-place self-update")
-	}
-	for _, blocked := range [][2]string{
-		{"darwin", "/private/var/folders/xx/AppTranslocation/ABC/d/LibriKit.app/Contents/MacOS/librikit"},
-		{"darwin", "/Volumes/LibriKit/LibriKit.app/Contents/MacOS/librikit"},
-		{"linux", "/app/bin/librikit"},
-		{"linux", "/home/linuxbrew/.linuxbrew/bin/librikit"},
-	} {
-		if CanInstallInPlace(blocked[0], blocked[1], "") {
-			t.Fatalf("expected %s path %q not to allow in-place self-update", blocked[0], blocked[1])
-		}
-	}
 }
 
 func TestExtractZipTargetsRejectsSymlinkEntries(t *testing.T) {

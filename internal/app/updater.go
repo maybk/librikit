@@ -28,7 +28,7 @@ func newUpdater(
 ) *update.Checker {
 	return update.NewChecker(
 		version,
-		update.WithSelfUpdateCapable(update.CanInstallCurrentProcess()),
+		update.WithInstallMode(update.CurrentInstallMode()),
 		update.WithPreUpdateHook(func(ctx context.Context) error {
 			return appService.BeginUpdate(ctx)
 		}),

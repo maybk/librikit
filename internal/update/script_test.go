@@ -22,6 +22,7 @@ func TestElevatedUpdateScriptsPortableGeneration(t *testing.T) {
 	for _, want := range []string{
 		"'/usr/bin/install' -m 0755 '/tmp/stage/librikit' '/usr/bin/librikit.new'",
 		"mv -f '/usr/bin/librikit.new' '/usr/bin/librikit'",
+		"rm -f '/usr/bin/librikit.old' || true",
 	} {
 		if !strings.Contains(posixScript, want) {
 			t.Fatalf("expected POSIX update script to contain %q, got:\n%s", want, posixScript)
@@ -87,24 +88,6 @@ func TestElevatedUpdateScriptsPortableGeneration(t *testing.T) {
 			if out, err := exec.Command("/bin/sh", "-n", "-c", script).CombinedOutput(); err != nil {
 				t.Fatalf("%s shell syntax error: %s (%v)", name, string(out), err)
 			}
-		}
-	}
-
-	winScript := buildWindowsFileUpdateVerified(
-		"C:\\Temp\\stage%1!\r\n\"",
-		`C:\Program Files\LibriKit`,
-		[]string{"librikit.exe"},
-		`C:\Temp\stage%1!\done.ok`,
-		`C:\Temp\stage%1!\done.err`,
-		map[string]string{"librikit.exe": strings.Repeat("e", 64)},
-	)
-	for _, want := range []string{
-		`copy /y "C:\Temp\stage%%1!\librikit.exe" "C:\Program Files\LibriKit\librikit.exe.new" >nul || goto rollback`,
-		`"%SystemRoot%\System32\certutil.exe" -hashfile "C:\Program Files\LibriKit\librikit.exe.new" SHA256 | "%SystemRoot%\System32\findstr.exe" /i /l /x "` + strings.Repeat("e", 64) + `" >nul || goto rollback`,
-		`move /y "C:\Program Files\LibriKit\librikit.exe.new" "C:\Program Files\LibriKit\librikit.exe" >nul || goto rollback`,
-	} {
-		if !strings.Contains(winScript, want) {
-			t.Fatalf("expected Windows update script to contain %q, got:\n%s", want, winScript)
 		}
 	}
 }

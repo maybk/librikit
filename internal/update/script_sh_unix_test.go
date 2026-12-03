@@ -38,6 +38,11 @@ func TestPOSIXInstallerReplacesOrRestoresOriginal(t *testing.T) {
 			if err != nil || string(got) != want {
 				t.Fatalf("librikit = %q (%v), want %s", got, err, want)
 			}
+			if complete {
+				if _, err := os.Stat(filepath.Join(target, "librikit.old")); !os.IsNotExist(err) {
+					t.Fatalf("expected librikit.old to be removed after elevated Linux update, err=%v", err)
+				}
+			}
 		})
 	}
 }

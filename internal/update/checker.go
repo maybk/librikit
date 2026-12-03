@@ -1,4 +1,4 @@
-// Package update 提供官方 GitHub 版本元数据与 SHA-256 校验检查、镜像加速下载回退、发布地址白名单校验、三端原地自更新与语义化版本比较。
+// Package update 提供官方 GitHub 版本元数据与 SHA-256 校验检查、安装形态识别、镜像加速下载回退、发布地址白名单校验、三端零残留自更新与语义化版本比较。
 package update
 
 import (
@@ -38,7 +38,7 @@ var (
 	ErrUpdateInProgress    = apperr.New(apperr.CodeUpdateBusy, "update is already in progress")
 	ErrUpdateCancelled     = apperr.New(apperr.CodeUpdateCancelled, "update download cancelled")
 	ErrUpdateNotReady      = apperr.NewWithReason(apperr.CodeUpdateInstallFailed, apperr.ReasonUpdateNotReady, "update package is not downloaded yet")
-	ErrSelfUpdateNotReady  = apperr.New(apperr.CodeUpdateUnsupported, "in-place self-update is not supported on this platform or package")
+	ErrSelfUpdateNotReady  = apperr.New(apperr.CodeUpdateUnsupported, "self-update is not supported on this platform or package")
 	ErrDownloadUpdate      = apperr.New(apperr.CodeUpdateDownloadFailed, "failed to download update package")
 	ErrChecksumMismatch    = apperr.New(apperr.CodeUpdateVerifyFailed, "update package SHA-256 checksum mismatch")
 )
@@ -68,6 +68,7 @@ type Checker struct {
 	version             string
 	goos                string
 	goarch              string
+	installMode         InstallMode
 	proxyPrefix         string
 	httpClient          *http.Client
 	releaseURLs         []string
@@ -81,7 +82,6 @@ type Checker struct {
 	progressListener    ProgressFunc
 	restartHandler      func(restartFn func() error) error
 	updateFinished      func(restarting bool)
-	selfUpdateCapable   bool
 
 	mu             sync.Mutex
 	revision       uint64
@@ -107,12 +107,12 @@ func NewChecker(version string, opts ...Option) *Checker {
 		version:             version,
 		goos:                runtime.GOOS,
 		goarch:              runtime.GOARCH,
+		installMode:         InstallModeInPlace,
 		proxyPrefix:         defaultProxyPrefix,
 		httpClient:          &http.Client{Timeout: 15 * time.Second, CheckRedirect: safeRedirectPolicy},
 		applier:             applyPlatformUpdate,
 		releaseURLValidator: IsValidReleaseURL,
 		assetURLValidator:   IsValidAssetDownloadURL,
-		selfUpdateCapable:   true,
 	}
 	for _, opt := range opts {
 		if opt != nil {

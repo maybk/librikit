@@ -5,7 +5,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ const (
 	windowsReplaceMaxAttempts = 14
 	windowsReplaceBaseDelay   = 20 * time.Millisecond
 	windowsReplaceMaxDelay    = 250 * time.Millisecond
+	installerTempDirPrefix    = "librikit-installer-"
 )
 
 // ErrRollbackFailed 表示组件恢复未完成，禁止直接重试安装覆盖剩余备份。
@@ -34,8 +34,9 @@ func ResolveExecutablePath() (string, error) {
 	return selfExe, nil
 }
 
-// CleanupOldArtifacts 清理上次自更新在当前可执行文件同目录下遗留的备份文件。
+// CleanupOldArtifacts 清理上次自更新在当前可执行文件同目录及平台临时目录中遗留的备份与安装暂存文件。
 func CleanupOldArtifacts() {
+	cleanupPlatformTempArtifacts()
 	selfExe, err := ResolveExecutablePath()
 	if err != nil {
 		return
@@ -46,62 +47,50 @@ func CleanupOldArtifacts() {
 	}
 }
 
-// CanInstallCurrentProcess 判断当前正在运行的进程安装形态是否支持原地自更新。
-func CanInstallCurrentProcess() bool {
-	selfExe, err := ResolveExecutablePath()
+// cleanStaleInstallerDirs 以当前普通用户权限回收上次 NSIS 升级暂存的安装程序临时目录，
+// 仅删除纯目录项（排除符号链接、NTFS 联接点与仍在占用的运行中目录），避免由特权安装程序清理用户临时目录。
+func cleanStaleInstallerDirs(tempDir string) {
+	entries, err := os.ReadDir(tempDir)
 	if err != nil {
-		return false
+		return
 	}
-	if strings.TrimSpace(os.Getenv("FLATPAK_ID")) != "" {
-		return false
-	}
-	return CanInstallInPlace(runtime.GOOS, selfExe, os.Getenv("APPIMAGE"))
-}
-
-// CanInstallInPlace 判断给定的平台、可执行文件路径与环境变量是否支持原地自更新替换。
-func CanInstallInPlace(goos, exePath, appImageEnv string) bool {
-	cleaned := strings.TrimSpace(exePath)
-	if cleaned == "" {
-		return false
-	}
-	slashPath := filepath.ToSlash(filepath.Clean(cleaned))
-	switch strings.ToLower(strings.TrimSpace(goos)) {
-	case "darwin":
-		if strings.Contains(slashPath, "/AppTranslocation/") || strings.HasPrefix(slashPath, "/Volumes/") {
-			return false
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, installerTempDirPrefix) {
+			continue
 		}
-		_, ok := ResolveMacAppBundlePath(cleaned)
-		return ok
-	case "windows":
-		return true
-	case "linux":
-		// AppImage 运行在只读 FUSE 挂载目录中，系统发行包（/usr/bin、/snap、/nix/store、Flatpak、Linuxbrew 等）归包管理器托管，均不支持按 tar.gz 原地覆盖。
-		if strings.TrimSpace(appImageEnv) != "" {
-			return false
+		if entry.Type() != os.ModeDir {
+			continue
 		}
-		for _, managedPrefix := range []string{"/usr/bin/", "/bin/", "/sbin/", "/usr/sbin/", "/snap/", "/nix/store/", "/app/", "/home/linuxbrew/"} {
-			if strings.HasPrefix(slashPath, managedPrefix) {
-				return false
-			}
-		}
-		return true
-	default:
-		return false
+		dirPath := filepath.Join(tempDir, name)
+		_ = retryReplaceOnTransient(func() error {
+			return os.RemoveAll(dirPath)
+		})
 	}
 }
 
 // CleanDirectoryBackups 在对应目标文件仍存在的前提下清理自更新残留备份文件。
 func CleanDirectoryBackups(dir string) {
+	var pending []string
 	for _, name := range []string{
-		"librikit.exe.old",
-		"librikit.old",
+		"librikit.exe",
+		"librikit",
 	} {
-		targetName := strings.TrimSuffix(name, ".old")
-		if _, err := os.Lstat(filepath.Join(dir, targetName)); err == nil {
-			_ = retryReplaceOnTransient(func() error {
-				return removeIfExists(filepath.Join(dir, name))
-			})
+		oldPath := filepath.Join(dir, name+".old")
+		if _, err := os.Lstat(oldPath); err != nil {
+			continue
 		}
+		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
+			pending = append(pending, oldPath)
+		}
+	}
+	if len(pending) == 0 || !canCleanDirectoryBackups(dir) {
+		return
+	}
+	for _, oldPath := range pending {
+		_ = retryReplaceOnTransient(func() error {
+			return removeIfExists(oldPath)
+		})
 	}
 }
 
@@ -120,7 +109,7 @@ func CleanMacBundleArtifacts(bundlePath string) {
 		return
 	}
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), stagePrefix) {
+		if strings.HasPrefix(entry.Name(), stagePrefix) && entry.Type() == os.ModeDir {
 			_ = os.RemoveAll(filepath.Join(parentDir, entry.Name()))
 		}
 	}
