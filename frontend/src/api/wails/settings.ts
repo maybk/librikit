@@ -21,6 +21,17 @@ function toNativePatch(patch: SettingsPatch): NativePatch {
     taskConcurrency: patch.taskConcurrency ?? null,
     theme: patch.theme ?? null,
     accent: patch.accent ?? null,
+    reading: patch.reading
+      ? {
+          theme: patch.reading.theme ?? null,
+          fontFamily: patch.reading.fontFamily ?? null,
+          fontSize: patch.reading.fontSize ?? null,
+          lineHeight: patch.reading.lineHeight ?? null,
+          contentWidth: patch.reading.contentWidth ?? null,
+          firstLineIndent: patch.reading.firstLineIndent ?? null,
+          focusOutlinePinned: patch.reading.focusOutlinePinned ?? null,
+        }
+      : null,
     autoCheckUpdate: patch.autoCheckUpdate ?? null,
     skippedUpdateVersion: patch.skippedUpdateVersion ?? null,
     debugLogging: patch.debugLogging ?? null,

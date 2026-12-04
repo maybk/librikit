@@ -5,6 +5,7 @@ import type {
   ChapterEntry,
   ChapterMutationResult,
   ChapterWindow,
+  ReadingPosition,
   RevertChapterHunkResult,
 } from '@/types/workbench'
 import { deepClone } from '@/utils/clone'
@@ -288,4 +289,22 @@ export function revertPreviewChapter(
   rec.book.revision += 1
   rec.book.updatedAt = now
   return { result: deepClone({ book: rec.book, chapter: ch }), changed: true }
+}
+
+export function resolvePreviewReadingPosition(rec: PreviewBookRecord): ReadingPosition | null {
+  const pos = rec.readingPosition
+  if (!pos) return null
+  const ch = rec.outline.chapters.find((c) => c.id === pos.chapterId)
+  if (!ch) return null
+  const clamped = ch.lines <= 0 ? 0 : Math.min(Math.max(0, pos.line), ch.lines - 1)
+  return { chapterId: pos.chapterId, line: clamped, updatedAt: pos.updatedAt }
+}
+
+export function savePreviewReadingPosition(
+  rec: PreviewBookRecord,
+  chapterId: string,
+  line: number,
+): void {
+  if (!chapterId.trim() || line < 0) throw new Error(JSON.stringify({ code: 'invalid_config' }))
+  rec.readingPosition = { chapterId, line: Math.trunc(line), updatedAt: new Date().toISOString() }
 }

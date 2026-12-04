@@ -5,6 +5,7 @@ import { LANGUAGE_OPTIONS, LOCALE_CODES } from '@/constants/language'
 import { createDefaultSettings } from '@/domain/settings'
 import type { CloseAction, ConflictPolicy, DefaultOutputMode, Settings } from '@/types/settings'
 import type { SystemInfo } from '@/types/system'
+import { normalizeReadingSettings } from '@/validate/storage'
 import { responseValue } from './response'
 
 const THEME_MODES = THEME_MODE_META.map((item) => item.id)
@@ -40,6 +41,7 @@ export function normalizeSettings(
         : defaults.taskConcurrency,
     theme: responseValue(THEME_MODES, raw.theme, defaults.theme),
     accent: responseValue(ACCENTS, raw.accent, defaults.accent),
+    reading: normalizeReadingSettings(raw.reading),
     autoCheckUpdate:
       typeof raw.autoCheckUpdate === 'boolean' ? raw.autoCheckUpdate : defaults.autoCheckUpdate,
     skippedUpdateVersion:

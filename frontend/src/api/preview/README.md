@@ -9,12 +9,12 @@
 - `update.ts`：版本更新检查、下载与应用状态的离线模拟。
 - `window.ts`：窗口状态控制与运行平台探测的浏览器模拟。
 - `workbench.ts`：受管书库与单书工作台端口总装配及测试状态重置入口。
-- `workbenchChapter.ts`：单章分页预览、受限编辑加载、正文保存、改名调级与差异还原模拟。
+- `workbenchChapter.ts`：单章分页预览、受限编辑加载、正文保存、续读位置读写、改名调级与差异还原模拟。
 - `previewDiff.ts`：受管章节正文基线差异计算与按块撤回的轻量实现。
 - `workbenchStructure.ts`：行内拆章、相邻合章、并入上下章、回收站与重识别模拟。
 - `workbenchClean.ts`：全书清洗预览、差异样本采集与应用落盘模拟。
 - `workbenchDiagnostics.ts`：基于当前活跃目录实时刷新诊断、目录风格与序号的模拟实现。
-- `workbenchPlan.ts`：章节过滤、切分规划与输出文件预览模拟。
+- `workbenchPlan.ts`：章节过滤、切分规划、输出文件预览与模拟导出任务构造。
 - `workbenchSearch.ts`：全书与单章只读搜索模拟。
 - `merge.ts`：多文件扫描、编码预览与合并入库模拟。
 - `tasks.ts`：任务队列、状态流转与导出任务记录模拟。

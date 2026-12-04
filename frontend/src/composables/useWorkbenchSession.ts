@@ -1,10 +1,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
+import { useFocusReadingSession } from '@/composables/useFocusReadingSession'
+import { useWorkbenchReadingShortcuts } from '@/composables/useWorkbenchReadingShortcuts'
 import { useWorkbenchSearchShortcuts } from '@/composables/useWorkbenchSearchShortcuts'
 import { filterActiveDiagnostics } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import { usePresetsStore } from '@/stores/usePresetsStore'
+import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useSystemStore } from '@/stores/useSystemStore'
 import { useWorkbenchStore } from '@/stores/useWorkbenchStore'
 import type { HeadingLevel, RecognitionSpec } from '@/types/recipe'
@@ -22,8 +25,12 @@ export function useWorkbenchSession() {
   const route = useRoute()
   const router = useRouter()
   const systemStore = useSystemStore()
+  const settingsStore = useSettingsStore()
   const presetsStore = usePresetsStore()
   const workbenchStore = useWorkbenchStore()
+
+  const focusSession = useFocusReadingSession()
+  const { focusReadingStore, exitFocusReading } = focusSession
 
   const isInspectingImpact = ref(false)
   const isSlowBusy = useDelayedLoading(() => workbenchStore.isBusy || isInspectingImpact.value)
@@ -37,6 +44,13 @@ export function useWorkbenchSession() {
 
   const handleBeforeUnload = () => {
     if (workbenchStore.isEditorDirty) void workbenchStore.flushPendingEdit()
+    void workbenchStore.reading.flush()
+  }
+
+  const handleVisibilityChange = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      void workbenchStore.reading.flush()
+    }
   }
 
   useWorkbenchSearchShortcuts({
@@ -54,18 +68,46 @@ export function useWorkbenchSession() {
     openChapterFind: (initialQuery) => workbenchStore.openChapterFind(initialQuery),
   })
 
+  useWorkbenchReadingShortcuts({
+    isActiveBookOpen: () => Boolean(workbenchStore.activeBook),
+    isFocusReading: () => focusReadingStore.active,
+    isReadingMode: () =>
+      workbenchStore.previewMode === 'source' &&
+      workbenchStore.contentMode === 'reading' &&
+      !workbenchStore.chapterDiffOpen,
+    isSourceViewerActive: () =>
+      workbenchStore.previewMode === 'source' &&
+      workbenchStore.contentMode !== 'edit' &&
+      !workbenchStore.chapterDiffOpen,
+    isChapterFindOpen: () => workbenchStore.chapterFindOpen,
+    toggleFocusReading: focusSession.toggleFocusReading,
+    closeChapterFind: () => workbenchStore.closeChapterFind(),
+    dismissFocusTransientPanels: () => focusReadingStore.dismissTransientPanels(),
+    exitFocusReading,
+    prevChapter: () => workbenchStore.selectAdjacentChapter(-1),
+    nextChapter: () => workbenchStore.selectAdjacentChapter(1),
+    stepFontSize: focusSession.stepReadingFontSize,
+    resetFontSize: focusSession.resetReadingFontSize,
+  })
+
   onMounted(async () => {
     window.addEventListener('beforeunload', handleBeforeUnload)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     if (!workbenchStore.metadataLoaded) await workbenchStore.loadMetadata()
     if (!presetsStore.loaded) await presetsStore.loadAll()
   })
 
   onBeforeUnmount(() => {
     window.removeEventListener('beforeunload', handleBeforeUnload)
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+    void workbenchStore.reading.flush()
+    exitFocusReading()
   })
 
   onBeforeRouteLeave(async () => {
     await workbenchStore.flushPendingEdit()
+    await workbenchStore.reading.flush()
+    exitFocusReading()
   })
 
   watch(
@@ -137,6 +179,8 @@ export function useWorkbenchSession() {
     autoLoadCapped: workbenchStore.previewAutoLoadCapped,
     highlightLine: workbenchStore.highlightLine,
     highlightSeq: workbenchStore.highlightSeq,
+    restoreLine: workbenchStore.reading.restoreLine,
+    restoreSeq: workbenchStore.reading.restoreSeq,
   }))
 
   const bookSearchViewState = computed<BookSearchViewState>(() => ({
@@ -315,6 +359,12 @@ export function useWorkbenchSession() {
     blockingMessage,
     canPrevChapter,
     canNextChapter,
+    readingSettings: computed(() => settingsStore.settings.reading),
+    focusReadingStore,
+    exitFocusReading,
+    updateReadingSettings: focusSession.updateReadingSettings,
+    setFocusOutlinePinned: focusSession.setFocusOutlinePinned,
+    toggleFocusOutline: focusSession.toggleFocusOutline,
     sourceWindowViewState,
     bookSearchViewState,
     chapterFindViewState,

@@ -6,9 +6,13 @@ import AppRadioGroupItem from '@/components/base/AppRadioGroupItem.vue'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import SettingCard from '@/components/settings/SettingCard.vue'
 import SettingRow from '@/components/settings/SettingRow.vue'
+import ReadingThemeGrid from '@/components/workbench/ReadingThemeGrid.vue'
+import ReadingTypographyControls from '@/components/workbench/ReadingTypographyControls.vue'
 import { ACCENT_META, THEME_MODE_META } from '@/constants/appearance'
+import { resolveReadingThemeScheme } from '@/constants/reading'
 import { t } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
+import type { ReadingSettingsPatch } from '@/types/settings'
 
 const settingsStore = useSettingsStore()
 
@@ -21,9 +25,22 @@ const themeOptions = computed(() =>
   })),
 )
 
+const readingPreviewTheme = computed(() =>
+  settingsStore.settings.reading.theme === 'system'
+    ? undefined
+    : settingsStore.settings.reading.theme,
+)
+const readingPreviewScheme = computed(() =>
+  readingPreviewTheme.value ? resolveReadingThemeScheme(readingPreviewTheme.value) : undefined,
+)
+
 const handleAccentChange = (accent: unknown) => {
   const next = ACCENT_META.find((item) => item.id === accent)?.id
   if (next) void settingsStore.saveSettings({ accent: next })
+}
+
+const handleReadingUpdate = (patch: ReadingSettingsPatch) => {
+  void settingsStore.saveSettings({ reading: patch })
 }
 </script>
 
@@ -84,6 +101,58 @@ const handleAccentChange = (accent: unknown) => {
           </AppRadioGroupItem>
         </AppRadioGroup>
       </SettingRow>
+    </SettingCard>
+
+    <SettingCard :title="t('settings.reading.sectionTitle')">
+      <SettingRow
+        :label="t('settings.reading.themeLabel')"
+        :help="t('settings.reading.themeHelp')"
+        vertical
+      >
+        <ReadingThemeGrid
+          :columns="3"
+          :model-value="settingsStore.settings.reading.theme"
+          @update:model-value="handleReadingUpdate({ theme: $event })"
+        />
+      </SettingRow>
+
+      <SettingRow :label="t('settings.reading.previewLabel')" vertical>
+        <div
+          data-testid="settings-reading-preview"
+          :data-reading-theme="readingPreviewTheme"
+          :data-reading-scheme="readingPreviewScheme"
+          class="reading-theme-surface rounded-lg border border-border bg-background px-5 py-4 text-foreground"
+        >
+          <div class="reading-measure">
+            <h4 class="reading-surface pb-2.5 text-reading-title font-semibold tracking-tight">
+              {{ t('settings.reading.previewTitle') }}
+            </h4>
+            <p
+              :class="[
+                'reading-surface reading-paragraph text-reading text-justify [line-break:strict] [text-autospace:normal]',
+                settingsStore.settings.reading.firstLineIndent && 'reading-indent',
+              ]"
+            >
+              {{ t('settings.reading.previewParagraph1') }}
+            </p>
+            <p
+              :class="[
+                'reading-surface reading-paragraph text-reading text-justify [line-break:strict] [text-autospace:normal]',
+                settingsStore.settings.reading.firstLineIndent && 'reading-indent',
+              ]"
+            >
+              {{ t('settings.reading.previewParagraph2') }}
+            </p>
+          </div>
+        </div>
+      </SettingRow>
+
+      <div class="py-4">
+        <ReadingTypographyControls
+          :reading="settingsStore.settings.reading"
+          @update="handleReadingUpdate"
+        />
+      </div>
     </SettingCard>
   </div>
 </template>

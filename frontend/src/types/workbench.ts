@@ -296,10 +296,17 @@ export interface BookPlanResult {
   planError?: string
 }
 
+export interface ReadingPosition {
+  chapterId: string
+  line: number
+  updatedAt: string
+}
+
 export interface BookSessionSnapshot {
   book: BookManifest
   outline: BookOutline
   recipe: Recipe
+  readingPosition?: ReadingPosition | null
   plan?: PlanPreview | null
   planError?: string
 }
@@ -334,62 +341,19 @@ export interface OutputPreviewResult {
   lastTitle?: string
 }
 
-export type WorkbenchStepKey = 'recognition' | 'clean' | 'filter' | 'split' | 'output'
-export type ContentViewMode = 'reading' | 'raw' | 'edit'
-export type PreviewViewMode = 'source' | 'diff' | 'output'
-export type ChapterEditorStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
-export type AttachDirection = 'previous' | 'next'
-
-export interface OutputPreviewTarget {
-  fileIndex: number
-  isToc: boolean
-}
-
-export interface SourceWindowViewState {
-  chapter?: ChapterEntry | null
-  lines: readonly string[]
-  startLine: number
-  totalLines?: number
-  hasPrev?: boolean
-  truncated: boolean
-  loading: boolean
-  loadingMore?: boolean
-  loadMoreError?: boolean
-  autoLoadCapped?: boolean
-  highlightLine: number | null
-  highlightSeq?: number
-}
-
-export interface OutputPreviewViewState {
-  files: readonly PlannedFile[]
-  activeTarget: OutputPreviewTarget | null
-  preview: OutputPreviewResult | null
-  loading: boolean
-}
-
-export interface ChapterEditorViewState {
-  hasTitleLine: boolean
-  draftTitle: string
-  draftBody: string
-  status: ChapterEditorStatus
-  loading: boolean
-  oversize: boolean
-  error: string
-}
-
-export interface ChapterDiffViewState {
-  open: boolean
-  data: ChapterDiff | null
-  loading: boolean
-  reverting: boolean
-}
-
-export interface OutlineRevealRequest {
-  seq: number
-  chapterId: string
-  align: 'auto' | 'center'
-  clearSearch?: boolean
-}
+export type {
+  AttachDirection,
+  ChapterDiffViewState,
+  ChapterEditorStatus,
+  ChapterEditorViewState,
+  ContentViewMode,
+  OutlineRevealRequest,
+  OutputPreviewTarget,
+  OutputPreviewViewState,
+  PreviewViewMode,
+  SourceWindowViewState,
+  WorkbenchStepKey,
+} from './workbenchView'
 
 export interface BookUpdatedEvent {
   bookId: string

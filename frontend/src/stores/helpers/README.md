@@ -7,6 +7,7 @@
 - `workbenchState.ts`：单书工作台核心响应式状态、全量与单章增量修订号单调采纳及可执行阻断派生状态。
 - `workbenchLibrary.ts`：受管书籍列表刷新、文件名解析、单本/多路径导入、元数据更新及删除流程。
 - `workbenchPreview.ts`：常规章完整加载与超长章分段缓存、自动续载及预览模式管理。
+- `workbenchReading.ts`：单本书续读位置的防抖持久化、重开与模式切换静默恢复及恢复期防覆盖守卫。
 - `workbenchSearch.ts`：左栏目录/搜索切换、防抖全书搜索与高亮投影流程。
 - `workbenchChapterFind.ts`：阅读/文本模式章内查找与高亮投影流程。
 - `workbenchPlan.ts`：输出文件预览、输出计划重算与按需清洗预览/陈旧失效流程。

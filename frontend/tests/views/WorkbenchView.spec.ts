@@ -100,6 +100,17 @@ describe('Workbench managed library hub, outline delete, editor, and workflow', 
     await flushPromises()
     expect(wrapper.find('[data-testid="workbench-tab-session"]').text()).toContain('三国演义精校本')
     expect(wrapper.find('[data-testid="workbench-reset-book-btn"]').exists()).toBe(false)
+    // 常规高置信度编码不在 FileBar 常驻展示，编码切换下沉至右侧识别步骤面板。
+    expect(
+      wrapper
+        .find('[data-testid="workbench-file-bar"] [data-testid="encoding-picker-trigger"]')
+        .exists(),
+    ).toBe(false)
+    expect(
+      wrapper
+        .find('[data-testid="workbench-step-panel"] [data-testid="encoding-picker-trigger"]')
+        .exists(),
+    ).toBe(true)
     expect(wrapper.find('[data-testid="workbench-outline-tree"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="workbench-source-preview"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="content-mode-reading"]').exists()).toBe(true)

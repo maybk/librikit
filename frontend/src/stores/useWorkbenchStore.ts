@@ -11,6 +11,7 @@ import { createChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
 import { createLibraryFlow } from '@/stores/helpers/workbenchLibrary'
 import { createWorkbenchChapterFindFlow } from '@/stores/helpers/workbenchChapterFind'
 import { createChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
+import { createWorkbenchReadingFlow } from '@/stores/helpers/workbenchReading'
 import { createWorkbenchBookSearchFlow } from '@/stores/helpers/workbenchSearch'
 import { createWorkbenchState } from '@/stores/helpers/workbenchState'
 import { useNoticeStore } from '@/stores/useNoticeStore'
@@ -40,38 +41,34 @@ export const useWorkbenchStore = defineStore('workbench', () => {
   const builtinCleanDefs = ref<BuiltinCleanDef[]>([])
   const metadataLoaded = ref(false)
 
-  // 严格无环装配顺序：library -> state -> preview -> editor -> diff -> chapters -> book。
+  // 严格无环装配顺序：library -> state -> reading -> preview -> editor -> diff -> chapters -> book。
+  const showError = (err: unknown, fallback?: string) => noticeStore.showError(err, fallback)
   const libraryFlow = createLibraryFlow({
-    onError: (err, fallback) => noticeStore.showError(err, fallback),
+    onError: showError,
     onInfo: (msg) => noticeStore.showInfo(msg),
     onSuccess: (msg) => noticeStore.showSuccess(msg),
   })
 
   const state = createWorkbenchState(libraryFlow.upsertBookFromManifest)
-  const preview = createChapterPreviewFlow(
-    state,
-    (err) => noticeStore.showError(err),
-    () => activeStep.value === 'clean',
-  )
-  const editorFlow = createChapterEditorFlow(state, preview, (err) => noticeStore.showError(err))
+  const reading = createWorkbenchReadingFlow(state)
+  const preview = createChapterPreviewFlow(state, showError, () => activeStep.value === 'clean')
+  const editorFlow = createChapterEditorFlow(state, preview, showError, reading)
   const diffFlow = createChapterDiffFlow(state, preview, editorFlow, {
-    onError: (err) => noticeStore.showError(err),
+    onError: showError,
     onSuccess: (msg) => noticeStore.showSuccess(msg),
   })
-
-  const chaptersFlow = createWorkbenchChaptersFlow(state, preview, editorFlow, diffFlow, {
-    onError: (err) => noticeStore.showError(err),
+  const chaptersFlow = createWorkbenchChaptersFlow(state, preview, editorFlow, diffFlow, reading, {
+    onError: showError,
     onInfo: (msg, options) => noticeStore.showInfo(msg, options),
     onSuccess: (msg) => noticeStore.showSuccess(msg),
     dismissByKey: (replaceKey) => noticeStore.dismissByKey(replaceKey),
   })
-
-  const bookFlow = createWorkbenchBookFlow(state, preview, editorFlow, diffFlow, {
+  const bookFlow = createWorkbenchBookFlow(state, preview, editorFlow, diffFlow, reading, {
     getSettings: () => settingsStore.settings,
     getPresetById: (id) => presetsStore.getById(id),
     savePresetItem: (item) => presetsStore.saveItem(item),
     upsertTask: (record) => tasksStore.upsertTask(record),
-    onError: (err, fallback) => noticeStore.showError(err, fallback),
+    onError: showError,
     onInfo: (msg) => noticeStore.showInfo(msg),
     onSuccess: (msg, options) => noticeStore.showSuccess(msg, options),
     dismissOutlineUndo: () => noticeStore.dismissByKey(OUTLINE_UNDO_NOTICE_KEY),
@@ -128,8 +125,9 @@ export const useWorkbenchStore = defineStore('workbench', () => {
   const deleteBook = async (bookId: string): Promise<boolean> => {
     const ok = await libraryFlow.deleteBook(bookId)
     if (ok && state.isCurrent(bookId)) {
-      // 书籍已从书库删除，先丢弃本地未保存草稿，避免 closeBook 尝试向已删书籍落盘报错。
+      // 书籍已从书库删除，先丢弃本地未保存草稿与待落盘续读位置，避免 closeBook 向已删书籍落盘报错。
       editorFlow.clearEditor()
+      reading.clear()
       await bookFlow.closeBook()
     }
     return ok
@@ -388,5 +386,6 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     setChapterFindRegex: chapterFindFlow.setRegex,
     stepChapterFind: chapterFindFlow.step,
     promoteChapterFindToBook,
+    reading,
   }
 })

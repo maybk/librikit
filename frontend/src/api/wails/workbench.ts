@@ -253,6 +253,10 @@ export const workbenchApi: WorkbenchPort = {
     await WorkbenchAPI.SaveRecipe(bookId, toNativeRecipe(recipe))
   },
 
+  async saveReadingPosition(bookId: string, chapterId: string, line: number): Promise<void> {
+    await WorkbenchAPI.SaveReadingPosition(bookId, chapterId, line)
+  },
+
   async previewPlan(bookId: string, recipe: Recipe): Promise<BookPlanResult> {
     return normalizeBookPlanResult(await WorkbenchAPI.PreviewPlan(bookId, toNativeRecipe(recipe)))
   },

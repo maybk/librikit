@@ -8,6 +8,7 @@ import {
   type ChapterEditorFlow,
 } from '@/stores/helpers/workbenchEditor'
 import type { ChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
+import type { WorkbenchReadingFlow } from '@/stores/helpers/workbenchReading'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
 import type { PresetItem } from '@/types/preset'
 import type { Recipe, RecognitionSpec } from '@/types/recipe'
@@ -58,6 +59,7 @@ export function createWorkbenchBookFlow(
   preview: ChapterPreviewFlow,
   editor: ChapterEditorFlow,
   diff: ChapterDiffFlow,
+  reading: WorkbenchReadingFlow,
   deps: WorkbenchBookDeps,
 ) {
   let transition = 0
@@ -120,6 +122,7 @@ export function createWorkbenchBookFlow(
     const prior = state.bookState.value
     if (prior && prior.book.id !== bookId) {
       await editor.flushPendingEdit()
+      await reading.flush()
     }
     const req = ++transition
     state.isOpening.value = true
@@ -148,10 +151,28 @@ export function createWorkbenchBookFlow(
       preview.clearPreview()
       editor.clearEditor()
       diff.closeChapterDiff()
+      reading.clear()
       editor.contentMode.value = 'reading'
 
       state.acceptBookState({ book: opened.book, outline: opened.outline }, true)
-      if (state.selectedChapterId.value) {
+      const savedPos = opened.readingPosition
+      const matchedSavedChapter = savedPos
+        ? opened.outline.chapters.find((c) => c.id === savedPos.chapterId)
+        : undefined
+      if (savedPos && matchedSavedChapter) {
+        const clampedLine =
+          matchedSavedChapter.lines <= 0
+            ? 0
+            : Math.min(Math.max(0, savedPos.line), matchedSavedChapter.lines - 1)
+        state.selectedChapterId.value = matchedSavedChapter.id
+        state.selectedChapterIds.value = [matchedSavedChapter.id]
+        reading.prepareRestore(opened.book.id, { ...savedPos, line: clampedLine })
+        state.requestOutlineReveal(matchedSavedChapter.id, { align: 'center' })
+        void preview.loadChapterPreview(matchedSavedChapter.id, {
+          targetLine: clampedLine,
+          force: true,
+        })
+      } else if (state.selectedChapterId.value) {
         void preview.loadChapterPreview(state.selectedChapterId.value, { force: true })
       }
       preview.markCleanStale()
@@ -167,6 +188,7 @@ export function createWorkbenchBookFlow(
 
   const closeBook = async (): Promise<void> => {
     await editor.flushPendingEdit()
+    await reading.flush()
     transition += 1
     state.isOpening.value = false
     pendingOperations = 0
@@ -184,6 +206,7 @@ export function createWorkbenchBookFlow(
     preview.clearPreview()
     editor.clearEditor()
     diff.closeChapterDiff()
+    reading.clear()
     deps.dismissOutlineUndo()
     if (current) {
       evictChapterEditorCacheForBook(current.book.id)
@@ -223,6 +246,7 @@ export function createWorkbenchBookFlow(
       evictChapterEditorCacheForBook(bookId)
       editor.clearEditor()
       diff.closeChapterDiff()
+      reading.clear()
       deps.dismissOutlineUndo()
       state.recipe.value.recognition = next.book.recognition
       state.acceptBookState(next, true)

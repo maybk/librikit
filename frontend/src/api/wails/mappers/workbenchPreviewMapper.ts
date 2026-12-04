@@ -129,10 +129,20 @@ export function normalizeBuiltinCleanDef(src: cleanModels.BuiltinDef): BuiltinCl
 export function normalizeBookSessionSnapshot(
   src: serviceModels.BookSessionSnapshot,
 ): BookSessionSnapshot {
+  const pos = src.readingPosition
+  const readingPosition =
+    pos && typeof pos.chapterId === 'string' && pos.chapterId
+      ? {
+          chapterId: pos.chapterId,
+          line: typeof pos.line === 'number' && pos.line >= 0 ? Math.trunc(pos.line) : 0,
+          updatedAt: pos.updatedAt ?? '',
+        }
+      : null
   return {
     book: normalizeBookManifest(src.book),
     outline: normalizeBookOutline(src.outline),
     recipe: normalizeRecipe(src.recipe),
+    readingPosition,
     plan: normalizePlanPreview(src.plan),
     planError: src.planError || undefined,
   }

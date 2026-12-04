@@ -13,6 +13,7 @@
 - `useSystemStore.ts`：宿主系统信息、文件/目录选择、本地定位/打开与仓库外链跳转。
 - `useUpdateStore.ts`：统一更新状态机订阅、手动检查、跳过版本、两阶段下载安装与独立更新窗口唤起编排。
 - `useDesktopWindowStore.ts`：三端平台形态识别、全屏/最大化状态与侧栏折叠控制。
-- `useAppearanceStore.ts`：明暗主题、品牌强调色与界面语言的运行期投影。
+- `useFocusReadingStore.ts`：专注阅读模式开关、进入前工作台栏位快照恢复与左右翼抽屉悬停/固定状态机。
+- `useAppearanceStore.ts`：明暗主题、品牌强调色、界面语言与阅读排版 CSS 变量的运行期投影。
 - `useNoticeStore.ts`：全局浮动通知（Toast）队列与自动消隐管理。
 - `helpers/`：Store 内部复用的会话生命周期、目录校对、原文与输出预览及最近打开辅助模块。

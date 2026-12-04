@@ -10,6 +10,7 @@ import SourcePreviewToolbar from '@/components/workbench/SourcePreviewToolbar.vu
 import SourceTextViewer from '@/components/workbench/SourceTextViewer.vue'
 import type { HeadingLevel } from '@/types/recipe'
 import type { ChapterFindViewState, TextHighlightSpec } from '@/types/search'
+import type { ReadingSettings } from '@/types/settings'
 import type {
   BookCleanReport,
   ChapterDiffViewState,
@@ -37,6 +38,8 @@ const props = withDefaults(
     outputPreview?: OutputPreviewViewState
     canPrevChapter?: boolean
     canNextChapter?: boolean
+    readingSettings?: ReadingSettings | null
+    focusMode?: boolean
     cleanReport?: BookCleanReport | null
     blockingMessage?: string | null
     busy?: boolean
@@ -86,6 +89,8 @@ const props = withDefaults(
     }),
     canPrevChapter: false,
     canNextChapter: false,
+    readingSettings: null,
+    focusMode: false,
     cleanReport: null,
     blockingMessage: null,
     busy: false,
@@ -104,6 +109,8 @@ const emit = defineEmits<{
   'revert-hunk': [hunkIndex: number]
   'load-more': []
   'load-prev': []
+  'visible-line-change': [line: number]
+  'restore-applied': []
   'jump-hit': [payload: { chapterId: string; line: number }]
   'prev-chapter': []
   'next-chapter': []
@@ -119,6 +126,19 @@ const emit = defineEmits<{
 
 const viewerChapter = computed(() =>
   props.sourceWindow.chapter === undefined ? props.chapter : props.sourceWindow.chapter,
+)
+
+const activeChapterIndex = computed(() => {
+  const id = props.chapter?.id
+  return id ? props.chapters.findIndex((c) => c.id === id) : -1
+})
+const prevChapterEntry = computed<ChapterEntry | null>(() =>
+  activeChapterIndex.value > 0 ? (props.chapters[activeChapterIndex.value - 1] ?? null) : null,
+)
+const nextChapterEntry = computed<ChapterEntry | null>(() =>
+  activeChapterIndex.value >= 0 && activeChapterIndex.value < props.chapters.length - 1
+    ? (props.chapters[activeChapterIndex.value + 1] ?? null)
+    : null,
 )
 
 const splitDialogOpen = ref(false)
@@ -138,6 +158,7 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
     class="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
   >
     <SourcePreviewToolbar
+      v-if="!focusMode"
       :chapter="chapter"
       :preview-mode="previewMode"
       :content-mode="contentMode"
@@ -211,6 +232,8 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
 
       <SourceTextViewer
         :chapter="viewerChapter"
+        :prev-chapter="prevChapterEntry"
+        :next-chapter="nextChapterEntry"
         :lines="sourceWindow.lines"
         :start-line="sourceWindow.startLine"
         :total-lines="sourceWindow.totalLines ?? 0"
@@ -222,11 +245,19 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
         :auto-load-capped="sourceWindow.autoLoadCapped ?? false"
         :highlight-line="sourceWindow.highlightLine"
         :highlight-seq="sourceWindow.highlightSeq ?? 0"
+        :restore-line="sourceWindow.restoreLine ?? null"
+        :restore-seq="sourceWindow.restoreSeq ?? 0"
         :text-highlight="textHighlight"
+        :reading-settings="readingSettings"
         :mono-font="contentMode === 'raw'"
+        :focus-mode="focusMode"
         :busy="busy"
         @load-more="emit('load-more')"
         @load-prev="emit('load-prev')"
+        @prev-chapter="emit('prev-chapter')"
+        @next-chapter="emit('next-chapter')"
+        @visible-line-change="emit('visible-line-change', $event)"
+        @restore-applied="emit('restore-applied')"
         @request-split="openSplitDialog"
       />
     </div>

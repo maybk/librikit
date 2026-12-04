@@ -11,6 +11,7 @@ function cloneSettings(input: Settings): Settings {
   return {
     ...input,
     defaultOutput: { ...input.defaultOutput },
+    reading: { ...input.reading },
   }
 }
 
@@ -60,6 +61,9 @@ export const settingsApi: SettingsPort = {
       defaultOutput: patch.defaultOutput
         ? { ...patch.defaultOutput }
         : { ...currentSettings.defaultOutput },
+      reading: patch.reading
+        ? { ...currentSettings.reading, ...patch.reading }
+        : { ...currentSettings.reading },
     }
     const snapshot = cloneSettings(currentSettings)
     for (const listener of listeners) {

@@ -6,6 +6,7 @@ import type {
   BookSummary,
   ChapterEntry,
   Diagnostic,
+  ReadingPosition,
 } from '@/types/workbench'
 import { parsePreviewBookFilename } from './bookMeta'
 
@@ -24,6 +25,7 @@ export interface PreviewBookRecord {
   originalChapters: ChapterEntry[]
   originalBodies: Map<string, string>
   originalDiagnostics: Diagnostic[]
+  readingPosition?: ReadingPosition | null
 }
 
 export const PREVIEW_BOOK_LINES: string[] = [

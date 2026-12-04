@@ -41,12 +41,14 @@ import {
   editPreviewChapterMeta,
   readPreviewChapterForEdit,
   readPreviewChapterWindow,
+  resolvePreviewReadingPosition,
   revertPreviewChapter,
   revertPreviewChapterHunk,
   savePreviewChapterContent,
+  savePreviewReadingPosition,
 } from './workbenchChapter'
 import { applyPreviewClean, runPreviewClean } from './workbenchClean'
-import { buildPreviewPlan, renderPreviewOutput } from './workbenchPlan'
+import { buildPreviewExportTask, buildPreviewPlan, renderPreviewOutput } from './workbenchPlan'
 import { searchPreviewBook } from './workbenchSearch'
 import {
   attachPreviewChapter,
@@ -160,7 +162,12 @@ export const workbenchApi: WorkbenchPort = {
   async openBook(bookId: string): Promise<BookSessionSnapshot> {
     const rec = requireBook(bookId)
     rec.book.lastOpenedAt = new Date().toISOString()
-    return deepClone({ book: rec.book, outline: rec.outline, recipe: rec.recipe })
+    return deepClone({
+      book: rec.book,
+      outline: rec.outline,
+      recipe: rec.recipe,
+      readingPosition: resolvePreviewReadingPosition(rec),
+    })
   },
 
   async closeBook(_bookId: string): Promise<void> {},
@@ -303,6 +310,7 @@ export const workbenchApi: WorkbenchPort = {
     acknowledgeReset: boolean,
   ): Promise<BookState> {
     const rec = requireBook(bookId)
+    rec.readingPosition = null
     const state = reRecognizePreviewBook(rec, encoding, spec, acknowledgeReset)
     emitUpdated(rec, 'recognize')
     return state
@@ -322,6 +330,9 @@ export const workbenchApi: WorkbenchPort = {
   async saveRecipe(bookId: string, recipe: Recipe): Promise<void> {
     requireBook(bookId).recipe = deepClone(recipe)
   },
+  async saveReadingPosition(bookId: string, chapterId: string, line: number): Promise<void> {
+    savePreviewReadingPosition(requireBook(bookId), chapterId, line)
+  },
 
   async previewPlan(bookId: string, recipe: Recipe): Promise<BookPlanResult> {
     return buildPreviewPlan(requireBook(bookId), recipe)
@@ -338,41 +349,7 @@ export const workbenchApi: WorkbenchPort = {
   },
 
   async executeExport(bookId: string, recipe: Recipe) {
-    const rec = requireBook(bookId)
-    const planRes = buildPreviewPlan(rec, recipe)
-    if (!planRes.plan || planRes.planError) {
-      throw new Error(JSON.stringify({ code: planRes.planError || 'recipe.invalid' }))
-    }
-    const now = new Date().toISOString()
-    const files = planRes.plan.files.map((f) => ({
-      path: `${planRes.plan!.outputDir}/${f.fileName}`,
-      fileName: f.fileName,
-      size: f.estimatedLen,
-      segmentIndex: f.index,
-    }))
-    return addPreviewTask({
-      id: `task-${Date.now()}`,
-      bookId: rec.book.id,
-      kind: 'single',
-      name: rec.book.name,
-      status: 'completed',
-      stage: 'write',
-      progress: 100,
-      revision: 2,
-      attempt: 1,
-      outputFormat: recipe.output.format,
-      splitMode: recipe.split.mode,
-      sourcePath: rec.book.source.originPath,
-      encoding: rec.book.source.encoding.charset,
-      recipe: deepClone(recipe),
-      outputDir: planRes.plan.outputDir,
-      files,
-      fileCount: files.length,
-      totalSize: files.reduce((sum, f) => sum + f.size, 0),
-      createdAt: now,
-      updatedAt: now,
-      finishedAt: now,
-    })
+    return addPreviewTask(buildPreviewExportTask(requireBook(bookId), recipe))
   },
 
   async supportedCharsets(): Promise<string[]> {

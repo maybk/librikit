@@ -2,6 +2,7 @@ import { computed, onScopeDispose, ref } from 'vue'
 import { workbenchApi } from '@/api/workbench'
 import { readUserError } from '@/domain/error'
 import type { ChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
+import type { WorkbenchReadingFlow } from '@/stores/helpers/workbenchReading'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
 import type { ChapterEditorStatus, ContentViewMode } from '@/types/workbench'
 
@@ -26,6 +27,7 @@ export function createChapterEditorFlow(
   state: WorkbenchRuntimeState,
   preview: ChapterPreviewFlow,
   onError: (err: unknown) => void,
+  reading?: Pick<WorkbenchReadingFlow, 'getSessionLine' | 'requestLocalRestore'>,
 ) {
   const contentMode = ref<ContentViewMode>('reading')
   const editorChapterId = ref<string | null>(null)
@@ -219,7 +221,12 @@ export function createChapterEditorFlow(
       const chId = state.selectedChapterId.value
       contentMode.value = mode
       if (chId) {
-        void preview.loadChapterPreview(chId, { force: true })
+        const savedLine = reading?.getSessionLine(chId) ?? 0
+        if (savedLine > 0) reading?.requestLocalRestore(chId, savedLine)
+        void preview.loadChapterPreview(chId, {
+          targetLine: savedLine > 0 ? savedLine : null,
+          force: true,
+        })
       }
       return
     }

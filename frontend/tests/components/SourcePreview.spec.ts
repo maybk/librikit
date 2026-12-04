@@ -153,9 +153,9 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
     await nextTick()
     await nextTick()
 
-    // For a headed chapter (hasTitleLine = true), body line 0 (1-based line 1) can be split.
-    expect(wrapper.find('[data-testid="source-split-line-1"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="source-split-line-3"]').exists()).toBe(true)
+    // Reading mode omits the permanent line-number gutter for a clean book-page layout,
+    // while keeping right-click context menu splitting intact.
+    expect(wrapper.find('[data-testid="source-split-line-1"]').exists()).toBe(false)
 
     // Right-clicking a line opens the floating context menu with split & copy actions.
     await wrapper
@@ -169,6 +169,12 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
     await flushPromises()
     await nextTick()
     expect(document.body.querySelector('[data-testid="source-line-context-menu"]')).toBeNull()
+
+    // In Raw Text mode, permanent gutter split triggers follow headed vs unheaded rules.
+    await wrapper.setProps({ contentMode: 'raw' })
+    await nextTick()
+    expect(wrapper.find('[data-testid="source-split-line-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="source-split-line-3"]').exists()).toBe(true)
 
     // For an unheaded chapter (hasTitleLine = false), line 0 (1-based line 1) cannot be split.
     await wrapper.setProps({
@@ -526,8 +532,9 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
       document.body.querySelector('[data-testid="chapter-diff-revert-confirm-btn"]'),
     ).toBeNull()
 
-    // Switch back to reading viewer and test ChapterBreakDialog async lock & failure preservation.
+    // Switch to raw text viewer and test ChapterBreakDialog async lock & failure preservation.
     await wrapper.setProps({
+      contentMode: 'raw',
       chapterDiff: { open: false, data: null, loading: false, reverting: false },
     })
     await nextTick()

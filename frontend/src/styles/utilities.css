@@ -48,6 +48,31 @@
   .search-mark-compact {
     padding-block: 0.5px 1.5px;
   }
+
+  /* 阅读画布排版契约：仅作用于阅读模式，不影响等宽原文与代码编辑器。 */
+  .reading-surface {
+    font-family: var(--reading-font-family);
+  }
+
+  .reading-measure {
+    width: 100%;
+    max-width: var(--reading-measure);
+    margin-inline: auto;
+  }
+
+  .reading-paragraph {
+    padding-block: var(--reading-paragraph-py);
+  }
+
+  .reading-indent {
+    text-indent: 2em;
+  }
+
+  .reading-theme-surface {
+    transition-property: background-color, color, border-color;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-out-kit);
+  }
 }
 
 @layer utilities {

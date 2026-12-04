@@ -59,11 +59,22 @@ describe('appearance ownership and runtime', () => {
     expect(appearance.resolvedTheme).toBe('light')
     expect(document.documentElement.classList.contains('dark')).toBe(false)
     expect(localStorage.getItem('vueuse-color-scheme')).toBeNull()
-    expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY)!)).toEqual({
+    expect(JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY)!)).toMatchObject({
       mode: 'light',
       accent: 'pine',
       language: 'en-US',
+      reading: {
+        theme: 'system',
+        fontFamily: 'sans',
+        fontSize: 16,
+        lineHeight: 'standard',
+        contentWidth: 'standard',
+        firstLineIndent: false,
+        focusOutlinePinned: false,
+      },
     })
+    expect(document.documentElement.style.getPropertyValue('--reading-body-size')).toBe('16px')
+    expect(document.documentElement.style.getPropertyValue('--reading-measure')).toBe('760px')
   })
 
   it('rolls DOM, state and cache back when saving appearance fails', async () => {

@@ -146,6 +146,7 @@ export interface WorkbenchPort {
   previewClean(bookId: string, spec: CleanSpec): Promise<BookCleanReport>
   applyClean(bookId: string, spec: CleanSpec): Promise<ApplyCleanResult>
   saveRecipe(bookId: string, recipe: Recipe): Promise<void>
+  saveReadingPosition(bookId: string, chapterId: string, line: number): Promise<void>
   previewPlan(bookId: string, recipe: Recipe): Promise<BookPlanResult>
   previewOutput(
     bookId: string,

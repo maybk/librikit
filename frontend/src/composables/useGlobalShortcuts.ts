@@ -2,6 +2,7 @@ import { onScopeDispose } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import { backFromSettings, isNavKey, NAV_ITEMS } from '@/router'
+import { useFocusReadingStore } from '@/stores/useFocusReadingStore'
 import { useSystemStore } from '@/stores/useSystemStore'
 import { useWorkbenchStore } from '@/stores/useWorkbenchStore'
 import { hasOpenOverlay, isEditableTarget } from '@/utils/dom'
@@ -13,6 +14,7 @@ export function useGlobalShortcuts() {
   const router = useRouter()
   const systemStore = useSystemStore()
   const workbenchStore = useWorkbenchStore()
+  const focusReadingStore = useFocusReadingStore()
 
   const navigateToNavKey = (key: string) => {
     if (key === 'workbench') {
@@ -53,7 +55,8 @@ export function useGlobalShortcuts() {
     if (
       (e.code === 'Backslash' || e.key === '\\') &&
       router.currentRoute.value.name === 'workbench-book' &&
-      workbenchStore.activeBook
+      workbenchStore.activeBook &&
+      !focusReadingStore.active
     ) {
       e.preventDefault()
       workbenchStore.toggleStepPanel()

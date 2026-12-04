@@ -129,6 +129,49 @@ describe('SettingsView workflow', () => {
     await flushPromises()
     expect(document.documentElement.classList.contains('dark')).toBe(false)
     expect(settingsStore.settings.theme).toBe('light')
+    wrapper.unmount()
+  })
+
+  it('updates focus reading theme preview, typography tokens, first-line indent, and reset in Appearance tab', async () => {
+    const settingsStore = useSettingsStore()
+    const wrapper = await mountSettings('appearance')
+    const preview = wrapper.get('[data-testid="settings-reading-preview"]')
+
+    expect(preview.attributes('data-reading-theme')).toBeUndefined()
+    expect(preview.attributes('data-reading-scheme')).toBeUndefined()
+
+    await wrapper.get('[data-testid="reading-theme-night"]').trigger('click')
+    await flushPromises()
+    expect(settingsStore.settings.reading.theme).toBe('night')
+    expect(preview.attributes('data-reading-theme')).toBe('night')
+    expect(preview.attributes('data-reading-scheme')).toBe('dark')
+
+    await wrapper.get('[data-testid="reading-theme-linen"]').trigger('click')
+    await flushPromises()
+    expect(preview.attributes('data-reading-theme')).toBe('linen')
+    expect(preview.attributes('data-reading-scheme')).toBe('light')
+
+    await wrapper.get('[data-testid="reading-theme-system"]').trigger('click')
+    await flushPromises()
+    expect(preview.attributes('data-reading-theme')).toBeUndefined()
+    expect(preview.attributes('data-reading-scheme')).toBeUndefined()
+
+    await wrapper.get('[data-testid="reading-first-line-indent"]').trigger('click')
+    await flushPromises()
+    expect(settingsStore.settings.reading.firstLineIndent).toBe(true)
+    expect(preview.findAll('.reading-indent')).toHaveLength(2)
+
+    await wrapper.get('[data-testid="reading-font-size-inc"]').trigger('click')
+    await flushPromises()
+    expect(settingsStore.settings.reading.fontSize).toBe(17)
+    expect(document.documentElement.style.getPropertyValue('--reading-body-size')).toBe('17px')
+
+    await wrapper.get('[data-testid="reading-typography-reset"]').trigger('click')
+    await flushPromises()
+    expect(settingsStore.settings.reading.fontSize).toBe(16)
+    expect(settingsStore.settings.reading.firstLineIndent).toBe(false)
+    expect(document.documentElement.style.getPropertyValue('--reading-body-size')).toBe('16px')
+    wrapper.unmount()
   })
 
   it('switches language reactively via vue-i18n and updates UI text and document lang', async () => {

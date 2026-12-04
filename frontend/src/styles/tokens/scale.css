@@ -34,13 +34,20 @@
     'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Monaco, Consolas, 'Liberation Mono',
     'DejaVu Sans Mono', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', ui-monospace,
     monospace;
+  --app-font-reading-sans: var(--app-font-sans);
+  --app-font-reading-serif:
+    Georgia, Cambria, 'Iowan Old Style', 'Songti SC', 'STSong', 'Source Han Serif SC',
+    'Noto Serif CJK SC', 'Noto Serif SC', 'FangSong', 'SimSun', serif;
 
   /* Reading Surface Typography Contract */
-  --reading-body-size: 15px;
-  --reading-body-leading: 1.72;
-  --reading-heading-size: 17px;
-  --reading-heading-leading: 1.55;
-  --reading-gutter-height: 26px;
+  --reading-body-size: 16px;
+  --reading-body-leading: 1.8;
+  --reading-heading-size: 20px;
+  --reading-heading-leading: 1.45;
+  --reading-gutter-height: 29px;
+  --reading-paragraph-py: 7px;
+  --reading-measure: 760px;
+  --reading-font-family: var(--app-font-reading-sans);
 
   /* Elevation & Shadows (Light) */
   --shadow-card:

@@ -9,7 +9,7 @@ LibriKit 将本地配置、受管书库、运行状态、临时文件与日志�
 ├── config/
 │   ├── settings.json          # 应用通用、输出与外观设置
 │   └── presets/               # 用户预设（rules/、cleansets/、naming/、recipes/）与内置启停覆盖
-├── books/                     # 受管书库（按书分目录存放原件、按章正文、元数据及按需创建的 baselines/、trash/）
+├── books/                     # 受管书库（按书分目录存放原件、按章正文、元数据、续读位置 reading.json 及按需创建的 baselines/、trash/）
 ├── state/
 │   ├── tasks/
 │   │   ├── index.json         # 任务摘要索引（终态最多保留 500 条）
@@ -38,6 +38,7 @@ LibriKit 将本地配置、受管书库、运行状态、临时文件与日志�
 | 并发任务数 (`taskConcurrency`) | `2` | 并发执行的后台任务数（`1..4`） |
 | 外观模式 (`theme`) | `system` | `system`（跟随系统）、`light`（浅色）、`dark`（深色） |
 | 品牌主题色 (`accent`) | `kit` | `kit`（深钴蓝）、`pine`（松烟青）、`ink`（素墨） |
+| 阅读偏好 (`reading`) | 默认配置对象 | 专注主题（`system`/`paper`/`linen`/`celadon`/`night`/`emerald`）、字体（`sans`/`serif`）、字号（`14..24`）、行距、版心宽度、首行缩进与目录固定状态 |
 | 自动检查更新 (`autoCheckUpdate`) | `true` | 启动后静默检查 GitHub 最新正式版本 |
 | 已跳过更新版本 (`skippedUpdateVersion`) | `""` | 已忽略的更新版本号（抑制红点与托盘新版本提示，保留手动更新入口） |
 | 调试日志 (`debugLogging`) | `false` | 实时切换日志级别至 `DEBUG`（不记录正文内容） |

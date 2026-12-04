@@ -80,12 +80,12 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: oklch(0.55 0.015 256 / 0.22);
+    background: var(--scrollbar-thumb);
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: oklch(0.55 0.015 256 / 0.38);
+    background: var(--scrollbar-thumb-hover);
   }
 }
 

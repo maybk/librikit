@@ -4,7 +4,7 @@
 
 ## 目录结构
 
-- `WorkbenchLayout.vue`：工作台根布局容器，负责主工作台启动引导，组合顶部融合标题栏（含工作台 Tab）、左侧导航栏、`<RouterView>` 与全局通知。
+- `WorkbenchLayout.vue`：工作台根布局容器，负责主工作台启动引导，组合顶部融合标题栏（含工作台 Tab 与专注阅读顶栏/主题同步）、左侧导航栏、`<RouterView>` 与全局通知。
 - `UpdaterLayout.vue`：独立更新窗口（`/#/updater`）极简无边框根布局，提供三端拖拽区、非锁定态关闭按钮、Linux 细描边与全局通知。
 - `WorkbenchChromeTabs.vue`：挂载在融合标题栏内的工作台单入口 Tab 切换器（「全部书籍」与活跃书签页及关闭按钮），支持保留后台会话自由回大厅。
 - `DesktopChrome.vue`：三端自适应标题栏（macOS 原生红绿灯安全区留白、Windows 融合窗口控制按钮、Linux 原生装饰适配、侧栏折叠按钮及 `TopBarActions` 动作槽挂载点）。

@@ -2,12 +2,20 @@
 @import 'tw-animate-css';
 @import 'shadcn-vue/tailwind.css';
 
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (
+  &:where(
+    [data-reading-scheme='dark'],
+    [data-reading-scheme='dark'] *,
+    .dark:not([data-reading-scheme='light'], [data-reading-scheme='light'] *),
+    .dark :not([data-reading-scheme='light'], [data-reading-scheme='light'] *)
+  )
+);
 
 @import './tokens/palette.css';
 @import './tokens/accents.css';
 @import './tokens/semantic.css';
 @import './tokens/scale.css';
+@import './tokens/reading-themes.css';
 @import './tokens/theme-map.css';
 @import './base.css';
 @import './utilities.css';

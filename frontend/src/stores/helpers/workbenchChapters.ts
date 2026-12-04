@@ -6,6 +6,7 @@ import { formatChapterTitle } from '@/presentation/format'
 import type { ChapterDiffFlow } from '@/stores/helpers/workbenchDiff'
 import type { ChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
 import type { ChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
+import type { WorkbenchReadingFlow } from '@/stores/helpers/workbenchReading'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
 import type { NoticeOptions } from '@/stores/useNoticeStore'
 import type { HeadingLevel } from '@/types/recipe'
@@ -25,6 +26,7 @@ export function createWorkbenchChaptersFlow(
   preview: ChapterPreviewFlow,
   editor: ChapterEditorFlow,
   diff: ChapterDiffFlow,
+  reading: WorkbenchReadingFlow,
   notices: ChapterFlowNotices,
 ) {
   const selectionAnchorId = ref<string | null>(null)
@@ -54,6 +56,7 @@ export function createWorkbenchChaptersFlow(
     state.setHighlightLine(lineToHighlight)
     diff.closeChapterDiff()
     const targetLine = lineToHighlight !== null ? Math.max(0, lineToHighlight) : null
+    reading.onChapterChanged(chapterId, targetLine ?? 0)
     syncAfterChapterSelect(chapterId, targetLine)
   }
 
@@ -112,6 +115,7 @@ export function createWorkbenchChaptersFlow(
     selectionAnchorId.value = chapterId
     state.highlightLine.value = null
     diff.closeChapterDiff()
+    reading.onChapterChanged(chapterId, 0)
     state.requestOutlineReveal(chapterId, { align: 'auto' })
     syncAfterChapterSelect(chapterId, null, true)
   }
@@ -247,8 +251,11 @@ export function createWorkbenchChaptersFlow(
         state.selectedChapterIds.value = neighbor ? [neighbor.id] : []
         selectionAnchorId.value = neighbor?.id ?? null
         if (neighbor) {
+          reading.onChapterChanged(neighbor.id, 0)
           state.requestOutlineReveal(neighbor.id, { align: 'auto' })
           syncAfterChapterSelect(neighbor.id)
+        } else {
+          reading.clear()
         }
       } else {
         state.selectedChapterIds.value = state.selectedChapterIds.value.filter(

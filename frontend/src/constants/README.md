@@ -8,6 +8,7 @@
 - `bookGenres.ts`：工作台单级书籍题材分类 ID 元组与类型守卫。
 - `desktop.ts`：桌面平台标识、原生非客户区控制字面量元组与顶栏动作挂载点 ID 常量。
 - `language.ts`：支持语言代码（`zh-CN` / `en-US`）、语言偏好选项与默认回退语言。
+- `reading.ts`：专注阅读主题元数据、排版枚举常量与度量映射。
 - `releases.ts`：官方 GitHub 仓库与 Release 页面地址常量及校验提取函数。
 - `storage.ts`：前端 `localStorage` 持久化键名常量。
 - `system.ts`：默认数据目录展示路径常量。

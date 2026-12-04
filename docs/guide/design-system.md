@@ -19,6 +19,7 @@ LibriKit 采用 **Kit Instrument** 原生桌面设计语言：克制、清晰、
 - **两层表面封顶**：画布 → 面板；白底卡片内使用 `OptionGroup` 的 `inset` 变体，避免卡中卡。
 - **对比度与排版**：品牌文字与图标统一用 `text-tone-brand-fg`（禁裸用 `text-primary`）；动态数值与时间用 `tabular-nums`；路径、正则与模板用 `font-mono`（含中文徽标不套 `font-mono`）。
 - **圆角同心阶梯**：内嵌微件 `rounded-sm`（6px）/ 常规控件 `rounded-md`（8px）/ 分组与列表行 `rounded-lg`（10px）/ 顶层卡片 `rounded-xl`–`rounded-2xl`。
+- **专注阅读主题隔离**：阅读主题通过 `[data-reading-theme]` 与 `[data-reading-scheme]` 覆写语义色板，仅在专注阅读与外观预览生效，不污染常规工作台。
 
 ### 1.2 字号体系
 
@@ -60,7 +61,7 @@ LibriKit 采用 **Kit Instrument** 原生桌面设计语言：克制、清晰、
 | :--- | :--- | :--- | :--- |
 | **书卡起始页** | 工作台大厅（`/workbench`） | 统一 `--layout-page-*` 边距；顶栏 `#actions` 承载检索与添加书籍，画布为整页拖放响应 + `--layout-card-min-width` 纯书卡网格（0 记录时展示居中极简空态） | `SearchField` / `StatusBadge` / `EmptyState` |
 | **双栏工作页** | 合并、批量 | 统一 `--layout-page-*` 边距；左侧 `flex-1` 实线主卡 + 右侧 `336px` 常驻配置右轨 | `SplitWorkspace` + `SideRail` + `DataPanel` + `EmptyState` |
-| **全幅三栏编辑页** | 工作台会话（`/workbench/session`） | 无外边距贴边；顶栏呈现融合 Tab（`全部书籍` / `书名 ×`），下方为文件栏 + 左导航栏（`312px`，目录 / 搜索双标签）+ 中预览（含章内查找浮条）+ 分界线贴边拉耳 + 可折叠右步骤栏（`336px`）+ 底输出栏 | `WorkbenchChromeTabs` / `FileBar` / `WorkbenchLeftPane` / `SourcePreview` / `StepPanelToggle` / `StepPanel` / `OutputPreview` |
+| **全幅三栏编辑页** | 工作台会话（`/workbench/session`） | 无外边距贴边；顶栏呈现融合 Tab（`全部书籍` / `书名 ×`）与专注阅读入口，下方为文件栏 + 左导航栏（`312px`，目录 / 搜索）+ 中预览（含章内查找浮条，支持切换专注阅读态）+ 分界线贴边拉耳 + 可折叠右步骤栏（`336px`）+ 底输出栏 | `WorkbenchChromeTabs` / `FileBar` / `WorkbenchLeftPane` / `SourcePreview` / `StepPanelToggle` / `StepPanel` / `OutputPreview` / `Focus*` |
 | **管理与列表页** | 预设、任务、设置 | 统一 `--layout-page-*` 边距；预设为主从分栏（左 `312px`），任务为满宽列表 + 覆盖抽屉（`384px`），设置为二级侧栏 + 定宽表单 | `DataPanel` / `DetailSheet` / `ListItem` / `SettingsSidebar` |
 
 ---

@@ -4,7 +4,7 @@
 
 ## 目录结构
 
-- `FileBar.vue`：单书工作台顶部工具条（合并入库标记、编码切换、字数章数统计、恢复原书入口、结构诊断入口与快速配方选择）。
+- `FileBar.vue`：单书工作台顶部工具条（合并入库标记、字数章数统计、低置信度编码提示、恢复原书入口、结构诊断入口与快速配方选择）。
 - `BookCard.vue`：单本受管书籍摘要卡片（展示书名、副标题、章字统计、底栏汇总状态与打开时间，悬停提供编辑与删除入口）。
 - `WorkbenchHubEmpty.vue`：工作台大厅 0 本书籍时的居中拖放与添加书籍空态区。
 - `BookMetadataFields.vue`：添加与编辑书籍弹窗复用的受控表单字段组（书名、作者、单级题材分类）。
@@ -34,8 +34,17 @@
 - `BookSearchResultList.vue`：按章分组的虚拟滚动搜索结果列表。
 - `ChapterFindBar.vue`：阅读/文本模式悬浮章内查找条。
 - `HighlightedText.vue`：基于纯文本切片的安全高亮渲染组件。
-- `SourceTextViewer.vue`：虚拟滚动正文查看器，支持常规章完整浏览、超长章滚底续载、匹配高亮与行右键拆章。
-- `sourceViewerVirtual.ts`：正文查看器的虚拟滚动测量、定位同步与自动续载逻辑。
+- `SourceTextViewer.vue`：虚拟滚动正文查看器，支持阅读/文本分界呈现、常规章完整浏览、超长章滚底续载、匹配高亮与行右键拆章。
+- `sourceViewerModel.ts`：`SourceTextViewer` 专用的排版指标派生、行渲染投影与底部提示计算辅助。
+- `sourceViewerVirtual.ts`：正文查看器的虚拟滚动测量、排版变更首行锚定、静默续读定位与自动续载逻辑。
+- `ChapterEndNav.vue`：专注阅读模式章节末尾的上下章翻页导航栏。
+- `ReadingThemeGrid.vue`：专注阅读主题选择与样文预览网格。
+- `ReadingTypographyControls.vue`：阅读排版参数（字号、字体、行距、版心、首行缩进）控制组。
+- `FocusReadingChrome.vue`：专注阅读模式下融入顶部窗口栏的书名、当前章名与章序进度展示。
+- `FocusOutlineDrawer.vue`：专注阅读左侧边缘悬停与可固定常驻的虚拟滚动章节目录抽屉。
+- `focusOutlineDrawer.ts`：`FocusOutlineDrawer` 专用的悬停防抖、外部点击收起、虚拟筛选与键盘导航辅助。
+- `FocusReadingDock.vue`：专注阅读右侧半透明悬浮快捷控制胶囊。
+- `FocusReadingSettingsDrawer.vue`：专注阅读右侧可固定停靠的主题与排版设置抽屉。
 - `SourceWindowBanner.vue`：正文查看器前后窗口分页加载提示横幅。
 - `SourceTextLine.vue`：单行正文渲染单元，负责自适应行号槽原位拆章与阅读/文本双模式排版。
 - `lineGutter.ts`：正文与输出预览共用的行号槽宽度与折行初始行高估算辅助。
@@ -45,7 +54,7 @@
 - `ReRecognizeImpactDialog.vue`：编码切换、重新识别或恢复原书前展示受影响编辑、回收站与清洗数量的破坏性确认弹窗。
 - `OutputFilePreview.vue`：渲染输出文件与独立目录（TOC）的虚拟滚动内容预览视图。
 - `CleanDiffView.vue`：按章节展示清洗前后左右并排差异样本并支持跳转定位的视图。
-- `StepPanel.vue`：承载五步表单标签页的右侧步骤面板。
+- `StepPanel.vue`：承载五步表单标签页的右侧步骤面板（含识别步骤源文件编码切换）。
 - `StepPanelToggle.vue`：中央内容区与右侧步骤面板之间的分界线贴边拉耳（展开态跨线浮丸、收起态贴右缘拉耳）。
 - `OutputPreview.vue`：底部输出计划摘要、虚拟滚动计划文件列表（含章节范围与子段标注）、单文件预览入口、阻断告警、另存配方与导出按钮。
 - `SaveRecipeDialog.vue`：将当前工作台配置另存为新配方的弹窗。

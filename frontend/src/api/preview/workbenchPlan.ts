@@ -1,11 +1,13 @@
 import { defaultNamingTemplateForSplit, renderNamingExample } from '@/domain/workbench'
 import type { Recipe } from '@/types/recipe'
+import type { TaskRecord } from '@/types/task'
 import type {
   BookPlanResult,
   ChapterEntry,
   OutputPreviewResult,
   PlannedFile,
 } from '@/types/workbench'
+import { deepClone } from '@/utils/clone'
 import type { PreviewBookRecord } from './fixtures/bookFixture'
 
 export function buildPreviewPlan(record: PreviewBookRecord, recipe: Recipe): BookPlanResult {
@@ -198,5 +200,42 @@ export function renderPreviewOutput(
     chapters: target.chapters,
     firstTitle: target.firstTitle,
     lastTitle: target.lastTitle,
+  }
+}
+
+export function buildPreviewExportTask(rec: PreviewBookRecord, recipe: Recipe): TaskRecord {
+  const planRes = buildPreviewPlan(rec, recipe)
+  if (!planRes.plan || planRes.planError) {
+    throw new Error(JSON.stringify({ code: planRes.planError || 'recipe.invalid' }))
+  }
+  const now = new Date().toISOString()
+  const files = planRes.plan.files.map((f) => ({
+    path: `${planRes.plan!.outputDir}/${f.fileName}`,
+    fileName: f.fileName,
+    size: f.estimatedLen,
+    segmentIndex: f.index,
+  }))
+  return {
+    id: `task-${Date.now()}`,
+    bookId: rec.book.id,
+    kind: 'single',
+    name: rec.book.name,
+    status: 'completed',
+    stage: 'write',
+    progress: 100,
+    revision: 2,
+    attempt: 1,
+    outputFormat: recipe.output.format,
+    splitMode: recipe.split.mode,
+    sourcePath: rec.book.source.originPath,
+    encoding: rec.book.source.encoding.charset,
+    recipe: deepClone(recipe),
+    outputDir: planRes.plan.outputDir,
+    files,
+    fileCount: files.length,
+    totalSize: files.reduce((sum, f) => sum + f.size, 0),
+    createdAt: now,
+    updatedAt: now,
+    finishedAt: now,
   }
 }

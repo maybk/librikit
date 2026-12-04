@@ -2,12 +2,16 @@
 import { computed } from 'vue'
 import AppTabs from '@/components/base/AppTabs.vue'
 import AppTabsContent from '@/components/base/AppTabsContent.vue'
+import OptionGroup from '@/components/common/OptionGroup.vue'
+import OptionRow from '@/components/common/OptionRow.vue'
 import StepTabs from '@/components/common/StepTabs.vue'
 import CleanStep from '@/components/steps/CleanStep.vue'
 import FilterStep from '@/components/steps/FilterStep.vue'
 import OutputStep from '@/components/steps/OutputStep.vue'
 import RecognitionStep from '@/components/steps/RecognitionStep.vue'
 import SplitStep from '@/components/steps/SplitStep.vue'
+import EncodingPicker from '@/components/workbench/EncodingPicker.vue'
+import { t } from '@/lib/i18n'
 import { buildRecipeStepTabs } from '@/presentation/task'
 import type { PresetItem } from '@/types/preset'
 import type {
@@ -31,6 +35,7 @@ const props = withDefaults(
     activeStep: WorkbenchStepKey
     recipe: Recipe
     book: BookManifest
+    supportedCharsets: readonly string[]
     chapters: readonly ChapterEntry[]
     cleanReport?: BookCleanReport | null
     rules: readonly PresetItem[]
@@ -46,6 +51,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:activeStep': [step: WorkbenchStepKey]
   'update:recipe': [recipe: Recipe]
+  'change-encoding': [charset: string]
   'recognition-change': [spec: RecognitionSpec]
   'clean-change': [spec: CleanSpec]
   'filter-change': [spec: FilterSpec | null]
@@ -99,7 +105,7 @@ const sampleLastTitle = computed(
       <StepTabs :items="stepItems" class="shrink-0" />
 
       <div class="min-h-0 flex-1 overflow-y-auto p-3.5">
-        <AppTabsContent value="recognition" class="mt-0">
+        <AppTabsContent value="recognition" class="mt-0 space-y-4">
           <RecognitionStep
             :key="book.id"
             :model-value="recipe.recognition"
@@ -110,6 +116,22 @@ const sampleLastTitle = computed(
             show-apply-action
             @apply="emit('recognition-change', $event)"
           />
+
+          <OptionGroup>
+            <OptionRow
+              :label="t('workbench.encodingLabel')"
+              :description="book.source.isMerged ? t('workbench.mergeEncodingLocked') : undefined"
+              :disabled="busy || Boolean(book.source.isMerged)"
+            >
+              <EncodingPicker
+                :encoding="book.source.encoding"
+                :supported-charsets="supportedCharsets"
+                :disabled="busy || Boolean(book.source.isMerged)"
+                align="end"
+                @select="emit('change-encoding', $event)"
+              />
+            </OptionRow>
+          </OptionGroup>
         </AppTabsContent>
 
         <AppTabsContent value="clean" class="mt-0">

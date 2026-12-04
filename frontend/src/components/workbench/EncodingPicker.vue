@@ -16,8 +16,9 @@ const props = withDefaults(
     encoding: Encoding
     supportedCharsets: readonly string[]
     disabled?: boolean
+    align?: 'start' | 'end'
   }>(),
-  { disabled: false },
+  { disabled: false, align: 'start' },
 )
 
 const emit = defineEmits<{ select: [charset: string] }>()
@@ -59,7 +60,7 @@ const handleSelect = (charset: string) => {
       </AppButton>
     </AppDropdownMenuTrigger>
 
-    <AppDropdownMenuContent class="w-56" align="start">
+    <AppDropdownMenuContent class="w-56" :align="align">
       <div class="px-2 py-1 text-micro font-semibold text-muted-foreground">
         {{ t('workbench.encodingPopoverTitle') }}
       </div>

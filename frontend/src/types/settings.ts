@@ -1,4 +1,12 @@
-import type { AppLanguage, ThemeAccent, ThemeMode } from './appearance'
+import type {
+  AppLanguage,
+  ReadingContentWidth,
+  ReadingFontFamily,
+  ReadingLineHeight,
+  ReadingThemeId,
+  ThemeAccent,
+  ThemeMode,
+} from './appearance'
 
 export type CloseAction = 'tray' | 'quit'
 export type DefaultOutputMode = 'beside' | 'custom'
@@ -8,6 +16,18 @@ export interface DefaultOutput {
   mode: DefaultOutputMode
   path: string
 }
+
+export interface ReadingSettings {
+  theme: ReadingThemeId
+  fontFamily: ReadingFontFamily
+  fontSize: number
+  lineHeight: ReadingLineHeight
+  contentWidth: ReadingContentWidth
+  firstLineIndent: boolean
+  focusOutlinePinned: boolean
+}
+
+export type ReadingSettingsPatch = Partial<ReadingSettings>
 
 export interface Settings {
   revision?: number
@@ -19,9 +39,12 @@ export interface Settings {
   taskConcurrency: number
   theme: ThemeMode
   accent: ThemeAccent
+  reading: ReadingSettings
   autoCheckUpdate: boolean
   skippedUpdateVersion: string
   debugLogging: boolean
 }
 
-export type SettingsPatch = Partial<Omit<Settings, 'revision'>>
+export type SettingsPatch = Partial<Omit<Settings, 'revision' | 'reading'>> & {
+  reading?: ReadingSettingsPatch
+}

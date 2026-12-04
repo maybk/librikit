@@ -5,7 +5,7 @@
 ## 目录结构
 
 - `WorkbenchHubView.vue`：工作台书卡起始大厅页（`/workbench`），承载整页拖放、纯书卡网格、添加/编辑书籍弹窗与极简空态。
-- `WorkbenchSessionView.vue`：单书三栏精校工作台页（`/workbench/session`），承接章节识别校对、双模式阅读预览、贴边可折叠步骤面板与流水线执行。
+- `WorkbenchSessionView.vue`：单书三栏精校工作台页（`/workbench/session`），承接章节识别校对、三态正文视图与专注阅读模式、贴边可折叠步骤面板及流水线执行。
 - `MergeView.vue`：多文件合并页，用于多文件排序、编码核对与合并会话装配。
 - `BatchView.vue`：批量处理页，用于多文件统一套用配方并提交后台任务。
 - `PresetsView.vue`：预设库页（`/presets/:tab`），管理规则、清洗方案、命名模板与配方预设。

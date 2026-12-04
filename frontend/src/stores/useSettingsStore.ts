@@ -11,6 +11,7 @@ function cloneSettings(input: Settings): Settings {
   return {
     ...input,
     defaultOutput: { ...input.defaultOutput },
+    reading: { ...input.reading },
   }
 }
 
@@ -19,6 +20,7 @@ function mergeSettingsPatch(base: Settings, patch: SettingsPatch): Settings {
     ...base,
     ...patch,
     defaultOutput: patch.defaultOutput ? { ...patch.defaultOutput } : { ...base.defaultOutput },
+    reading: patch.reading ? { ...base.reading, ...patch.reading } : { ...base.reading },
   }
 }
 
@@ -42,7 +44,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const applyProjected = (next: Settings) => {
     const cloned = cloneSettings(next)
     settings.value = cloned
-    appearanceStore.setAppearance(cloned.theme, cloned.accent, cloned.language)
+    appearanceStore.setAppearance(cloned.theme, cloned.accent, cloned.language, cloned.reading)
   }
 
   const projectPendingChanges = () => {

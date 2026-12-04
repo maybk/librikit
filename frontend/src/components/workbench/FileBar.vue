@@ -44,6 +44,13 @@ const hasErrors = computed(
   () => props.hasDiagnosticErrors ?? props.book.diagnostics.some((d) => d.severity === 'error'),
 )
 
+const isLowConfidenceEncoding = computed(
+  () =>
+    !props.book.source.isMerged &&
+    props.book.source.encoding.method === 'detect' &&
+    props.book.source.encoding.confidence < 0.85,
+)
+
 const hasBookChanges = computed(
   () =>
     props.book.stats.editedChapters > 0 ||
@@ -58,34 +65,27 @@ const hasBookChanges = computed(
 <template>
   <header
     data-testid="workbench-file-bar"
-    class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card/85 px-4 py-2"
+    class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card/85 px-4 py-1.5"
   >
     <div class="flex min-w-0 items-center gap-2.5">
       <StatusBadge v-if="book.source.isMerged" tone="brand">
         {{ t('workbench.mergeSessionBadge') }}
       </StatusBadge>
 
-      <div
-        :title="book.source.isMerged ? t('workbench.mergeEncodingLocked') : undefined"
-        class="inline-flex"
-      >
-        <EncodingPicker
-          :encoding="book.source.encoding"
-          :supported-charsets="supportedCharsets"
-          :disabled="Boolean(book.source.isMerged)"
-          @select="emit('change-encoding', $event)"
-        />
-      </div>
-
-      <div
-        class="hidden items-center gap-2 text-caption text-muted-foreground tabular-nums sm:flex"
-      >
-        <span>{{ formatRunesCount(book.stats.runes) }}</span>
+      <div class="flex min-w-0 items-center gap-2 text-caption text-muted-foreground tabular-nums">
+        <span class="truncate">{{ formatRunesCount(book.stats.runes) }}</span>
         <span aria-hidden="true">·</span>
-        <span>{{
+        <span class="shrink-0">{{
           t('workbench.stats.chaptersCount', { count: formatCount(book.stats.chapters) })
         }}</span>
       </div>
+
+      <EncodingPicker
+        v-if="isLowConfidenceEncoding"
+        :encoding="book.source.encoding"
+        :supported-charsets="supportedCharsets"
+        @select="emit('change-encoding', $event)"
+      />
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
