@@ -24,9 +24,63 @@ export interface Patch {
     "taskConcurrency"?: number | null;
     "theme"?: string | null;
     "accent"?: string | null;
+    "reading"?: ReadingSettingsPatch | null;
     "autoCheckUpdate"?: boolean | null;
     "skippedUpdateVersion"?: string | null;
     "debugLogging"?: boolean | null;
+}
+
+/**
+ * ReadingSettings 定义工作台阅读态与专注阅读模式的全局排版和画布主题偏好。
+ */
+export interface ReadingSettings {
+    /**
+     * system | paper | linen | celadon | night | emerald
+     */
+    "theme": string;
+
+    /**
+     * sans | serif
+     */
+    "fontFamily": string;
+
+    /**
+     * 14..24
+     */
+    "fontSize": number;
+
+    /**
+     * compact | standard | relaxed
+     */
+    "lineHeight": string;
+
+    /**
+     * narrow | standard | wide | full
+     */
+    "contentWidth": string;
+
+    /**
+     * 中文段落首行缩进 2em
+     */
+    "firstLineIndent": boolean;
+
+    /**
+     * 专注模式左侧目录是否常驻钉住
+     */
+    "focusOutlinePinned": boolean;
+}
+
+/**
+ * ReadingSettingsPatch 表示阅读设置的局部补丁，未设置的指针字段保持原值不变。
+ */
+export interface ReadingSettingsPatch {
+    "theme"?: string | null;
+    "fontFamily"?: string | null;
+    "fontSize"?: number | null;
+    "lineHeight"?: string | null;
+    "contentWidth"?: string | null;
+    "firstLineIndent"?: boolean | null;
+    "focusOutlinePinned"?: boolean | null;
 }
 
 /**
@@ -45,6 +99,7 @@ export interface Settings {
     "taskConcurrency": number;
     "theme": string;
     "accent": string;
+    "reading": ReadingSettings;
     "autoCheckUpdate": boolean;
     "skippedUpdateVersion"?: string;
     "debugLogging": boolean;

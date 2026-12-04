@@ -294,6 +294,15 @@ export interface ReRecognizeImpact {
 }
 
 /**
+ * ReadingPosition 记录单本受管书籍最近一次阅读或校对停驻的章节与 0-based 视口首行锚点。
+ */
+export interface ReadingPosition {
+    "chapterId": string;
+    "line": number;
+    "updatedAt": string;
+}
+
+/**
  * TrashedChapter 表示已从目录移出并暂存在书内 trash/ 的章节，支持按原位置恢复。
  */
 export interface TrashedChapter {

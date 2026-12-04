@@ -4,5 +4,7 @@
 export type {
     DefaultOutput,
     Patch,
+    ReadingSettings,
+    ReadingSettingsPatch,
     Settings
 } from "./models.js";

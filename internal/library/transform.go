@@ -346,6 +346,9 @@ func linkCleanStaticAssets(ctx context.Context, dir string, stage *bookStage, fo
 	if err := linkOrCopyOptionalStagedFile(ctx, filepath.Join(dir, recipeFileName), stage.path(recipeFileName)); err != nil {
 		return mapCopyError(err)
 	}
+	if err := linkOrCopyOptionalStagedFile(ctx, filepath.Join(dir, readingFileName), stage.path(readingFileName)); err != nil {
+		return mapCopyError(err)
+	}
 	if len(trash) > 0 {
 		if err := os.MkdirAll(stage.path(trashDirName), 0o700); err != nil {
 			return apperr.Wrap(apperr.CodeInternal, "prepare clean staging trash dir", err)

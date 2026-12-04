@@ -47,33 +47,35 @@ type DefaultOutput struct {
 
 // Settings 是持久化在 ~/.librikit/config/settings.json 中的应用设置。
 type Settings struct {
-	Revision             uint64        `json:"revision,omitempty,omitzero"` // 进程内单调修订号，仅用于跨窗口去重防乱序，不落盘
-	Language             string        `json:"language"`
-	CloseAction          string        `json:"closeAction"`
-	DefaultOutput        DefaultOutput `json:"defaultOutput"`
-	Conflict             string        `json:"conflict"`
-	DefaultRecipe        string        `json:"defaultRecipe"`
-	TaskConcurrency      int           `json:"taskConcurrency"`
-	Theme                string        `json:"theme"`
-	Accent               string        `json:"accent"`
-	AutoCheckUpdate      bool          `json:"autoCheckUpdate"`
-	SkippedUpdateVersion string        `json:"skippedUpdateVersion,omitempty"`
-	DebugLogging         bool          `json:"debugLogging"`
+	Revision             uint64          `json:"revision,omitempty,omitzero"` // 进程内单调修订号，仅用于跨窗口去重防乱序，不落盘
+	Language             string          `json:"language"`
+	CloseAction          string          `json:"closeAction"`
+	DefaultOutput        DefaultOutput   `json:"defaultOutput"`
+	Conflict             string          `json:"conflict"`
+	DefaultRecipe        string          `json:"defaultRecipe"`
+	TaskConcurrency      int             `json:"taskConcurrency"`
+	Theme                string          `json:"theme"`
+	Accent               string          `json:"accent"`
+	Reading              ReadingSettings `json:"reading"`
+	AutoCheckUpdate      bool            `json:"autoCheckUpdate"`
+	SkippedUpdateVersion string          `json:"skippedUpdateVersion,omitempty"`
+	DebugLogging         bool            `json:"debugLogging"`
 }
 
 // Patch 表示局部设置更新载荷；未设置的指针字段保持原值不变。
 type Patch struct {
-	Language             *string        `json:"language,omitempty"`
-	CloseAction          *string        `json:"closeAction,omitempty"`
-	DefaultOutput        *DefaultOutput `json:"defaultOutput,omitempty"`
-	Conflict             *string        `json:"conflict,omitempty"`
-	DefaultRecipe        *string        `json:"defaultRecipe,omitempty"`
-	TaskConcurrency      *int           `json:"taskConcurrency,omitempty"`
-	Theme                *string        `json:"theme,omitempty"`
-	Accent               *string        `json:"accent,omitempty"`
-	AutoCheckUpdate      *bool          `json:"autoCheckUpdate,omitempty"`
-	SkippedUpdateVersion *string        `json:"skippedUpdateVersion,omitempty"`
-	DebugLogging         *bool          `json:"debugLogging,omitempty"`
+	Language             *string               `json:"language,omitempty"`
+	CloseAction          *string               `json:"closeAction,omitempty"`
+	DefaultOutput        *DefaultOutput        `json:"defaultOutput,omitempty"`
+	Conflict             *string               `json:"conflict,omitempty"`
+	DefaultRecipe        *string               `json:"defaultRecipe,omitempty"`
+	TaskConcurrency      *int                  `json:"taskConcurrency,omitempty"`
+	Theme                *string               `json:"theme,omitempty"`
+	Accent               *string               `json:"accent,omitempty"`
+	Reading              *ReadingSettingsPatch `json:"reading,omitempty"`
+	AutoCheckUpdate      *bool                 `json:"autoCheckUpdate,omitempty"`
+	SkippedUpdateVersion *string               `json:"skippedUpdateVersion,omitempty"`
+	DebugLogging         *bool                 `json:"debugLogging,omitempty"`
 }
 
 // Default 返回开箱即用的默认设置。
@@ -89,6 +91,7 @@ func Default() Settings {
 		TaskConcurrency: DefaultTaskConcurrency,
 		Theme:           ThemeSystem,
 		Accent:          AccentDefault,
+		Reading:         DefaultReadingSettings(),
 		AutoCheckUpdate: true,
 		DebugLogging:    false,
 	}
@@ -123,6 +126,9 @@ func (s Settings) ApplyPatch(patch Patch) (Settings, error) {
 	}
 	if patch.Accent != nil {
 		next.Accent = strings.TrimSpace(*patch.Accent)
+	}
+	if patch.Reading != nil {
+		next.Reading = next.Reading.ApplyPatch(*patch.Reading)
 	}
 	if patch.AutoCheckUpdate != nil {
 		next.AutoCheckUpdate = *patch.AutoCheckUpdate
@@ -168,6 +174,7 @@ func (s Settings) Normalize() Settings {
 	if strings.TrimSpace(s.Accent) == "" {
 		s.Accent = def.Accent
 	}
+	s.Reading = s.Reading.Normalize()
 	s.SkippedUpdateVersion = normalizeSkippedUpdateVersion(s.SkippedUpdateVersion)
 	return s
 }
@@ -236,6 +243,9 @@ func (s Settings) Validate() error {
 	case AccentDefault, AccentPine, AccentInk:
 	default:
 		return apperr.NewWithReason(apperr.CodeInvalidConfig, apperr.ReasonInvalidAccent, "unsupported accent preset")
+	}
+	if err := s.Reading.Validate(); err != nil {
+		return err
 	}
 	return nil
 }

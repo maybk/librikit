@@ -13,11 +13,12 @@ import (
 
 // BookSessionSnapshot 返回打开一本受管书籍时工作台所需的完整初始状态。
 type BookSessionSnapshot struct {
-	Book      library.BookManifest  `json:"book"`
-	Outline   library.BookOutline   `json:"outline"`
-	Recipe    libricore.Recipe      `json:"recipe"`
-	Plan      *pipeline.PlanPreview `json:"plan,omitempty"`
-	PlanError string                `json:"planError,omitempty"`
+	Book            library.BookManifest     `json:"book"`
+	Outline         library.BookOutline      `json:"outline"`
+	Recipe          libricore.Recipe         `json:"recipe"`
+	ReadingPosition *library.ReadingPosition `json:"readingPosition,omitempty"`
+	Plan            *pipeline.PlanPreview    `json:"plan,omitempty"`
+	PlanError       string                   `json:"planError,omitempty"`
 }
 
 // SplitChapterResult 返回拆章后的受管书籍最新状态与新生成章节 ID。
@@ -97,18 +98,45 @@ func (s *Service) DeleteBook(bookID string) error {
 	return s.libraryMgr.DeleteBook(bookID)
 }
 
-// OpenBook 打开受管书籍，刷新最近打开时间、自动收敛历史诊断并装配已保存配方（或默认配方）。
+// OpenBook 打开受管书籍，刷新最近打开时间、自动收敛历史诊断并装配已保存配方与续读位置。
 func (s *Service) OpenBook(_ context.Context, bookID string) (BookSessionSnapshot, error) {
 	state, err := s.libraryMgr.OpenBook(bookID)
 	if err != nil {
 		return BookSessionSnapshot{}, err
 	}
 	recipe := s.loadOrDefaultBookRecipe(bookID, state.Book.Recognition)
+	pos := resolveValidReadingPosition(s.libraryMgr, bookID, state.Outline.Chapters)
 	return BookSessionSnapshot{
-		Book:    state.Book,
-		Outline: state.Outline,
-		Recipe:  recipe,
+		Book:            state.Book,
+		Outline:         state.Outline,
+		Recipe:          recipe,
+		ReadingPosition: pos,
 	}, nil
+}
+
+func resolveValidReadingPosition(mgr *library.Manager, bookID string, chapters []library.ChapterEntry) *library.ReadingPosition {
+	pos, err := mgr.LoadReadingPosition(bookID)
+	if err != nil || pos == nil {
+		return nil
+	}
+	for _, ch := range chapters {
+		if ch.ID != pos.ChapterID {
+			continue
+		}
+		clamped := *pos
+		if ch.Lines <= 0 {
+			clamped.Line = 0
+		} else if clamped.Line >= ch.Lines {
+			clamped.Line = ch.Lines - 1
+		}
+		return &clamped
+	}
+	return nil
+}
+
+func (s *Service) SaveReadingPosition(bookID, chapterID string, line int) error {
+	_, err := s.libraryMgr.SaveReadingPosition(bookID, chapterID, line)
+	return err
 }
 
 func (s *Service) CloseBook(bookID string) error {

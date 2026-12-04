@@ -189,6 +189,7 @@
     "invalid_language": "不支持的界面语言设置。",
     "invalid_theme": "主题模式必须为跟随系统、浅色或深色。",
     "invalid_accent": "不支持的品牌主题色预设。",
+    "invalid_reading": "阅读设置无效。",
     "invalid_close_action": "关闭窗口行为必须为最小化到托盘或直接退出。",
     "invalid_output_mode": "默认输出位置模式必须为源文件同目录或自定义目录。",
     "invalid_output_path": "自定义输出位置需要有效的绝对路径。",

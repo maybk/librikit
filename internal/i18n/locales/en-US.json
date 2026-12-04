@@ -189,6 +189,7 @@
     "invalid_language": "Unsupported display language setting.",
     "invalid_theme": "Theme mode must be system, light, or dark.",
     "invalid_accent": "Unsupported accent color preset.",
+    "invalid_reading": "Invalid reading settings.",
     "invalid_close_action": "Close window action must be tray or quit.",
     "invalid_output_mode": "Default output mode must be beside or custom.",
     "invalid_output_path": "Custom output location requires a valid absolute path.",

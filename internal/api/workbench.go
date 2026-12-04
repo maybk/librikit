@@ -193,6 +193,10 @@ func (a *WorkbenchAPI) SaveRecipe(bookID string, recipe libricore.Recipe) error 
 	return a.svc.SaveBookRecipe(bookID, recipe)
 }
 
+func (a *WorkbenchAPI) SaveReadingPosition(bookID, chapterID string, line int) error {
+	return a.svc.SaveReadingPosition(bookID, chapterID, line)
+}
+
 func (a *WorkbenchAPI) PreviewPlan(bookID string, recipe libricore.Recipe) (session.PlanResult, error) {
 	res, err := a.svc.PreviewBookPlan(context.Background(), bookID, recipe)
 	if res.BookID != "" {

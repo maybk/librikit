@@ -140,6 +140,10 @@ export function SaveChapterContent(bookID: string, chapterID: string, title: str
     return $Call.ByID(46237584, bookID, chapterID, title, body);
 }
 
+export function SaveReadingPosition(bookID: string, chapterID: string, line: number): $CancellablePromise<void> {
+    return $Call.ByID(2457586605, bookID, chapterID, line);
+}
+
 export function SaveRecipe(bookID: string, recipe: libricore$0.Recipe): $CancellablePromise<void> {
     return $Call.ByID(1990522932, bookID, recipe);
 }

@@ -70,6 +70,7 @@ const (
 	ReasonInvalidLanguage        Reason = "invalid_language"
 	ReasonInvalidTheme           Reason = "invalid_theme"
 	ReasonInvalidAccent          Reason = "invalid_accent"
+	ReasonInvalidReading         Reason = "invalid_reading"
 	ReasonInvalidCloseAction     Reason = "invalid_close_action"
 	ReasonInvalidOutputMode      Reason = "invalid_output_mode"
 	ReasonInvalidOutputPath      Reason = "invalid_output_path"
@@ -139,6 +140,7 @@ func AllReasons() []Reason {
 		ReasonInvalidLanguage,
 		ReasonInvalidTheme,
 		ReasonInvalidAccent,
+		ReasonInvalidReading,
 		ReasonInvalidCloseAction,
 		ReasonInvalidOutputMode,
 		ReasonInvalidOutputPath,

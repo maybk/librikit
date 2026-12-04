@@ -24,5 +24,6 @@ export type {
     ImportPathFailure,
     ImportPathsResult,
     ReRecognizeImpact,
+    ReadingPosition,
     TrashedChapter
 } from "./models.js";

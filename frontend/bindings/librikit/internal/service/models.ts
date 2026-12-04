@@ -51,6 +51,7 @@ export interface BookSessionSnapshot {
     "book": library$0.BookManifest;
     "outline": library$0.BookOutline;
     "recipe": libricore$0.Recipe;
+    "readingPosition"?: library$0.ReadingPosition | null;
     "plan"?: pipeline$0.PlanPreview | null;
     "planError"?: string;
 }
