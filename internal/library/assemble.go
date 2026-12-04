@@ -4,8 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
-	"slices"
 	"strings"
 
 	"librikit/internal/apperr"
@@ -44,7 +42,7 @@ func (m *Manager) FreezeChaptersInput(
 	if err != nil {
 		return pipeline.ChaptersInput{}, BookState{}, err
 	}
-	if err := storage.EnsurePrivateDir(snapshotDir); err != nil {
+	if err := storage.EnsureManagedDir(m.rootDir, snapshotDir); err != nil {
 		return pipeline.ChaptersInput{}, BookState{}, apperr.Wrap(apperr.CodeInternal, "prepare export snapshot dir", err)
 	}
 	ok := false
@@ -142,7 +140,7 @@ func (m *Manager) resolveSafeOutputBaseDir(originDir, fallbackDir string) string
 		if cleaned == "" || cleaned == "." || !filepath.IsAbs(cleaned) {
 			continue
 		}
-		if m.ContainsPath(cleaned) {
+		if inside, err := storage.IsWithinDir(m.rootDir, cleaned); err != nil || inside {
 			continue
 		}
 		if info, err := os.Stat(cleaned); err == nil && info.IsDir() {
@@ -152,53 +150,12 @@ func (m *Manager) resolveSafeOutputBaseDir(originDir, fallbackDir string) string
 	return ""
 }
 
-// ContainsPath 判断给定路径是否位于受管书库根目录之内（解析现有符号链接并按平台区分大小写）。
+// ContainsPath 判断给定路径是否位于受管书库根目录之内（递归解析已有祖先及悬空符号链接并按平台区分大小写）。
 func (m *Manager) ContainsPath(target string) bool {
 	cleaned := strings.TrimSpace(target)
 	if cleaned == "" {
 		return false
 	}
-	base, err1 := canonicalizePath(m.booksDir)
-	absTarget, err2 := canonicalizePath(cleaned)
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
-		base = strings.ToLower(base)
-		absTarget = strings.ToLower(absTarget)
-	}
-	rel, err := filepath.Rel(base, absTarget)
-	if err != nil {
-		return false
-	}
-	return rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel))
-}
-
-// canonicalizePath 解析绝对路径并尽量解析已存在祖先目录中的符号链接，用于路径归属安全判定。
-func canonicalizePath(p string) (string, error) {
-	abs, err := filepath.Abs(filepath.Clean(p))
-	if err != nil {
-		return "", err
-	}
-	if resolved, evalErr := filepath.EvalSymlinks(abs); evalErr == nil {
-		return filepath.Clean(resolved), nil
-	}
-	var tail []string
-	cur := abs
-	for {
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return abs, nil
-		}
-		tail = append(tail, filepath.Base(cur))
-		cur = parent
-		if resolved, evalErr := filepath.EvalSymlinks(cur); evalErr == nil {
-			parts := make([]string, 0, len(tail)+1)
-			parts = append(parts, resolved)
-			for _, seg := range slices.Backward(tail) {
-				parts = append(parts, seg)
-			}
-			return filepath.Clean(filepath.Join(parts...)), nil
-		}
-	}
+	inside, err := storage.IsWithinDir(m.booksDir, cleaned)
+	return err == nil && inside
 }

@@ -74,6 +74,7 @@ const (
 	ReasonInvalidCloseAction     Reason = "invalid_close_action"
 	ReasonInvalidOutputMode      Reason = "invalid_output_mode"
 	ReasonInvalidOutputPath      Reason = "invalid_output_path"
+	ReasonPathInsideDataDir      Reason = "path_inside_data_dir"
 	ReasonInvalidConflictPolicy  Reason = "invalid_conflict_policy"
 	ReasonInvalidTaskConcurrency Reason = "invalid_task_concurrency"
 	ReasonUpdateNoRelease        Reason = "update_no_release"
@@ -144,6 +145,7 @@ func AllReasons() []Reason {
 		ReasonInvalidCloseAction,
 		ReasonInvalidOutputMode,
 		ReasonInvalidOutputPath,
+		ReasonPathInsideDataDir,
 		ReasonInvalidConflictPolicy,
 		ReasonInvalidTaskConcurrency,
 		ReasonUpdateNoRelease,

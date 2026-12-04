@@ -2,7 +2,6 @@ package storage
 
 import (
 	"encoding/json/v2"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -66,7 +65,7 @@ func (s *OutputDirsStore) Record(dir string) error {
 	if err != nil {
 		return err
 	}
-	return WritePrivateFile(OutputDirsPath(s.rootDir), append(raw, '\n'))
+	return WriteManagedPrivateFile(s.rootDir, OutputDirsPath(s.rootDir), append(raw, '\n'))
 }
 
 func (s *OutputDirsStore) loadLocked() outputDirsState {
@@ -77,14 +76,9 @@ func (s *OutputDirsStore) loadLocked() outputDirsState {
 	}
 	var state outputDirsState
 	if err := json.Unmarshal(StripUTF8BOM(raw), &state); err != nil {
-		_ = backupCorruptFile(path)
+		_, _ = QuarantineFile(path, "corrupt", time.Now())
 		return outputDirsState{}
 	}
 	state.OutputDirs = slices.Clip(state.OutputDirs)
 	return state
-}
-
-func backupCorruptFile(path string) error {
-	backup := path + ".corrupt-" + time.Now().Format("20060102-150405")
-	return os.Rename(path, backup)
 }

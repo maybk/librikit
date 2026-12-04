@@ -24,7 +24,7 @@ LibriKit 将本地配置、受管书库、运行状态、临时文件与日志�
     └── librikit.log           # 结构化运行日志（按大小自动轮转）
 ```
 
-配置文件通过同目录临时文件原子写入，权限仅限当前用户读写（Unix `0600` / Windows Protected DACL）；启动时若检测到 `config/settings.json` 损坏，会自动备份为 `settings.json.corrupt-<timestamp>` 并恢复默认设置。五域划分原则、崩溃自愈协议与跨平台通用设计见 [`storage-layout.md`](./storage-layout.md)。
+各子域按需创建，启动期仅收紧已有目录权限；配置文件经同目录临时文件原子写入（Unix `0600` / Windows Protected DACL），若 `config/settings.json` 损坏则自动隔离为 `settings.json.corrupt-<UTC>` 并回退默认设置。
 
 ## 应用设置模型 (`config/settings.json`)
 
@@ -52,4 +52,4 @@ LibriKit 将本地配置、受管书库、运行状态、临时文件与日志�
 - 单文件默认支持最大 2 GB、800 万行；Markdown 语法解析支持最大 64 MB 或 100 万行，超出时建议拆分或转为 TXT 处理。
 - 受管书库单章编辑上限为 512 KB 或 10,000 行；超过阈值时可切换至「文本」模式按行拆章或重新调整识别规则后再编辑。
 - 预览展示计划文件名；使用「自动编号避让」时，正式导出遇到同名文件会自动顺延编号，Markdown 独立目录同步指向实际生成的文件。
-- 后台任务按提交时的受管书籍快照（或批处理源文件状态）隔离执行；导出目标路径禁止落入 `~/.librikit/books/` 受管书库目录。
+- 后台任务按提交时的受管书籍快照（或批处理源文件状态）隔离执行；外部导入、合并扫描与导出目标路径均禁止落入 `~/.librikit/` 应用数据目录。

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -111,7 +110,9 @@ func New(rootDir, version string, settingsStore *settings.Store) *Service {
 			return dir, release, err
 		},
 		OnOutputDir: func(dir string) {
-			_ = outputDirs.Record(dir)
+			if !svc.isInsideDataDir(dir) {
+				_ = outputDirs.Record(dir)
+			}
 		},
 		OnChanged: func(summary task.Summary) {
 			svc.callbacksMu.RLock()
@@ -167,6 +168,11 @@ func (s *Service) GetSettings() (settings.Settings, error) {
 
 // UpdateSettings 持久化局部设置变更，同步动态日志级别与任务队列并发上限。
 func (s *Service) UpdateSettings(patch settings.Patch) (settings.Settings, error) {
+	if patch.DefaultOutput != nil && patch.DefaultOutput.Mode == settings.OutputModeCustom {
+		if err := s.guardExternalPath(patch.DefaultOutput.Path); err != nil {
+			return settings.Settings{}, err
+		}
+	}
 	updated, err := s.settingsStore.Update(patch)
 	if err != nil {
 		return settings.Settings{}, err
@@ -202,11 +208,8 @@ func (s *Service) openManagedDir(dir string) error {
 	if target == "" || target == "." || !filepath.IsAbs(target) {
 		return apperr.New(apperr.CodeInternal, "target directory is invalid")
 	}
-	if err := ensureSafeDirNotSymlink(filepath.Clean(rootDir)); err != nil {
-		return err
-	}
-	if err := ensureSafeDir(target); err != nil {
-		return err
+	if err := storage.EnsureManagedDir(filepath.Clean(rootDir), target); err != nil {
+		return apperr.Wrap(apperr.CodeInternal, "prepare managed directory", err)
 	}
 	opener := s.openDirFn
 	if opener == nil {
@@ -266,33 +269,4 @@ func (s *Service) EndUpdate(restarting bool) {
 	if !restarting {
 		s.taskMgr.Resume()
 	}
-}
-
-func ensureSafeDirNotSymlink(dir string) error {
-	info, err := os.Lstat(dir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return apperr.Wrap(apperr.CodeInternal, "inspect data directory", err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return apperr.New(apperr.CodeInternal, "data directory must be a regular directory")
-	}
-	return nil
-}
-
-func ensureSafeDir(dir string) error {
-	if info, err := os.Lstat(dir); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return apperr.New(apperr.CodeInternal, "target directory must be a regular directory")
-		}
-		return nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return apperr.Wrap(apperr.CodeInternal, "inspect target directory", err)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return apperr.Wrap(apperr.CodeInternal, "create target directory", err)
-	}
-	return nil
 }

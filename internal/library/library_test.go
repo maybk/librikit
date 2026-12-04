@@ -428,7 +428,7 @@ func TestFreezeChaptersInputIsolationAndSafeOutputDir(t *testing.T) {
 		t.Fatalf("ImportFile: %v", err)
 	}
 
-	snapDir := filepath.Join(t.TempDir(), "snap-1")
+	snapDir := filepath.Join(storage.SnapshotsDir(root), "snap-1")
 	input, _, err := mgr.FreezeChaptersInput(context.Background(), state.Book.ID, fallbackDir, snapDir)
 	if err != nil {
 		t.Fatalf("FreezeChaptersInput: %v", err)

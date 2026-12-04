@@ -319,3 +319,20 @@ func (m BookManifest) Summary() BookSummary {
 		LastOpenedAt:     m.LastOpenedAt,
 	}
 }
+
+func recomputeBookStats(outline BookOutline, cleanAppliedCount int, structureModified bool) BookStats {
+	stats := BookStats{
+		Chapters:          len(outline.Chapters),
+		TrashedChapters:   len(outline.Trash),
+		CleanAppliedCount: cleanAppliedCount,
+		StructureModified: structureModified,
+	}
+	for _, ch := range outline.Chapters {
+		stats.Runes += ch.Runes
+		stats.Bytes += ch.Bytes
+		if ch.Edited {
+			stats.EditedChapters++
+		}
+	}
+	return stats
+}

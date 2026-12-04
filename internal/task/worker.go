@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"librikit/internal/apperr"
+	"librikit/internal/storage"
 	"librikit/libricore"
 	"librikit/libricore/outline/builtin"
 	"librikit/libricore/pipeline"
@@ -200,6 +201,11 @@ func (m *Manager) runWorker(ctx context.Context, snap Summary) {
 		sess        *pipeline.Session
 		needsReview bool
 	)
+	if runErr == nil && m.scratchDir != "" && m.rootDir != "" {
+		if err := storage.EnsureTmpDir(m.rootDir, m.scratchDir); err != nil {
+			runErr = apperr.Wrap(apperr.CodeTaskStorage, "prepare task scratch directory", err)
+		}
+	}
 	if runErr == nil {
 		switch {
 		case snap.BookID != "":

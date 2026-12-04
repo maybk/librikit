@@ -62,24 +62,36 @@ func NewManager(rootDir, runID string) *Manager {
 	}
 }
 
+// RootDir 返回受管数据根目录路径。
+func (m *Manager) RootDir() string {
+	return m.rootDir
+}
+
 // BooksDir 返回受管书库根目录绝对路径。
 func (m *Manager) BooksDir() string {
 	return m.booksDir
 }
 
-// BootstrapRecover 初始化书库与事务日志目录，并逐本持书锁恢复未完成的目录原子替换事务。
+// BootstrapRecover 仅在事务日志目录已存在时逐本持书锁恢复未完成的目录原子替换事务，不预建空目录。
 func (m *Manager) BootstrapRecover(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if err := storage.EnsurePrivateDir(m.booksDir); err != nil {
+	exists, err := storage.RegularDirExists(m.journalsDir)
+	if err != nil {
 		return err
 	}
-	if err := storage.EnsurePrivateDir(m.journalsDir); err != nil {
-		return err
+	if !exists {
+		return nil
 	}
 	targets, err := storage.PendingReplacementTargets(m.journalsDir)
 	if err != nil {
+		return err
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+	if err := storage.EnsureManagedDir(m.rootDir, m.booksDir); err != nil {
 		return err
 	}
 	var errs error
@@ -452,17 +464,8 @@ func baselineFilePath(bookDir, chapterID string) (string, error) {
 }
 
 func (m *Manager) ensureScratchDir() error {
-	if err := storage.EnsurePrivateDir(m.scratchDir); err != nil {
+	if err := storage.EnsureTmpDir(m.rootDir, m.scratchDir); err != nil {
 		return apperr.Wrap(apperr.CodeInternal, "prepare library scratch directory", err)
-	}
-	return nil
-}
-
-func ensureBookSubdirs(dir string) error {
-	for _, sub := range []string{rawDirName, chaptersDirName} {
-		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
-			return err
-		}
 	}
 	return nil
 }
@@ -475,21 +478,4 @@ func writeJSONPrivate(path string, value any) error {
 		_, err := w.Write(stagedLF)
 		return err
 	})
-}
-
-func recomputeBookStats(outline BookOutline, cleanAppliedCount int, structureModified bool) BookStats {
-	stats := BookStats{
-		Chapters:          len(outline.Chapters),
-		TrashedChapters:   len(outline.Trash),
-		CleanAppliedCount: cleanAppliedCount,
-		StructureModified: structureModified,
-	}
-	for _, ch := range outline.Chapters {
-		stats.Runes += ch.Runes
-		stats.Bytes += ch.Bytes
-		if ch.Edited {
-			stats.EditedChapters++
-		}
-	}
-	return stats
 }

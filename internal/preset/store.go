@@ -394,7 +394,7 @@ func (s *Store) writeUserItemLocked(item Item) error {
 		return err
 	}
 	raw = append(raw, '\n')
-	return storage.WritePrivateFile(s.userItemPath(item.Kind, item.ID), raw)
+	return storage.WriteManagedPrivateFile(s.rootDir, s.userItemPath(item.Kind, item.ID), raw)
 }
 
 func (s *Store) saveOverridesLocked() error {
@@ -403,7 +403,7 @@ func (s *Store) saveOverridesLocked() error {
 		return err
 	}
 	raw = append(raw, '\n')
-	return storage.WritePrivateFile(s.overridesPath(), raw)
+	return storage.WriteManagedPrivateFile(s.rootDir, s.overridesPath(), raw)
 }
 
 func (s *Store) overridesPath() string {
@@ -434,8 +434,7 @@ func (s *Store) userItemPath(kind, id string) string {
 }
 
 func (s *Store) backupCorrupt(path string) {
-	corrupt := path + ".corrupt-" + time.Now().Format("20060102-150405")
-	if err := os.Rename(path, corrupt); err == nil {
+	if corrupt, err := storage.QuarantineFile(path, "corrupt", time.Now()); err == nil && corrupt != "" {
 		s.corruptFiles = append(s.corruptFiles, corrupt)
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"librikit/internal/apperr"
 	"librikit/internal/library"
+	"librikit/internal/storage"
 	"librikit/libricore"
 	"librikit/libricore/outline/builtin"
 	"librikit/libricore/pipeline"
@@ -380,6 +381,9 @@ func (m *Manager) ensurePipeLocked(
 		return nil, 0, err
 	}
 	if m.scratchDir != "" {
+		if err := storage.EnsureTmpDir(m.lib.RootDir(), m.scratchDir); err != nil {
+			return nil, 0, apperr.Wrap(apperr.CodeInternal, "prepare session scratch directory", err)
+		}
 		input.CacheDir = m.scratchDir
 	}
 	newPipe, err := pipeline.InspectChapters(ctx, input)

@@ -168,10 +168,7 @@ func writeTaskDetail(rootDir, taskID string, detail storedDetail) error {
 	if err != nil {
 		return apperr.Wrap(apperr.CodeInvalidConfig, "invalid task id", err).WithParam("id", taskID)
 	}
-	if err := storage.EnsurePrivateDir(filepath.Dir(path)); err != nil {
-		return apperr.Wrap(apperr.CodeTaskStorage, "prepare task items directory", err)
-	}
-	if err := storage.WritePrivateFileFrom(path, func(w io.Writer) error {
+	if err := storage.WriteManagedPrivateFileFrom(rootDir, path, func(w io.Writer) error {
 		bw := &boundedHistoryWriter{writer: w, remaining: maxTaskDetailFileBytes}
 		if err := json.MarshalWrite(bw, detail); err != nil {
 			return err

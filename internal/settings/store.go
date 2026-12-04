@@ -4,7 +4,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"os"
 	"sync"
 	"time"
@@ -125,12 +124,12 @@ func (s *Store) loadLocked() (Settings, string, error) {
 
 	loaded := Default()
 	if err := json.Unmarshal(cleaned, &loaded); err != nil {
-		backup := backupCorruptFile(path)
+		backup, _ := storage.QuarantineFile(path, "corrupt", time.Now())
 		return Default(), backup, apperr.Wrap(apperr.CodeInvalidConfig, "parse settings file; backed up corrupt file", err)
 	}
 	loaded = loaded.Normalize()
 	if err := loaded.Validate(); err != nil {
-		backup := backupCorruptFile(path)
+		backup, _ := storage.QuarantineFile(path, "corrupt", time.Now())
 		return Default(), backup, err
 	}
 	return loaded, "", nil
@@ -142,17 +141,8 @@ func (s *Store) persistLocked(next Settings) error {
 		return apperr.Wrap(apperr.CodeInternal, "marshal settings", err)
 	}
 	raw = append(raw, '\n')
-	if err := storage.WritePrivateFile(storage.SettingsPath(s.rootDir), raw); err != nil {
+	if err := storage.WriteManagedPrivateFile(s.rootDir, storage.SettingsPath(s.rootDir), raw); err != nil {
 		return apperr.Wrap(apperr.CodeInternal, "write settings file", err)
 	}
 	return nil
-}
-
-func backupCorruptFile(path string) string {
-	stamp := time.Now().Format("20060102-150405")
-	backup := fmt.Sprintf("%s.corrupt-%s", path, stamp)
-	if err := os.Rename(path, backup); err != nil {
-		return ""
-	}
-	return backup
 }

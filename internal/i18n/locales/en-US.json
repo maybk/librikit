@@ -193,6 +193,7 @@
     "invalid_close_action": "Close window action must be tray or quit.",
     "invalid_output_mode": "Default output mode must be beside or custom.",
     "invalid_output_path": "Custom output location requires a valid absolute path.",
+    "path_inside_data_dir": "Paths inside the application data directory are not allowed. Choose another location.",
     "invalid_conflict_policy": "Conflict policy must be rename or overwrite.",
     "invalid_task_concurrency": "Task concurrency must be between 1 and 4.",
     "update_no_release": "No official release has been published yet.",

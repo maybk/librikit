@@ -126,6 +126,19 @@ func (m *Manager) ImportPaths(
 	if err != nil {
 		return ImportPathsResult{}, err
 	}
+	return m.ImportScanned(ctx, scanned, spec, extraRules)
+}
+
+// ImportScanned 将已扫描并校验通过的外部文本文件逐本导入书库，单本失败不阻断其余文件。
+func (m *Manager) ImportScanned(
+	ctx context.Context,
+	scanned []merge.ScannedFile,
+	spec libricore.RecognitionSpec,
+	extraRules []builtin.RuleDef,
+) (ImportPathsResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if len(scanned) == 0 {
 		return ImportPathsResult{}, apperr.New(apperr.CodeInputEmpty, "no supported text or markdown files found")
 	}

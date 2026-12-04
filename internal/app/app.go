@@ -118,18 +118,27 @@ func Run(assets embed.FS) error {
 
 	logLevel := &slog.LevelVar{}
 	logLevel.Set(logging.LevelFromDebug(initialSettings.DebugLogging))
-	var logOut io.Writer = os.Stderr
-	logRotator, logOpenErr := logging.OpenRotatingFile(storage.LogPath(rootDir), logging.RotateOptions{})
-	if logOpenErr == nil && logRotator != nil {
-		logOut = logRotator
-		defer func() { _ = logRotator.Close() }()
+	logsDirErr := storage.EnsureManagedDir(rootDir, storage.LogsDir(rootDir))
+	var (
+		logOut     io.Writer = os.Stderr
+		logRotator *logging.RotatingFile
+		logOpenErr error
+	)
+	if logsDirErr == nil {
+		logRotator, logOpenErr = logging.OpenRotatingFile(storage.LogPath(rootDir), logging.RotateOptions{})
+		if logOpenErr == nil && logRotator != nil {
+			logOut = logRotator
+			defer func() { _ = logRotator.Close() }()
+		}
 	}
 	desktopLogger := logging.NewLogger(logOut, logging.Options{
 		Level:     logLevel,
 		Component: "desktop",
 	})
 	slog.SetDefault(desktopLogger)
-	if logOpenErr != nil {
+	if logsDirErr != nil {
+		slog.Warn("failed to prepare managed logs directory; falling back to stderr", "error", logsDirErr)
+	} else if logOpenErr != nil {
 		slog.Warn("failed to open desktop rotating log file; falling back to stderr", "error", logOpenErr)
 	}
 	if settingsErr != nil {

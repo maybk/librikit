@@ -13,7 +13,7 @@ import (
 
 const legacyNoIndexMarkerName = ".metadata_never_index"
 
-// Bootstrap 按安全顺序初始化五域目录、清理旧标记、恢复未决书库替换事务、立即清扫孤儿快照与历史临时沙箱，并启动任务调度循环。
+// Bootstrap 按安全顺序对已有数据布局只读加固、清理旧标记、恢复未决书库替换事务、立即清扫孤儿快照与历史临时沙箱，并启动任务调度循环。
 func (s *Service) Bootstrap(ctx context.Context) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -21,38 +21,9 @@ func (s *Service) Bootstrap(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	for _, dir := range []string{
-		s.rootDir,
-		storage.ConfigDir(s.rootDir),
-		storage.PresetsDir(s.rootDir),
-		storage.BooksDir(s.rootDir),
-		storage.StateDir(s.rootDir),
-		storage.TasksDir(s.rootDir),
-		storage.TaskItemsDir(s.rootDir),
-		storage.SnapshotsDir(s.rootDir),
-		storage.JournalsDir(s.rootDir),
-		storage.TmpDir(s.rootDir),
-		s.runTmpDir,
-		storage.RunScratchDir(s.rootDir, s.runID),
-		storage.RunStagingDir(s.rootDir, s.runID),
-		storage.LogsDir(s.rootDir),
-	} {
-		if ctx.Err() != nil {
-			return
-		}
-		if strings.TrimSpace(dir) == "" {
-			continue
-		}
-		if err := storage.EnsurePrivateDir(dir); err != nil {
-			s.logger.Warn("prepare data directory failed", "component", "service", "error", err)
-		}
-		if err := storage.MarkDataDirNoIndex(dir); err != nil {
-			s.logger.Warn("mark data directory no-index failed", "component", "service", "error", err)
-		}
-	}
 	if strings.TrimSpace(s.rootDir) != "" {
-		if err := storage.EnsureCacheDirTag(storage.TmpDir(s.rootDir)); err != nil {
-			s.logger.Warn("ensure tmp CACHEDIR.TAG failed", "component", "service", "error", err)
+		if err := storage.HardenExistingLayout(s.rootDir); err != nil {
+			s.logger.Warn("harden data directory layout failed", "component", "service", "error", err)
 		}
 	}
 	s.cleanupLegacyNoIndexMarkers(ctx)

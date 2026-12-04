@@ -74,7 +74,7 @@ func (s *Service) PreviewBookPlan(ctx context.Context, bookID string, recipe lib
 	if err != nil {
 		return session.PlanResult{}, err
 	}
-	if err := s.guardOutputOutsideLibrary(resolved); err != nil {
+	if err := s.guardOutputLocation(resolved.Output.Location); err != nil {
 		return session.PlanResult{BookID: bookID}, err
 	}
 	return s.sessionMgr.PreviewPlan(ctx, bookID, resolved, extra, s.fallbackOutputDir(recipe))
@@ -92,7 +92,7 @@ func (s *Service) PreviewBookOutput(
 	if err != nil {
 		return OutputPreviewResult{}, err
 	}
-	if err := s.guardOutputOutsideLibrary(resolved); err != nil {
+	if err := s.guardOutputLocation(resolved.Output.Location); err != nil {
 		return OutputPreviewResult{}, err
 	}
 	res, err := s.sessionMgr.PreviewOutput(ctx, bookID, resolved, extra, s.fallbackOutputDir(recipe), fileIndex, isTOC, maxBytes)
@@ -123,7 +123,7 @@ func (s *Service) ExecuteBookExport(ctx context.Context, bookID string, recipe l
 	if err != nil {
 		return task.Summary{}, err
 	}
-	if err := s.guardOutputOutsideLibrary(resolved); err != nil {
+	if err := s.guardOutputLocation(resolved.Output.Location); err != nil {
 		return task.Summary{}, err
 	}
 	fallbackDir := s.fallbackOutputDir(resolved)
@@ -173,22 +173,17 @@ func (s *Service) freezeBookExportSnapshot(ctx context.Context, bookID string, r
 	return snapshotDir, state, release, nil
 }
 
-func (s *Service) guardOutputOutsideLibrary(recipe libricore.Recipe) error {
-	if recipe.Output.Location.Mode != libricore.OutputLocationCustom {
-		return nil
-	}
-	if s.libraryMgr.ContainsPath(recipe.Output.Location.Path) {
-		return apperr.New(apperr.CodeOutputSameAsInput, "output directory cannot be inside managed books directory")
-	}
-	return nil
-}
-
 func (s *Service) fallbackOutputDir(recipe libricore.Recipe) string {
 	if recipe.Output.Location.Mode == libricore.OutputLocationCustom {
-		return strings.TrimSpace(recipe.Output.Location.Path)
+		if path := strings.TrimSpace(recipe.Output.Location.Path); path != "" && !s.isInsideDataDir(path) {
+			return path
+		}
+		return ""
 	}
-	if dirs := s.outputDirs.List(); len(dirs) > 0 {
-		return dirs[0]
+	for _, dir := range s.outputDirs.List() {
+		if !s.isInsideDataDir(dir) {
+			return dir
+		}
 	}
 	return ""
 }
@@ -201,10 +196,23 @@ const (
 )
 
 func (s *Service) ScanMergeFiles(ctx context.Context, paths []string) ([]merge.ScannedFile, error) {
-	return merge.Scan(ctx, paths)
+	if err := s.guardExternalPaths(paths); err != nil {
+		return nil, err
+	}
+	scanned, err := merge.Scan(ctx, paths)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.guardScannedFiles(scanned); err != nil {
+		return nil, err
+	}
+	return scanned, nil
 }
 
 func (s *Service) PreviewMergeFile(ctx context.Context, path, encoding string) (FilePreviewResult, error) {
+	if err := s.guardExternalPath(path); err != nil {
+		return FilePreviewResult{}, err
+	}
 	head, err := textio.PreviewHead(ctx, path, encoding, mergeFilePreviewMaxLines, mergeFilePreviewMaxBytes)
 	if err != nil {
 		return FilePreviewResult{}, err
@@ -255,7 +263,10 @@ func (s *Service) SubmitBatchTasks(ctx context.Context, req BatchSubmitRequest) 
 	if err := recipe.Validate(); err != nil {
 		return nil, err
 	}
-	if err := s.guardOutputOutsideLibrary(recipe); err != nil {
+	if err := s.guardExternalPaths(req.Paths); err != nil {
+		return nil, err
+	}
+	if err := s.guardOutputLocation(recipe.Output.Location); err != nil {
 		return nil, err
 	}
 	recipe, rules, err := s.presetStore.ResolveRecipe(recipe)
@@ -265,6 +276,9 @@ func (s *Service) SubmitBatchTasks(ctx context.Context, req BatchSubmitRequest) 
 
 	scanned, err := merge.Scan(ctx, req.Paths)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.guardScannedFiles(scanned); err != nil {
 		return nil, err
 	}
 	if len(scanned) == 0 {
@@ -319,6 +333,11 @@ func (s *Service) GetPreset(id string) (preset.Item, error) {
 }
 
 func (s *Service) SavePreset(item preset.Item) (preset.Item, error) {
+	if item.Kind == preset.KindRecipe && item.Output != nil {
+		if err := s.guardOutputLocation(item.Output.Location); err != nil {
+			return preset.Item{}, err
+		}
+	}
 	return s.presetStore.Save(item)
 }
 

@@ -29,12 +29,13 @@ func originalFileNameForFormat(format libricore.Format) string {
 
 // bookStage 管理受管书籍目录的临时暂存与原子发布/替换事务。
 type bookStage struct {
+	rootDir   string
 	dir       string
 	published bool
 }
 
 func (m *Manager) newBookStage(prefix string) (*bookStage, error) {
-	if err := storage.EnsurePrivateDir(m.stagingDir); err != nil {
+	if err := storage.EnsureTmpDir(m.rootDir, m.stagingDir); err != nil {
 		return nil, apperr.Wrap(apperr.CodeInternal, "prepare book staging root", err)
 	}
 	dir, err := os.MkdirTemp(m.stagingDir, prefix)
@@ -51,7 +52,16 @@ func (m *Manager) newBookStage(prefix string) (*bookStage, error) {
 		_ = storage.RemoveAllWithRetry(dir)
 		return nil, apperr.Wrap(apperr.CodeInternal, "prepare book staging subdirectories", err)
 	}
-	return &bookStage{dir: dir}, nil
+	return &bookStage{rootDir: m.rootDir, dir: dir}, nil
+}
+
+func ensureBookSubdirs(dir string) error {
+	for _, sub := range []string{rawDirName, chaptersDirName} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *bookStage) cleanup() {
@@ -78,7 +88,7 @@ func (s *bookStage) writeMetadata(manifest BookManifest, outline BookOutline) er
 }
 
 func (s *bookStage) publishNew(targetDir string) error {
-	if err := storage.EnsurePrivateDir(filepath.Dir(targetDir)); err != nil {
+	if err := storage.EnsureManagedDir(s.rootDir, filepath.Dir(targetDir)); err != nil {
 		return apperr.Wrap(apperr.CodeInternal, "prepare books directory", err)
 	}
 	if err := storage.RenameWithRetry(s.dir, targetDir); err != nil {
@@ -91,6 +101,9 @@ func (s *bookStage) publishNew(targetDir string) error {
 }
 
 func (s *bookStage) replaceExisting(targetDir, journalsDir string) error {
+	if err := storage.EnsureManagedDir(s.rootDir, journalsDir); err != nil {
+		return apperr.Wrap(apperr.CodeInternal, "prepare journals directory", err)
+	}
 	tx, err := storage.NewDirectoryReplacement(s.dir, targetDir, journalsDir)
 	if err != nil {
 		return apperr.Wrap(apperr.CodeInternal, "prepare book directory replacement", err)

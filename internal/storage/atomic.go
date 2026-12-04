@@ -15,6 +15,7 @@ const (
 	CacheDirTagFileName  = "CACHEDIR.TAG"
 	cacheDirTagSignature = "Signature: 8a477f597d28d172789f06886806bc55"
 	cacheDirTagContent   = cacheDirTagSignature + "\n# This file is a cache directory tag created by LibriKit.\n# For information about cache directory tags, see:\n# https://bford.info/cachedir/\n"
+	maxCacheDirTagBytes  = 4096
 )
 
 // ErrFileTooLarge 表示常规文件大小超过调用方允许的最大字节上限。
@@ -62,24 +63,12 @@ func EnsureCacheDirTag(dir string) error {
 		return fmt.Errorf("%w: cache directory does not exist", os.ErrNotExist)
 	}
 	tagPath := filepath.Join(dir, CacheDirTagFileName)
-	info, err := os.Lstat(tagPath)
-	if err == nil {
-		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-			return fmt.Errorf("%w: %s must be a regular file", os.ErrInvalid, CacheDirTagFileName)
-		}
-		f, _, openErr := OpenRegularFileNoFollow(tagPath)
-		if openErr == nil {
-			var head [len(cacheDirTagSignature)]byte
-			n, _ := io.ReadFull(f, head[:])
-			_ = f.Close()
-			if n == len(cacheDirTagSignature) && string(head[:]) == cacheDirTagSignature {
-				return nil
-			}
-		} else if errors.Is(openErr, os.ErrInvalid) {
-			return openErr
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+	raw, readErr := ReadRegularFileBounded(tagPath, maxCacheDirTagBytes)
+	if readErr == nil && bytes.HasPrefix(raw, []byte(cacheDirTagSignature)) {
+		return nil
+	}
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) && !errors.Is(readErr, ErrFileTooLarge) {
+		return readErr
 	}
 	return WritePrivateFile(tagPath, []byte(cacheDirTagContent))
 }

@@ -8,6 +8,7 @@ import (
 	"librikit/internal/preset"
 	"librikit/internal/storage"
 	"librikit/libricore"
+	"librikit/libricore/merge"
 	"librikit/libricore/pipeline"
 )
 
@@ -63,14 +64,32 @@ func (s *Service) ImportBook(
 	meta storage.BookMetadataPatch,
 	encoding string,
 ) (library.BookState, error) {
+	if err := s.guardExternalPath(path); err != nil {
+		return library.BookState{}, err
+	}
 	return s.libraryMgr.ImportFile(ctx, path, meta, encoding, s.defaultRecognitionSpec(), s.presetStore.ExtraRuleDefs())
 }
 
 func (s *Service) ImportBookPaths(ctx context.Context, paths []string) (library.ImportPathsResult, error) {
-	return s.libraryMgr.ImportPaths(ctx, paths, s.defaultRecognitionSpec(), s.presetStore.ExtraRuleDefs())
+	if err := s.guardExternalPaths(paths); err != nil {
+		return library.ImportPathsResult{}, err
+	}
+	scanned, err := merge.Scan(ctx, paths)
+	if err != nil {
+		return library.ImportPathsResult{}, err
+	}
+	if err := s.guardScannedFiles(scanned); err != nil {
+		return library.ImportPathsResult{}, err
+	}
+	return s.libraryMgr.ImportScanned(ctx, scanned, s.defaultRecognitionSpec(), s.presetStore.ExtraRuleDefs())
 }
 
 func (s *Service) ImportMergedBook(ctx context.Context, req MergeOpenRequest) (library.BookState, error) {
+	for _, f := range req.Files {
+		if err := s.guardExternalPath(f.Path); err != nil {
+			return library.BookState{}, err
+		}
+	}
 	return s.libraryMgr.ImportMerged(
 		ctx,
 		req.Name,
@@ -323,6 +342,9 @@ func (s *Service) ApplyBookClean(ctx context.Context, bookID string, spec libric
 }
 
 func (s *Service) SaveBookRecipe(bookID string, recipe libricore.Recipe) error {
+	if err := s.guardOutputLocation(recipe.Output.Location); err != nil {
+		return err
+	}
 	return s.libraryMgr.SaveBookRecipe(bookID, recipe)
 }
 

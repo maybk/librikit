@@ -193,6 +193,7 @@
     "invalid_close_action": "关闭窗口行为必须为最小化到托盘或直接退出。",
     "invalid_output_mode": "默认输出位置模式必须为源文件同目录或自定义目录。",
     "invalid_output_path": "自定义输出位置需要有效的绝对路径。",
+    "path_inside_data_dir": "不能使用应用数据目录内的路径，请改选其他位置。",
     "invalid_conflict_policy": "冲突策略必须为自动重命名或覆盖。",
     "invalid_task_concurrency": "并发任务数必须在 1 到 4 之间。",
     "update_no_release": "当前仓库尚未发布正式版本。",

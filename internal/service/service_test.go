@@ -92,13 +92,25 @@ func TestServiceBootstrapFiveDomainLayoutLegacyMarkersAndShutdown(t *testing.T) 
 			t.Fatalf("symlink marker should not be removed: %v", err)
 		}
 	}
-	if _, err := os.Stat(svc.runTmpDir); err != nil {
-		t.Fatalf("expected current runTmpDir preserved during run: %v", err)
+	// Bootstrap 不应预建空书库与空 run 目录，且已有 tmp/ 下的 CACHEDIR.TAG 应自动补齐。
+	if _, err := os.Stat(storage.BooksDir(root)); !os.IsNotExist(err) {
+		t.Fatalf("Bootstrap must not pre-create empty books dir, err=%v", err)
+	}
+	if _, err := os.Stat(svc.runTmpDir); !os.IsNotExist(err) {
+		t.Fatalf("Bootstrap must not pre-create empty runTmpDir, err=%v", err)
 	}
 	cacheTagPath := filepath.Join(storage.TmpDir(root), storage.CacheDirTagFileName)
 	tagRaw, err := os.ReadFile(cacheTagPath)
 	if err != nil || !strings.HasPrefix(string(tagRaw), "Signature: 8a477f597d28d172789f06886806bc55") {
 		t.Fatalf("expected valid tmp/CACHEDIR.TAG preserved after Bootstrap, got (%q, %v)", string(tagRaw), err)
+	}
+
+	// 运行期按需使用当前 run 临时目录后，正常退出必须清零当前 run-<runId> 并保留 CACHEDIR.TAG。
+	if err := storage.EnsureTmpDir(root, storage.RunScratchDir(root, svc.runID)); err != nil {
+		t.Fatalf("EnsureTmpDir: %v", err)
+	}
+	if _, err := os.Stat(svc.runTmpDir); err != nil {
+		t.Fatalf("expected current runTmpDir created on demand: %v", err)
 	}
 
 	debug := true
@@ -273,21 +285,21 @@ func TestOutputInsideManagedLibraryBlocked(t *testing.T) {
 		Path: blockedDir,
 	}
 
-	if _, err := svc.PreviewBookPlan(context.Background(), imported.Book.ID, recipe); apperr.CodeOf(err) != apperr.CodeOutputSameAsInput {
-		t.Fatalf("PreviewBookPlan expected %s, got %v", apperr.CodeOutputSameAsInput, err)
+	if _, err := svc.PreviewBookPlan(context.Background(), imported.Book.ID, recipe); apperr.ReasonOf(err) != apperr.ReasonPathInsideDataDir {
+		t.Fatalf("PreviewBookPlan expected %s, got %v", apperr.ReasonPathInsideDataDir, err)
 	}
-	if _, err := svc.PreviewBookOutput(context.Background(), imported.Book.ID, recipe, 1, false, 4096); apperr.CodeOf(err) != apperr.CodeOutputSameAsInput {
-		t.Fatalf("PreviewBookOutput expected %s, got %v", apperr.CodeOutputSameAsInput, err)
+	if _, err := svc.PreviewBookOutput(context.Background(), imported.Book.ID, recipe, 1, false, 4096); apperr.ReasonOf(err) != apperr.ReasonPathInsideDataDir {
+		t.Fatalf("PreviewBookOutput expected %s, got %v", apperr.ReasonPathInsideDataDir, err)
 	}
-	if _, err := svc.ExecuteBookExport(context.Background(), imported.Book.ID, recipe); apperr.CodeOf(err) != apperr.CodeOutputSameAsInput {
-		t.Fatalf("ExecuteBookExport expected %s, got %v", apperr.CodeOutputSameAsInput, err)
+	if _, err := svc.ExecuteBookExport(context.Background(), imported.Book.ID, recipe); apperr.ReasonOf(err) != apperr.ReasonPathInsideDataDir {
+		t.Fatalf("ExecuteBookExport expected %s, got %v", apperr.ReasonPathInsideDataDir, err)
 	}
 	if _, err := svc.SubmitBatchTasks(context.Background(), BatchSubmitRequest{
 		Paths:          []string{bookPath},
 		RecipeID:       "builtin:default",
 		OutputOverride: &recipe.Output.Location,
-	}); apperr.CodeOf(err) != apperr.CodeOutputSameAsInput {
-		t.Fatalf("SubmitBatchTasks expected %s, got %v", apperr.CodeOutputSameAsInput, err)
+	}); apperr.ReasonOf(err) != apperr.ReasonPathInsideDataDir {
+		t.Fatalf("SubmitBatchTasks expected %s, got %v", apperr.ReasonPathInsideDataDir, err)
 	}
 }
 
@@ -473,6 +485,9 @@ func TestServiceBootstrapConcurrentWithExportAndShutdownTimeoutPreservesRunDir(t
 	root2 := t.TempDir()
 	svc2 := New(root2, "0.1.0", settings.NewStore(root2))
 	svc2.Bootstrap(context.Background())
+	if err := storage.EnsureTmpDir(root2, storage.RunScratchDir(root2, svc2.runID)); err != nil {
+		t.Fatalf("EnsureTmpDir svc2: %v", err)
+	}
 	if err := svc2.taskMgr.Shutdown(context.Background()); err != nil {
 		t.Fatalf("drain initial taskMgr: %v", err)
 	}

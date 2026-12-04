@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -37,12 +36,12 @@ func (m *Manager) loadAndRecoverLocked() error {
 		if !syntaxError && !semanticError && !errors.Is(err, io.ErrUnexpectedEOF) && !oversize {
 			return apperr.Wrap(apperr.CodeTaskStorage, "read task index", err)
 		}
-		suffix := ".corrupt-"
+		label := "corrupt"
 		if oversize {
-			suffix = ".oversize-"
+			label = "oversize"
 		}
-		backup := path + suffix + time.Now().Format("20060102-150405")
-		if renameErr := storage.RenameWithRetry(path, backup); renameErr != nil {
+		backup, renameErr := storage.QuarantineFile(path, label, time.Now())
+		if renameErr != nil {
 			return apperr.Wrap(apperr.CodeTaskStorage, "back up unreadable task index", errors.Join(err, renameErr))
 		}
 		m.corruptPath = backup
@@ -176,10 +175,7 @@ func (m *Manager) persistIndexWithinLimitLocked(limit int) error {
 		return nil
 	}
 	path := storage.TasksIndexPath(m.rootDir)
-	if err := storage.EnsurePrivateDir(filepath.Dir(path)); err != nil {
-		return apperr.Wrap(apperr.CodeTaskStorage, "prepare tasks directory", err)
-	}
-	if err := storage.WritePrivateFileFrom(path, func(w io.Writer) error {
+	if err := storage.WriteManagedPrivateFileFrom(m.rootDir, path, func(w io.Writer) error {
 		return m.encodeIndexLocked(&boundedHistoryWriter{writer: w, remaining: limit})
 	}); err != nil {
 		if errors.Is(err, storage.ErrFileTooLarge) {
