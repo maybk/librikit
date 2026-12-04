@@ -102,20 +102,26 @@ const confirmRevertAll = async () => {
         <StatusBadge v-if="diff?.titleChanged" tone="info" variant="soft" size="xs">
           {{ t('workbench.diff.titleChangedBadge') }}
         </StatusBadge>
-        <span
+        <StatusBadge
           v-if="diff?.addedLines"
+          tone="success"
+          variant="soft"
+          size="xs"
+          mono
           data-testid="chapter-diff-added-count"
-          class="rounded-sm bg-tone-success-soft px-1.5 py-0.5 font-mono text-micro font-medium text-tone-success-fg tabular-nums"
         >
           +{{ diff.addedLines }}
-        </span>
-        <span
+        </StatusBadge>
+        <StatusBadge
           v-if="diff?.deletedLines"
+          tone="danger"
+          variant="soft"
+          size="xs"
+          mono
           data-testid="chapter-diff-deleted-count"
-          class="rounded-sm bg-tone-danger-soft px-1.5 py-0.5 font-mono text-micro font-medium text-tone-danger-fg tabular-nums"
         >
           -{{ diff.deletedLines }}
-        </span>
+        </StatusBadge>
       </div>
 
       <div class="flex shrink-0 items-center gap-1.5">

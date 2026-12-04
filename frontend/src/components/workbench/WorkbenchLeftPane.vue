@@ -131,9 +131,9 @@ const allGroupsCollapsed = computed(() => {
           <span
             v-if="searchBadge"
             data-testid="left-pane-search-badge"
-            class="rounded-sm bg-tone-brand-soft px-1 py-0.5 font-mono text-micro leading-none text-tone-brand-fg tabular-nums"
+            class="inline-flex min-h-4 items-center justify-center rounded-sm bg-tone-brand-soft px-1 py-0.5 font-mono text-micro leading-3 text-tone-brand-fg tabular-nums"
           >
-            {{ searchBadge }}
+            <span class="leading-none text-box-cap">{{ searchBadge }}</span>
           </span>
         </button>
       </div>

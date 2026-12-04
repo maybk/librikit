@@ -154,13 +154,15 @@ const handleListKeydown = (e: KeyboardEvent) => {
           <ChevronDown v-else class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span class="min-w-0 flex-1 truncate" :title="row.title">{{ row.title }}</span>
           <span
-            class="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground tabular-nums"
+            class="inline-flex min-h-5 shrink-0 items-center rounded-sm bg-muted px-1.5 py-0.5 font-mono text-micro leading-4 text-muted-foreground tabular-nums"
           >
-            {{
-              row.group.totalInBook > row.group.matches.length
-                ? `${formatCount(row.group.matches.length)}/${formatCount(row.group.totalInBook)}`
-                : formatCount(row.group.totalInBook)
-            }}
+            <span class="leading-none text-box-cap">
+              {{
+                row.group.totalInBook > row.group.matches.length
+                  ? `${formatCount(row.group.matches.length)}/${formatCount(row.group.totalInBook)}`
+                  : formatCount(row.group.totalInBook)
+              }}
+            </span>
           </span>
         </button>
 

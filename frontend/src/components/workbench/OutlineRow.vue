@@ -204,14 +204,16 @@ const handleEditEnter = (ev: KeyboardEvent) => {
       v-if="splitBoundary?.isFirstInFile"
       :title="splitBoundary.fileName"
       data-testid="outline-split-badge"
-      class="shrink-0 rounded-sm bg-tone-brand-soft px-1 py-0.5 font-mono text-[10px] leading-none font-medium text-tone-brand-fg tabular-nums"
+      class="inline-flex min-h-4 shrink-0 items-center rounded-sm bg-tone-brand-soft px-1 py-0.5 font-mono text-[10px] leading-3 font-medium text-tone-brand-fg tabular-nums"
     >
-      #{{ String(splitBoundary.fileIndex).padStart(2, '0') }}
+      <span class="leading-none text-box-cap">
+        #{{ String(splitBoundary.fileIndex).padStart(2, '0') }}
+      </span>
     </span>
 
     <span
       v-if="isManualSplit"
-      class="shrink-0 rounded-sm bg-tone-info-soft px-1 py-0.5 text-[10px] leading-none font-medium text-tone-info-fg"
+      class="inline-flex min-h-4 shrink-0 items-center rounded-sm bg-tone-info-soft px-1 py-0.5 text-[10px] leading-3 font-medium text-tone-info-fg"
     >
       {{ t('workbench.outline.manualSplitTag') }}
     </span>

@@ -27,9 +27,9 @@ const { copiedKey, copy } = useCopyFeedback()
               <span class="text-title font-bold text-foreground">LibriKit</span>
               <span
                 data-testid="about-version-badge"
-                class="rounded-md bg-foreground/6 px-2 py-0.5 font-mono text-caption font-medium text-muted-foreground tabular-nums select-text"
+                class="inline-flex min-h-5.5 items-center rounded-md bg-foreground/6 px-2 py-0.5 font-mono text-caption leading-4.5 font-medium text-muted-foreground tabular-nums select-text"
               >
-                v{{ systemStore.systemInfo.version }}
+                <span class="leading-none text-box-cap">v{{ systemStore.systemInfo.version }}</span>
               </span>
               <StatusDot
                 v-if="updateStore.hasUpdateBadge"
