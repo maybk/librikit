@@ -25,7 +25,7 @@
 - `PageTitle.vue`：桌面顶栏当前视图标题与父级面包屑组件。
 - `PanelSection.vue`：侧栏与检查器区块头容器（弱化区块标题、右侧操作插槽与底部说明）。
 - `QuickNavCard.vue`：快捷跳转与操作入口卡片。
-- `SearchField.vue`：搜索输入框组，内置搜索图标、一键清空、`#suffix` 插槽与 `toolbar` 标准宽度契约。
+- `SearchField.vue`：搜索与替换输入框组，支持常规/扁平变体、三档尺寸、可选前置图标与清空按钮、`#suffix` 插槽及工具栏宽度契约。
 - `SegmentedControl.vue`：横向分段单选控件，支持 `xs` / `sm` / `default` 三档尺寸、`block` 等宽铺满、方向键导航与单项禁用。
 - `SelectField.vue`：选项数组下拉选择器，透明处理空字符串哨兵值、`#prefix` 插槽与测试桥接。
 - `SideRail.vue`：标准右侧常驻栏卡片（统一 `--layout-rail-width`、固定头部、可滚动主体与可选底部操作区）。

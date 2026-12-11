@@ -81,6 +81,18 @@ func (a *WorkbenchAPI) SearchBook(bookID string, req library.BookSearchRequest) 
 	return a.svc.SearchBook(context.Background(), bookID, req)
 }
 
+func (a *WorkbenchAPI) ReplaceBook(bookID string, req library.BookReplaceRequest) (library.BookReplaceResult, error) {
+	res, err := a.svc.ReplaceBook(context.Background(), bookID, req)
+	if err == nil && res.ReplacedMatches > 0 {
+		reason := "chapter"
+		if res.ReplacedTitles > 0 || res.ReplacedChapters > 1 {
+			reason = "outline"
+		}
+		a.notify(res.State.Book.ID, res.State.Book.Revision, reason)
+	}
+	return res, err
+}
+
 func (a *WorkbenchAPI) SaveChapterContent(bookID, chapterID string, title *string, body string) (library.ChapterMutationResult, error) {
 	res, err := a.svc.SaveChapterContent(bookID, chapterID, title, body)
 	if err == nil {

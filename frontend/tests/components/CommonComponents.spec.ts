@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { Inbox } from '@lucide/vue'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import AppInput from '@/components/base/AppInput.vue'
 import AppButton from '@/components/base/button/AppButton.vue'
@@ -249,6 +249,44 @@ describe('common composite components', () => {
     expect(wrapper.vm.query).toBe('')
     expect(wrapper.find('button[aria-label="清空搜索"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="suffix-pill"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('SearchField supports flat xs mode, hideIcon, non-clearable, text inputType, and disabled state', async () => {
+    const Host = defineComponent({
+      components: { SearchField },
+      setup() {
+        const value = ref('星海')
+        const disabled = ref(false)
+        return { value, disabled }
+      },
+      template: `
+        <SearchField
+          v-model="value"
+          size="xs"
+          variant="flat"
+          input-type="text"
+          hide-icon
+          :clearable="false"
+          :disabled="disabled"
+          test-id="compact-replace-field"
+        />
+      `,
+    })
+    const wrapper = mount(Host)
+    expect(wrapper.classes()).toEqual(
+      expect.arrayContaining(['h-6.5', 'rounded-sm', 'shadow-none']),
+    )
+    expect(wrapper.find('svg').exists()).toBe(false)
+    expect(wrapper.find('button').exists()).toBe(false)
+    const input = wrapper.get('[data-testid="compact-replace-field"]')
+    expect(input.attributes('type')).toBe('text')
+    expect(input.attributes('disabled')).toBeUndefined()
+
+    wrapper.vm.disabled = true
+    await nextTick()
+    expect(wrapper.classes()).toContain('cursor-not-allowed')
+    expect(input.attributes('disabled')).toBeDefined()
     wrapper.unmount()
   })
 

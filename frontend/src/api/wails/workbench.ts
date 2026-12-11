@@ -2,7 +2,12 @@ import * as WorkbenchAPI from '@bindings/librikit/internal/api/workbenchapi'
 import { Events } from '@wailsio/runtime'
 import type { WorkbenchPort } from '@/api/ports'
 import type { CleanSpec, HeadingLevel, Recipe, RecognitionSpec } from '@/types/recipe'
-import type { BookSearchRequest, BookSearchResult } from '@/types/search'
+import type {
+  BookReplaceRequest,
+  BookReplaceResult,
+  BookSearchRequest,
+  BookSearchResult,
+} from '@/types/search'
 import type {
   ApplyCleanResult,
   AttachDirection,
@@ -47,6 +52,7 @@ import {
   normalizeApplyCleanResult,
   normalizeBookCleanReport,
   normalizeBookPlanResult,
+  normalizeBookReplaceResult,
   normalizeBookSearchResult,
   normalizeBookSessionSnapshot,
   normalizeBuiltinCleanDef,
@@ -54,6 +60,7 @@ import {
   normalizeChapterMutationResult,
   normalizeOutputPreview,
   normalizeRevertChapterHunkResult,
+  toNativeBookReplaceRequest,
   toNativeBookSearchRequest,
 } from './mappers/workbenchPreviewMapper'
 
@@ -127,6 +134,12 @@ export const workbenchApi: WorkbenchPort = {
   async searchBook(bookId: string, req: BookSearchRequest): Promise<BookSearchResult> {
     return normalizeBookSearchResult(
       await WorkbenchAPI.SearchBook(bookId, toNativeBookSearchRequest(req)),
+    )
+  },
+
+  async replaceBook(bookId: string, req: BookReplaceRequest): Promise<BookReplaceResult> {
+    return normalizeBookReplaceResult(
+      await WorkbenchAPI.ReplaceBook(bookId, toNativeBookReplaceRequest(req)),
     )
   },
 

@@ -221,3 +221,119 @@ export function buildTextHighlightSpec(input: {
 export function buildSearchMatchKey(chapterId: string, line: number, matchCol: number): string {
   return `${chapterId}:${line}:${matchCol}`
 }
+
+/**
+ * 与后端 Go `expandRegexTemplate` 及 CodeMirror `RegExpQuery` 保持一致的正则替换模板展开。
+ * 支持 `$$`、`$0`/`$&`、`$1..$N`（仅吞 ASCII 数字，避免 `$1门` 误解析）、`${N}`、`${name}` 与 `$name`。
+ */
+export function expandRegexReplacementTemplate(template: string, match: RegExpExecArray): string {
+  if (!template.includes('$')) return template
+  const groupCount = match.length
+  const groups = match.groups
+  let out = ''
+  for (let i = 0; i < template.length;) {
+    if (template[i] !== '$' || i + 1 >= template.length) {
+      out += template[i]
+      i += 1
+      continue
+    }
+    const next = template[i + 1]!
+    if (next === '$') {
+      out += '$'
+      i += 2
+      continue
+    }
+    if (next === '&') {
+      out += match[0] ?? ''
+      i += 2
+      continue
+    }
+    if (next === '{') {
+      const closeIdx = template.indexOf('}', i + 2)
+      if (closeIdx <= i + 2) {
+        out += '$'
+        i += 1
+        continue
+      }
+      const key = template.slice(i + 2, closeIdx)
+      if (/^\d{1,4}$/.test(key)) {
+        const idx = Number(key)
+        if (idx >= 0 && idx < groupCount) {
+          out += match[idx] ?? ''
+          i = closeIdx + 1
+          continue
+        }
+      } else if (groups && Object.prototype.hasOwnProperty.call(groups, key)) {
+        out += groups[key] ?? ''
+        i = closeIdx + 1
+        continue
+      }
+      out += template.slice(i, closeIdx + 1)
+      i = closeIdx + 1
+      continue
+    }
+    if (next >= '0' && next <= '9') {
+      let end = i + 2
+      while (end < template.length && template[end]! >= '0' && template[end]! <= '9') {
+        end += 1
+      }
+      const digits = template.slice(i + 1, end)
+      let matchedLen = 0
+      let matchedIdx = -1
+      for (let len = digits.length; len > 0; len -= 1) {
+        const idx = Number(digits.slice(0, len))
+        if (idx >= 0 && idx < groupCount) {
+          matchedLen = len
+          matchedIdx = idx
+          break
+        }
+      }
+      if (matchedLen > 0) {
+        out += (match[matchedIdx] ?? '') + digits.slice(matchedLen)
+      } else {
+        out += `$${digits}`
+      }
+      i = end
+      continue
+    }
+    if ((next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') || next === '_') {
+      let end = i + 2
+      while (end < template.length && /^[A-Za-z0-9_]$/.test(template[end]!)) {
+        end += 1
+      }
+      const name = template.slice(i + 1, end)
+      if (groups && Object.prototype.hasOwnProperty.call(groups, name)) {
+        out += groups[name] ?? ''
+      } else {
+        out += template.slice(i, end)
+      }
+      i = end
+      continue
+    }
+    out += '$'
+    i += 1
+  }
+  return out
+}
+
+/**
+ * 计算单条搜索命中在指定替换文本下的行内预览结果；非法正则或空查询返回 null。
+ */
+export function previewSearchReplacement(
+  matchText: string,
+  query: string,
+  replacement: string,
+  matchCase: boolean,
+  regex: boolean,
+): string | null {
+  if (!query) return null
+  if (!regex) return replacement
+  try {
+    const re = new RegExp(query, matchCase ? 'u' : 'iu')
+    const exec = re.exec(matchText)
+    if (!exec) return replacement
+    return expandRegexReplacementTemplate(replacement, exec)
+  } catch {
+    return null
+  }
+}

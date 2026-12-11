@@ -32,12 +32,8 @@ const {
   canNextChapter,
   readingSettings,
   focusReadingStore,
-  exitFocusReading,
-  updateReadingSettings,
-  setFocusOutlinePinned,
-  toggleFocusOutline,
   sourceWindowViewState,
-  bookSearchViewState,
+  editorFindRequest,
   chapterFindViewState,
   editorViewState,
   chapterDiffViewState,
@@ -45,30 +41,13 @@ const {
   reRecognizeDialogOpen,
   reRecognizeDialogMode,
   reRecognizeImpact,
-  requestReRecognize,
-  requestResetBook,
-  handleConfirmReRecognize,
-  handleCancelReRecognize,
-  handleJumpChapter,
-  handleSplitAtLine,
-  handleSplitCandidate,
-  handleAttachSingleChapter,
-  handleDeleteChapters,
-  handleAttachSuspicious,
-  handleSwitchDiagnosticRule,
-  handleOpenRecognitionStep,
-  handlePickOutputDir,
-  handleRecipePlanChange,
-  handleCleanChange,
-  handleExecute,
+  ...actions
 } = useWorkbenchSession()
 
 const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
   targetName: 'workbench',
   multiple: true,
-  onDropPaths: async (paths) => {
-    await workbenchStore.importBookPaths(paths)
-  },
+  onDropPaths: (paths) => void workbenchStore.importBookPaths(paths),
 })
 </script>
 
@@ -88,10 +67,10 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
       :has-diagnostic-errors="hasActiveDiagnosticErrors"
       :diagnostics-open="workbenchStore.diagnosticsOpen"
       :busy="isSlowBusy"
-      @change-encoding="requestReRecognize($event, workbenchStore.recipe.recognition)"
+      @change-encoding="actions.requestReRecognize($event, workbenchStore.recipe.recognition)"
       @select-recipe="workbenchStore.applyPresetRecipe($event)"
       @toggle-diagnostics="workbenchStore.diagnosticsOpen = !workbenchStore.diagnosticsOpen"
-      @reset-book="requestResetBook"
+      @reset-book="actions.requestResetBook"
     />
 
     <CollapseSection v-if="!focusReadingStore.active" :open="workbenchStore.diagnosticsOpen">
@@ -102,15 +81,15 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :chapters="workbenchStore.chapters"
         :selected-chapter-id="workbenchStore.selectedChapterId"
         :busy="isSlowBusy"
-        @jump-chapter="handleJumpChapter"
-        @split-candidate="handleSplitCandidate"
-        @attach-chapter="handleAttachSingleChapter"
-        @delete-chapters="handleDeleteChapters"
-        @switch-rule="handleSwitchDiagnosticRule"
-        @open-recognition="handleOpenRecognitionStep"
+        @jump-chapter="actions.handleJumpChapter"
+        @split-candidate="actions.handleSplitCandidate"
+        @attach-chapter="actions.handleAttachSingleChapter"
+        @delete-chapters="actions.handleDeleteChapters"
+        @switch-rule="actions.handleSwitchDiagnosticRule"
+        @open-recognition="actions.handleOpenRecognitionStep"
         @ignore-code="workbenchStore.ignoreDiagnosticCode($event)"
         @restore-ignored="workbenchStore.restoreIgnoredDiagnostics()"
-        @attach-all-suspicious="handleAttachSuspicious"
+        @attach-all-suspicious="actions.handleAttachSuspicious"
         @close="workbenchStore.diagnosticsOpen = false"
       />
     </CollapseSection>
@@ -124,7 +103,7 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :pinned="focusReadingStore.outlinePinned"
         @select="workbenchStore.selectChapter($event)"
         @update:hovered="focusReadingStore.setOutlineHovered($event)"
-        @update:pinned="setFocusOutlinePinned($event)"
+        @update:pinned="actions.setFocusOutlinePinned($event)"
       />
 
       <WorkbenchLeftPane
@@ -140,11 +119,12 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :matched-node-ids="workbenchStore.activeFilterMatchedIds"
         :plan="workbenchStore.plan"
         :busy="isSlowBusy"
-        :search-state="bookSearchViewState"
+        :search-state="workbenchStore.bookSearch.viewState"
         :delete-chapters="(ids) => workbenchStore.deleteChapters(ids)"
         :revert-chapter="(id) => workbenchStore.revertChapter(id)"
         :restore-chapters="(ids) => workbenchStore.restoreChapters(ids)"
         :empty-trash="() => workbenchStore.emptyTrash()"
+        :replace-book-all="() => workbenchStore.bookSearch.replaceAllInBook()"
         @update:active-tab="workbenchStore.setLeftTab($event)"
         @select="workbenchStore.selectChapter($event)"
         @toggle-multi="workbenchStore.toggleChapterSelection($event)"
@@ -155,12 +135,16 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         @edit-chapter="(id, title, level) => workbenchStore.editChapterMeta(id, title, level)"
         @view-diff="workbenchStore.openChapterDiff($event)"
         @attach-chapter="(id, dir) => workbenchStore.attachChapter(id, dir)"
-        @update:search-query="workbenchStore.setBookSearchQuery($event)"
-        @update:search-match-case="workbenchStore.setBookSearchMatchCase($event)"
-        @update:search-regex="workbenchStore.setBookSearchRegex($event)"
-        @toggle-search-group="workbenchStore.toggleBookSearchGroup($event)"
-        @toggle-all-search-groups="workbenchStore.toggleAllBookSearchGroups()"
-        @select-search-match="workbenchStore.jumpToBookSearchMatch($event)"
+        @update:search-query="workbenchStore.bookSearch.setQuery($event)"
+        @update:search-match-case="workbenchStore.bookSearch.setMatchCase($event)"
+        @update:search-regex="workbenchStore.bookSearch.setRegex($event)"
+        @update:search-replace-open="workbenchStore.bookSearch.setReplaceOpen($event)"
+        @update:search-replace-text="workbenchStore.bookSearch.setReplaceText($event)"
+        @toggle-search-group="workbenchStore.bookSearch.toggleGroupCollapsed($event)"
+        @toggle-all-search-groups="workbenchStore.bookSearch.toggleAllGroups()"
+        @select-search-match="workbenchStore.bookSearch.jumpToMatch($event)"
+        @replace-search-chapter="workbenchStore.bookSearch.replaceInChapter($event)"
+        @replace-search-match="workbenchStore.bookSearch.replaceSingleMatch($event)"
       />
 
       <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -174,6 +158,7 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
           :chapter-find="chapterFindViewState"
           :text-highlight="workbenchStore.activeTextHighlight"
           :editor="editorViewState"
+          :editor-find-request="editorFindRequest"
           :chapter-diff="chapterDiffViewState"
           :output-preview="outputPreviewViewState"
           :can-prev-chapter="canPrevChapter"
@@ -184,7 +169,7 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
           :blocking-message="blockingMessage"
           :busy="isSlowBusy"
           :revert-chapter="() => workbenchStore.revertChapter()"
-          :split-at-line="handleSplitAtLine"
+          :split-at-line="actions.handleSplitAtLine"
           @update:preview-mode="workbenchStore.setPreviewMode($event)"
           @update:content-mode="workbenchStore.setContentMode($event)"
           @update:draft-title="workbenchStore.updateDraft({ title: $event })"
@@ -206,7 +191,8 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
           @update:chapter-find-regex="workbenchStore.setChapterFindRegex($event)"
           @chapter-find-prev="workbenchStore.stepChapterFind(-1)"
           @chapter-find-next="workbenchStore.stepChapterFind(1)"
-          @promote-chapter-find="workbenchStore.promoteChapterFindToBook()"
+          @promote-chapter-find="actions.handlePromoteChapterFind"
+          @promote-editor-find="workbenchStore.promoteEditorFindToBook($event)"
         />
 
         <FocusReadingDock
@@ -215,10 +201,10 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
           :settings-open="focusReadingStore.isSettingsVisible"
           :chapter-find-open="workbenchStore.chapterFindOpen"
           :hide-for-overlay="focusReadingStore.settingsOpen && !focusReadingStore.settingsPinned"
-          @toggle-outline="toggleFocusOutline()"
+          @toggle-outline="actions.toggleFocusOutline()"
           @toggle-settings="focusReadingStore.toggleSettingsPanel()"
           @open-find="workbenchStore.openChapterFind()"
-          @exit-focus="exitFocusReading()"
+          @exit-focus="actions.exitFocusReading()"
         />
       </div>
 
@@ -227,7 +213,7 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :reading="readingSettings"
         :open="focusReadingStore.settingsOpen"
         :pinned="focusReadingStore.settingsPinned"
-        @update:reading="updateReadingSettings($event)"
+        @update:reading="actions.updateReadingSettings($event)"
         @update:pinned="focusReadingStore.setSettingsPinned($event)"
         @close="focusReadingStore.setSettingsOpen(false)"
       />
@@ -256,16 +242,16 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :apply-clean="() => workbenchStore.applyClean()"
         @update:active-step="workbenchStore.setActiveStep($event)"
         @update:recipe="workbenchStore.recipe = $event"
-        @change-encoding="requestReRecognize($event, workbenchStore.recipe.recognition)"
+        @change-encoding="actions.requestReRecognize($event, workbenchStore.recipe.recognition)"
         @recognition-change="
-          requestReRecognize(workbenchStore.activeBook.source.encoding.charset, $event)
+          actions.requestReRecognize(workbenchStore.activeBook.source.encoding.charset, $event)
         "
-        @clean-change="handleCleanChange"
-        @filter-change="handleRecipePlanChange"
-        @split-change="handleRecipePlanChange"
-        @output-change="handleRecipePlanChange"
+        @clean-change="actions.handleCleanChange"
+        @filter-change="actions.handleRecipePlanChange"
+        @split-change="actions.handleRecipePlanChange"
+        @output-change="actions.handleRecipePlanChange"
         @jump-hit="(hit) => workbenchStore.jumpToChapterLine(hit.chapterId, hit.line)"
-        @pick-directory="handlePickOutputDir"
+        @pick-directory="actions.handlePickOutputDir"
       />
     </div>
 
@@ -277,7 +263,7 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
       :executing="workbenchStore.isExecuting"
       :default-recipe-name="workbenchStore.activeBookName"
       :save-recipe="(name) => workbenchStore.saveCurrentAsRecipe(name)"
-      @execute="handleExecute"
+      @execute="actions.handleExecute"
       @preview-file="workbenchStore.openOutputFilePreview($event)"
     />
 
@@ -286,8 +272,8 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
       :mode="reRecognizeDialogMode"
       :impact="reRecognizeImpact"
       :busy="workbenchStore.isBusy"
-      @confirm="handleConfirmReRecognize"
-      @cancel="handleCancelReRecognize"
+      @confirm="actions.handleConfirmReRecognize"
+      @cancel="actions.handleCancelReRecognize"
     />
   </div>
 </template>

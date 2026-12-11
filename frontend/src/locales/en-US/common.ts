@@ -20,6 +20,7 @@ export const common: MessageSchema['common'] = {
   auto: 'Auto',
   yes: 'Yes',
   builtIn: 'Built-in',
+  clear: 'Clear',
   searchPlaceholder: 'Search…',
   clearSearch: 'Clear search',
   filterSearchPlaceholder: 'Filter options…',

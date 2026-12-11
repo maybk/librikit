@@ -18,6 +18,7 @@
 - `useSortableList.ts`：跨端零闪烁列表拖拽排序封装（Vue 主导 DOM 顺序、拖拽态悬停抑制与落位过渡冻结）。
 - `useFocusReadingSession.ts`：单书工作台专注阅读态切换、栏位快照恢复、阅读排版微调与自动退出守卫。
 - `useWorkbenchReadingShortcuts.ts`：单书工作台专注阅读切换、逐层 `Esc`、翻章与字号快捷键绑定。
-- `useWorkbenchSearchShortcuts.ts`：工作台全书搜索与章内查找快捷键绑定。
+- `useEditorFindBar.ts`：编辑态章内查找与替换浮条状态管理及 Headless 编辑器搜索桥接。
+- `useWorkbenchSearchShortcuts.ts`：工作台三端无冲突全书与章内搜索替换快捷键统一路由。
 - `useWorkbenchDiagnosticActions.ts`：单书工作台诊断快捷处置（跳行、拆章、并入上一章、删章、切规则与展开识别步骤）编排。
 - `useWorkbenchSession.ts`：单书工作台页面的路由参数同步、离页自动保存、重切影响确认与快捷操作编排。

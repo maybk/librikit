@@ -4,10 +4,13 @@ import { AlertTriangle, Check, Loader2, Save, Search } from '@lucide/vue'
 import AppInput from '@/components/base/AppInput.vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ChapterFindBar from '@/components/workbench/ChapterFindBar.vue'
 import type { ChapterEditorEngine } from '@/components/workbench/chapterEditorEngine'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
-import { resolvedLocale, t } from '@/lib/i18n'
+import { useEditorFindBar } from '@/composables/useEditorFindBar'
+import { t } from '@/lib/i18n'
 import { formatCount } from '@/presentation/format'
+import type { ChapterFindOpenRequest, ChapterFindPromotePayload } from '@/types/search'
 import type { ChapterEditorStatus, ChapterEntry } from '@/types/workbench'
 
 let engineModulePromise: Promise<
@@ -32,8 +35,10 @@ const props = withDefaults(
     loading: boolean
     oversize: boolean
     error: string
+    findRequest?: ChapterFindOpenRequest | null
+    seedFindQuery?: string
   }>(),
-  { bookId: '' },
+  { bookId: '', findRequest: null, seedFindQuery: '' },
 )
 
 const emit = defineEmits<{
@@ -41,6 +46,7 @@ const emit = defineEmits<{
   'update:body': [value: string]
   'save-now': []
   'switch-to-raw': []
+  'promote-book-search': [payload: ChapterFindPromotePayload]
 }>()
 
 const editorHost = useTemplateRef<HTMLDivElement>('editorHost')
@@ -48,27 +54,18 @@ const showSlowLoading = useDelayedLoading(() => props.loading)
 let engine: ChapterEditorEngine | null = null
 let mountSeq = 0
 
+const findBar = useEditorFindBar({
+  getEngine: () => engine,
+  getSeedQuery: () => props.seedFindQuery,
+  onPromoteBookSearch: (payload) => emit('promote-book-search', payload),
+})
+
 const chapterKey = computed(() =>
-  props.chapter ? `${resolvedLocale.value}:${props.bookId}:${props.chapter.id}` : '',
+  props.chapter ? `editor:${props.bookId}:${props.chapter.id}` : '',
 )
-
 const canMountEditor = computed(() => Boolean(props.chapter) && !props.loading && !props.oversize)
-
-const lineCount = computed(() => {
-  const s = props.body
-  if (!s) return 0
-  let count = 1
-  for (let i = 0; i < s.length; i += 1) {
-    if (s.charCodeAt(i) === 10) count += 1
-  }
-  return count
-})
-
-const runeCount = computed(() => {
-  let count = 0
-  for (const _ of props.body) count += 1
-  return count
-})
+const lineCount = computed(() => (props.body ? props.body.split('\n').length : 0))
+const runeCount = computed(() => Array.from(props.body).length)
 
 const destroyEngine = () => {
   mountSeq += 1
@@ -88,7 +85,10 @@ const mountEngine = async () => {
     onDocChange: (nextDoc) => emit('update:body', nextDoc),
     onSave: () => emit('save-now'),
     onBlur: () => emit('save-now'),
+    onCloseSearch: () => findBar.close(true),
+    onSearchMetrics: findBar.applyMetrics,
   })
+  findBar.syncEngineOnReady()
 }
 
 onMounted(() => {
@@ -100,15 +100,20 @@ onBeforeUnmount(() => {
 })
 
 watch(
+  () => props.bookId,
+  (nextId, prevId) => {
+    if (prevId && nextId !== prevId) findBar.reset()
+  },
+)
+
+watch(
   [canMountEditor, editorHost],
   ([ready, host]) => {
     if (!ready || !host) {
       destroyEngine()
       return
     }
-    if (!engine) {
-      void mountEngine()
-    }
+    if (!engine) void mountEngine()
   },
   { flush: 'post' },
 )
@@ -122,15 +127,26 @@ watch([chapterKey, () => props.body], ([nextKey, nextBody], [prevKey]) => {
   }
 })
 
+watch(
+  () => props.findRequest?.seq ?? 0,
+  (seq, prev) => {
+    if (!seq || seq === prev || !props.findRequest) return
+    const editorHasFocus = Boolean(
+      typeof document !== 'undefined' && editorHost.value?.contains(document.activeElement),
+    )
+    const initialQuery =
+      props.findRequest.initialQuery ||
+      (editorHasFocus ? engine?.getSelectedSingleLine() : undefined)
+    findBar.openFind(props.findRequest.replaceMode, initialQuery)
+  },
+  { flush: 'sync' },
+)
+
 const handleTitleShortcutSave = (ev: KeyboardEvent) => {
   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 's') {
     ev.preventDefault()
     emit('save-now')
   }
-}
-
-const handleOpenSearch = () => {
-  engine?.openSearch()
 }
 </script>
 
@@ -193,7 +209,27 @@ const handleOpenSearch = () => {
         />
       </div>
 
-      <div ref="editorHost" class="flex min-h-0 flex-1 flex-col overflow-hidden" />
+      <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <ChapterFindBar
+          :find="findBar.find"
+          replaceable
+          :replace-open="findBar.replaceOpen.value"
+          :replace-text="findBar.replaceText.value"
+          :replace-focus-seq="findBar.replaceFocusSeq.value"
+          @update:query="findBar.setQuery"
+          @update:match-case="findBar.setMatchCase"
+          @update:regex="findBar.setRegex"
+          @update:replace-open="findBar.setReplaceOpen"
+          @update:replace-text="findBar.setReplaceText"
+          @prev="findBar.findPrev"
+          @next="findBar.findNext"
+          @replace-one="findBar.replaceOne"
+          @replace-all="findBar.replaceAll"
+          @promote-book-search="findBar.promoteToBookSearch"
+          @close="findBar.close(true)"
+        />
+        <div ref="editorHost" class="flex min-h-0 flex-1 flex-col overflow-hidden" />
+      </div>
     </div>
 
     <div
@@ -247,7 +283,7 @@ const handleOpenSearch = () => {
           :title="t('workbench.editor.findBtn')"
           data-testid="chapter-editor-find-btn"
           class="size-6 text-muted-foreground hover:text-foreground"
-          @click="handleOpenSearch"
+          @click="findBar.openFind(false)"
         >
           <Search class="size-3.5" aria-hidden="true" />
         </AppButton>

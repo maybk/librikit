@@ -20,6 +20,7 @@ type lineMatcher struct {
 	lowerLiteral string
 	asciiOnly    bool
 	matchCase    bool
+	isRegex      bool
 	re           *regexp.Regexp
 }
 
@@ -36,7 +37,7 @@ func compileLineMatcher(query string, matchCase, isRegex bool) (*lineMatcher, er
 		if err != nil {
 			return nil, apperr.Wrap(apperr.CodeRuleInvalidRegex, "invalid search regex", err)
 		}
-		return &lineMatcher{matchCase: matchCase, re: re}, nil
+		return &lineMatcher{matchCase: matchCase, isRegex: true, re: re}, nil
 	}
 	if matchCase || hasNoCaseFold(query) {
 		return &lineMatcher{literal: query, matchCase: true}, nil
@@ -85,6 +86,236 @@ func (m *lineMatcher) findAll(line string) [][2]int {
 		offset = end
 	}
 	return out
+}
+
+// replaceAll 替换单行内的全部非空匹配；字面量模式纯按原文替换，正则模式支持 $1/$2/${name} 捕获组展开。
+func (m *lineMatcher) replaceAll(line, replacement string) (string, int) {
+	if line == "" {
+		return line, 0
+	}
+	if !m.isRegex {
+		spans := m.findAll(line)
+		if len(spans) == 0 {
+			return line, 0
+		}
+		var sb strings.Builder
+		sb.Grow(len(line) + len(spans)*max(0, len(replacement)-len(m.literal)))
+		pos := 0
+		changed := 0
+		for _, sp := range spans {
+			sb.WriteString(line[pos:sp[0]])
+			sb.WriteString(replacement)
+			if line[sp[0]:sp[1]] != replacement {
+				changed++
+			}
+			pos = sp[1]
+		}
+		sb.WriteString(line[pos:])
+		if changed == 0 {
+			return line, 0
+		}
+		return sb.String(), changed
+	}
+	return m.replaceRegex(line, -1, replacement)
+}
+
+// replaceNth 仅替换单行中第 targetCol 个（0-based，与 SearchBook 的 MatchCol 严格一致）非空匹配。
+func (m *lineMatcher) replaceNth(line string, targetCol int, replacement string) (string, bool) {
+	if line == "" || targetCol < 0 {
+		return line, false
+	}
+	if !m.isRegex {
+		spans := m.findAll(line)
+		if targetCol >= len(spans) {
+			return line, false
+		}
+		sp := spans[targetCol]
+		if line[sp[0]:sp[1]] == replacement {
+			return line, false
+		}
+		var sb strings.Builder
+		sb.Grow(len(line) - (sp[1] - sp[0]) + len(replacement))
+		sb.WriteString(line[:sp[0]])
+		sb.WriteString(replacement)
+		sb.WriteString(line[sp[1]:])
+		return sb.String(), true
+	}
+	next, count := m.replaceRegex(line, targetCol, replacement)
+	return next, count > 0
+}
+
+// replaceRegex 复用与 findAll 完全一致的零宽跳过规则，保证 MatchCol 与正则分组展开严格对齐。
+func (m *lineMatcher) replaceRegex(line string, targetCol int, replacement string) (string, int) {
+	var sb strings.Builder
+	pos := 0
+	offset := 0
+	col := 0
+	changed := 0
+
+	for offset <= len(line) {
+		sub := m.re.FindStringSubmatchIndex(line[offset:])
+		if sub == nil {
+			break
+		}
+		start := offset + sub[0]
+		end := offset + sub[1]
+		if end == start {
+			if start >= len(line) {
+				break
+			}
+			_, size := utf8.DecodeRuneInString(line[start:])
+			offset = start + max(size, 1)
+			continue
+		}
+		if targetCol < 0 || col == targetCol {
+			for k := range sub {
+				if sub[k] >= 0 {
+					sub[k] += offset
+				}
+			}
+			repStr := expandRegexTemplate(m.re, replacement, line, sub)
+			if repStr != line[start:end] {
+				if changed == 0 {
+					sb.Grow(len(line))
+				}
+				sb.WriteString(line[pos:start])
+				sb.WriteString(repStr)
+				pos = end
+				changed++
+			}
+			if targetCol >= 0 {
+				break
+			}
+		}
+		col++
+		offset = end
+	}
+	if changed == 0 {
+		return line, 0
+	}
+	sb.WriteString(line[pos:])
+	return sb.String(), changed
+}
+
+// expandRegexTemplate 按编辑/前端一致语义展开正则替换模板：
+// 支持 $$、$&、$0..$N（仅解析 ASCII 数字，避免 "$1门" 被 Go 标准 ExpandString 误吞汉字为组名）、
+// ${N}/${name} 与 $name（已声明命名组）。
+func expandRegexTemplate(re *regexp.Regexp, tmpl, src string, sub []int) string {
+	if !strings.ContainsRune(tmpl, '$') {
+		return tmpl
+	}
+	groupCount := len(sub) / 2
+	var out strings.Builder
+	out.Grow(len(tmpl))
+
+	writeGroup := func(idx int) {
+		if idx < 0 || idx >= groupCount {
+			return
+		}
+		s, e := sub[2*idx], sub[2*idx+1]
+		if s >= 0 && e >= s {
+			out.WriteString(src[s:e])
+		}
+	}
+
+	for i := 0; i < len(tmpl); {
+		if tmpl[i] != '$' || i+1 >= len(tmpl) {
+			out.WriteByte(tmpl[i])
+			i++
+			continue
+		}
+		next := tmpl[i+1]
+		switch {
+		case next == '$':
+			out.WriteByte('$')
+			i += 2
+		case next == '&':
+			writeGroup(0)
+			i += 2
+		case next == '{':
+			closeIdx := strings.IndexByte(tmpl[i+2:], '}')
+			if closeIdx <= 0 {
+				out.WriteByte('$')
+				i++
+				continue
+			}
+			key := tmpl[i+2 : i+2+closeIdx]
+			if idx, ok := parseASCIIGroupIndex(key); ok && idx < groupCount {
+				writeGroup(idx)
+				i += 3 + closeIdx
+				continue
+			}
+			if idx := re.SubexpIndex(key); idx >= 0 {
+				writeGroup(idx)
+				i += 3 + closeIdx
+				continue
+			}
+			out.WriteString(tmpl[i : i+3+closeIdx])
+			i += 3 + closeIdx
+		case next >= '0' && next <= '9':
+			end := i + 2
+			for end < len(tmpl) && tmpl[end] >= '0' && tmpl[end] <= '9' {
+				end++
+			}
+			digits := tmpl[i+1 : end]
+			matchedLen := 0
+			matchedIdx := -1
+			for l := len(digits); l > 0; l-- {
+				if idx, ok := parseASCIIGroupIndex(digits[:l]); ok && idx < groupCount {
+					matchedLen = l
+					matchedIdx = idx
+					break
+				}
+			}
+			if matchedLen > 0 {
+				writeGroup(matchedIdx)
+				out.WriteString(digits[matchedLen:])
+			} else {
+				out.WriteByte('$')
+				out.WriteString(digits)
+			}
+			i = end
+		case isASCIIIdentStart(next):
+			end := i + 2
+			for end < len(tmpl) && isASCIIIdentPart(tmpl[end]) {
+				end++
+			}
+			name := tmpl[i+1 : end]
+			if idx := re.SubexpIndex(name); idx >= 0 {
+				writeGroup(idx)
+			} else {
+				out.WriteString(tmpl[i:end])
+			}
+			i = end
+		default:
+			out.WriteByte('$')
+			i++
+		}
+	}
+	return out.String()
+}
+
+func parseASCIIGroupIndex(s string) (int, bool) {
+	if s == "" || len(s) > 4 {
+		return 0, false
+	}
+	n := 0
+	for i := range len(s) {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n, true
+}
+
+func isASCIIIdentStart(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_'
+}
+
+func isASCIIIdentPart(b byte) bool {
+	return isASCIIIdentStart(b) || (b >= '0' && b <= '9')
 }
 
 func findAllExact(line, needle string) [][2]int {

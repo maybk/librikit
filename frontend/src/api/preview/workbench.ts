@@ -1,6 +1,11 @@
 import type { WorkbenchPort } from '@/api/ports'
 import type { CleanSpec, HeadingLevel, Recipe, RecognitionSpec } from '@/types/recipe'
-import type { BookSearchRequest, BookSearchResult } from '@/types/search'
+import type {
+  BookReplaceRequest,
+  BookReplaceResult,
+  BookSearchRequest,
+  BookSearchResult,
+} from '@/types/search'
 import type {
   ApplyCleanResult,
   AttachDirection,
@@ -49,6 +54,7 @@ import {
 } from './workbenchChapter'
 import { applyPreviewClean, runPreviewClean } from './workbenchClean'
 import { buildPreviewExportTask, buildPreviewPlan, renderPreviewOutput } from './workbenchPlan'
+import { replacePreviewBook } from './workbenchReplace'
 import { searchPreviewBook } from './workbenchSearch'
 import {
   attachPreviewChapter,
@@ -188,6 +194,13 @@ export const workbenchApi: WorkbenchPort = {
 
   async searchBook(bookId: string, req: BookSearchRequest): Promise<BookSearchResult> {
     return searchPreviewBook(requireBook(bookId), req)
+  },
+
+  async replaceBook(bookId: string, req: BookReplaceRequest): Promise<BookReplaceResult> {
+    const rec = requireBook(bookId)
+    const res = replacePreviewBook(rec, req)
+    if (res.changedChapterIds.length > 0) emitUpdated(rec, 'replace')
+    return res
   },
 
   async saveChapterContent(

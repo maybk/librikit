@@ -1,11 +1,17 @@
 import type * as cleanModels from '@bindings/librikit/libricore/clean/models'
 import type * as diffModels from '@bindings/librikit/libricore/diff/models'
 import type * as pipelineModels from '@bindings/librikit/libricore/pipeline/models'
-import type * as libraryModels from '@bindings/librikit/internal/library/models'
+import * as libraryModels from '@bindings/librikit/internal/library/models'
 import type * as serviceModels from '@bindings/librikit/internal/service/models'
 import type * as sessionModels from '@bindings/librikit/internal/session/models'
 import type { DocumentFormat } from '@/types/recipe'
-import type { BookSearchRequest, BookSearchResult } from '@/types/search'
+import type {
+  BookReplaceRequest,
+  BookReplaceResult,
+  BookReplaceScope,
+  BookSearchRequest,
+  BookSearchResult,
+} from '@/types/search'
 import type {
   ApplyCleanResult,
   BookCleanReport,
@@ -224,6 +230,44 @@ export function toNativeBookSearchRequest(req: BookSearchRequest): libraryModels
     regex: req.regex || undefined,
     chapterId: req.chapterId || undefined,
     maxMatches: req.maxMatches || undefined,
+  }
+}
+
+const NATIVE_REPLACE_SCOPE: Record<BookReplaceScope, libraryModels.BookReplaceScope> = {
+  all: libraryModels.BookReplaceScope.ReplaceScopeAll,
+  chapter: libraryModels.BookReplaceScope.ReplaceScopeChapter,
+  match: libraryModels.BookReplaceScope.ReplaceScopeMatch,
+}
+
+export function toNativeBookReplaceRequest(
+  req: BookReplaceRequest,
+): libraryModels.BookReplaceRequest {
+  return {
+    scope: NATIVE_REPLACE_SCOPE[req.scope],
+    query: req.query,
+    replacement: req.replacement,
+    matchCase: req.matchCase || undefined,
+    regex: req.regex || undefined,
+    chapterId: req.chapterId || undefined,
+    line: req.line !== undefined ? req.line : undefined,
+    inTitle: req.inTitle || undefined,
+    matchCol: req.matchCol !== undefined ? req.matchCol : undefined,
+    expectedRevision: req.expectedRevision || undefined,
+  }
+}
+
+export function normalizeBookReplaceResult(
+  src: libraryModels.BookReplaceResult,
+): BookReplaceResult {
+  return {
+    state: normalizeBookState(src.state),
+    replacedMatches: src.replacedMatches ?? 0,
+    replacedChapters: src.replacedChapters ?? 0,
+    replacedTitles: src.replacedTitles ?? 0,
+    skippedEmptyTitles: src.skippedEmptyTitles ?? 0,
+    changedChapterIds: Array.isArray(src.changedChapterIds)
+      ? src.changedChapterIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : [],
   }
 }
 

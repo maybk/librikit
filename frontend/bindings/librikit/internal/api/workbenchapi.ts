@@ -124,6 +124,10 @@ export function ReadChapterWindow(bookID: string, chapterID: string, fromLine: n
     return $Call.ByID(692176772, bookID, chapterID, fromLine, maxLines, maxBytes);
 }
 
+export function ReplaceBook(bookID: string, req: library$0.BookReplaceRequest): $CancellablePromise<library$0.BookReplaceResult> {
+    return $Call.ByID(1370839320, bookID, req);
+}
+
 export function RestoreChapters(bookID: string, chapterIDs: string[] | null): $CancellablePromise<library$0.BookState> {
     return $Call.ByID(1450271917, bookID, chapterIDs);
 }

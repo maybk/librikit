@@ -82,6 +82,48 @@ export interface BookOutline {
 }
 
 /**
+ * BookReplaceRequest 描述受管书籍全书、单章或单处搜索替换请求（所搜即所替，含标题与正文）。
+ */
+export interface BookReplaceRequest {
+    "scope": BookReplaceScope;
+    "query": string;
+    "replacement": string;
+    "matchCase"?: boolean;
+    "regex"?: boolean;
+    "chapterId"?: string;
+    "line"?: number;
+    "inTitle"?: boolean;
+    "matchCol"?: number;
+    "expectedRevision"?: number;
+}
+
+/**
+ * BookReplaceResult 返回受管书籍替换后的最新状态、命中统计与变更章节清单。
+ */
+export interface BookReplaceResult {
+    "state": BookState;
+    "replacedMatches": number;
+    "replacedChapters": number;
+    "replacedTitles": number;
+    "skippedEmptyTitles"?: number;
+    "changedChapterIds"?: string[] | null;
+}
+
+/**
+ * BookReplaceScope 标识全书搜索替换的作用范围。
+ */
+export enum BookReplaceScope {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ReplaceScopeAll = "all",
+    ReplaceScopeChapter = "chapter",
+    ReplaceScopeMatch = "match",
+};
+
+/**
  * BookSearchChapterGroup 汇总单个章节下的搜索命中分组。
  */
 export interface BookSearchChapterGroup {

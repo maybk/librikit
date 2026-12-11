@@ -9,7 +9,12 @@ import OutputFilePreview from '@/components/workbench/OutputFilePreview.vue'
 import SourcePreviewToolbar from '@/components/workbench/SourcePreviewToolbar.vue'
 import SourceTextViewer from '@/components/workbench/SourceTextViewer.vue'
 import type { HeadingLevel } from '@/types/recipe'
-import type { ChapterFindViewState, TextHighlightSpec } from '@/types/search'
+import type {
+  ChapterFindOpenRequest,
+  ChapterFindPromotePayload,
+  ChapterFindViewState,
+  TextHighlightSpec,
+} from '@/types/search'
 import type { ReadingSettings } from '@/types/settings'
 import type {
   BookCleanReport,
@@ -34,6 +39,7 @@ const props = withDefaults(
     chapterFind?: ChapterFindViewState
     textHighlight?: TextHighlightSpec | null
     editor?: ChapterEditorViewState
+    editorFindRequest?: ChapterFindOpenRequest | null
     chapterDiff?: ChapterDiffViewState
     outputPreview?: OutputPreviewViewState
     canPrevChapter?: boolean
@@ -75,6 +81,7 @@ const props = withDefaults(
       oversize: false,
       error: '',
     }),
+    editorFindRequest: null,
     chapterDiff: () => ({
       open: false,
       data: null,
@@ -122,6 +129,7 @@ const emit = defineEmits<{
   'chapter-find-prev': []
   'chapter-find-next': []
   'promote-chapter-find': []
+  'promote-editor-find': [payload: ChapterFindPromotePayload]
 }>()
 
 const viewerChapter = computed(() =>
@@ -212,10 +220,15 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
       :loading="editor.loading"
       :oversize="editor.oversize"
       :error="editor.error"
+      :find-request="editorFindRequest"
+      :seed-find-query="
+        chapterFind.query || (textHighlight?.mode === 'literal' ? textHighlight.query : '')
+      "
       @update:title="emit('update:draftTitle', $event)"
       @update:body="emit('update:draftBody', $event)"
       @save-now="emit('save-edit')"
       @switch-to-raw="emit('update:contentMode', 'raw')"
+      @promote-book-search="emit('promote-editor-find', $event)"
     />
 
     <div v-else class="relative flex min-h-0 flex-1 flex-col">

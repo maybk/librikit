@@ -1,19 +1,38 @@
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyField, historyKeymap } from '@codemirror/commands'
 import {
+  closeSearchPanel,
+  findNext,
+  findPrevious,
   highlightSelectionMatches,
   openSearchPanel,
   search,
-  searchKeymap,
+  selectNextOccurrence,
+  setSearchQuery,
 } from '@codemirror/search'
-import { EditorState, type Extension } from '@codemirror/state'
-import { drawSelection, EditorView, keymap, placeholder } from '@codemirror/view'
-import { registerChapterEditorCacheEvictor } from '@/stores/helpers/workbenchEditor'
+import { EditorSelection, EditorState, type Extension } from '@codemirror/state'
+import { drawSelection, EditorView, keymap, panels, placeholder } from '@codemirror/view'
+import {
+  buildEditorSearchQuery,
+  collectEditorReplaceAllChanges,
+  computeEditorReplacement,
+  createHiddenSearchPanel,
+  EMPTY_EDITOR_SEARCH_METRICS,
+  scanEditorSearchMatches,
+} from '@/components/workbench/chapterEditorSearch'
 import { t } from '@/lib/i18n'
+import { registerChapterEditorCacheEvictor } from '@/stores/helpers/workbenchEditor'
+import type {
+  EditorSearchController,
+  EditorSearchMetrics,
+  EditorSearchParams,
+} from '@/types/search'
 
 const MAX_CACHED_CHAPTER_STATES = 8
+const MAX_PREFILL_SELECTION_LEN = 120
+const SERIALIZED_STATE_FIELDS = { history: historyField }
 
 interface CachedChapterState {
-  state: EditorState
+  json: unknown
   doc: string
 }
 
@@ -35,7 +54,7 @@ export function clearChapterEditorCacheForBook(bookId: string): void {
 
 registerChapterEditorCacheEvictor(clearChapterEditorCacheForBook)
 
-function readCachedState(key: string, doc: string): EditorState | null {
+function readCachedState(key: string, doc: string, extensions: Extension[]): EditorState | null {
   const hit = chapterStateCache.get(key)
   if (!hit || hit.doc !== doc) {
     if (hit) chapterStateCache.delete(key)
@@ -43,7 +62,12 @@ function readCachedState(key: string, doc: string): EditorState | null {
   }
   chapterStateCache.delete(key)
   chapterStateCache.set(key, hit)
-  return hit.state
+  try {
+    return EditorState.fromJSON(hit.json, { extensions }, SERIALIZED_STATE_FIELDS)
+  } catch {
+    chapterStateCache.delete(key)
+    return null
+  }
 }
 
 function writeCachedState(key: string, state: EditorState): void {
@@ -52,29 +76,10 @@ function writeCachedState(key: string, state: EditorState): void {
     const oldest = chapterStateCache.keys().next().value
     if (oldest !== undefined) chapterStateCache.delete(oldest)
   }
-  chapterStateCache.set(key, { state, doc: state.doc.toString() })
-}
-
-function buildSearchPhrases(): Record<string, string> {
-  return {
-    Find: t('workbench.editor.search.find'),
-    Replace: t('workbench.editor.search.replacePlaceholder'),
-    next: t('workbench.editor.search.next'),
-    previous: t('workbench.editor.search.previous'),
-    all: t('workbench.editor.search.all'),
-    'match case': t('workbench.editor.search.matchCase'),
-    regexp: t('workbench.editor.search.regexp'),
-    'by word': t('workbench.editor.search.byWord'),
-    replace: t('workbench.editor.search.replace'),
-    'replace all': t('workbench.editor.search.replaceAll'),
-    close: t('workbench.editor.search.close'),
-    'current match': t('workbench.editor.search.currentMatch'),
-    'on line': t('workbench.editor.search.onLine'),
-    'replaced $ matches': t('workbench.editor.search.replacedMatches'),
-    'replaced match on line $': t('workbench.editor.search.replacedMatchOnLine'),
-    'Go to line': t('workbench.editor.search.goToLine'),
-    go: t('workbench.editor.search.go'),
-  }
+  chapterStateCache.set(key, {
+    json: state.toJSON(SERIALIZED_STATE_FIELDS),
+    doc: state.doc.toString(),
+  })
 }
 
 const chapterEditorTheme = EditorView.theme({
@@ -138,75 +143,6 @@ const chapterEditorTheme = EditorView.theme({
   '.cm-placeholder': {
     color: 'var(--muted-foreground)',
   },
-  '.cm-panels': {
-    backgroundColor: 'var(--surface-2)',
-    color: 'var(--foreground)',
-    fontFamily: 'var(--app-font-sans)',
-    fontSize: '12px',
-  },
-  '.cm-panels.cm-panels-top': {
-    borderBottom: '1px solid var(--border)',
-  },
-  '.cm-search': {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: '6px',
-    padding: '8px 12px',
-  },
-  '.cm-search input.cm-textfield': {
-    height: '26px',
-    padding: '0 8px',
-    fontSize: '12px',
-    color: 'var(--foreground)',
-    backgroundColor: 'var(--background)',
-    border: '1px solid var(--border)',
-    borderRadius: 'var(--radius-sm)',
-    outline: 'none',
-  },
-  '.cm-search input.cm-textfield:focus': {
-    borderColor: 'var(--ring)',
-  },
-  '.cm-search button.cm-button': {
-    height: '26px',
-    padding: '0 8px',
-    fontSize: '12px',
-    color: 'var(--foreground)',
-    backgroundImage: 'none',
-    backgroundColor: 'var(--background)',
-    border: '1px solid var(--border)',
-    borderRadius: 'var(--radius-sm)',
-    cursor: 'pointer',
-  },
-  '.cm-search button.cm-button:hover': {
-    backgroundColor: 'var(--accent)',
-  },
-  '.cm-search label': {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '4px',
-    fontSize: '11px',
-    color: 'var(--muted-foreground)',
-    cursor: 'pointer',
-  },
-  '.cm-search button[name=close]': {
-    position: 'static',
-    marginLeft: 'auto',
-    height: '24px',
-    width: '24px',
-    padding: '0',
-    fontSize: '15px',
-    lineHeight: '1',
-    color: 'var(--muted-foreground)',
-    backgroundColor: 'transparent',
-    border: 'none',
-    borderRadius: 'var(--radius-sm)',
-    cursor: 'pointer',
-  },
-  '.cm-search button[name=close]:hover': {
-    backgroundColor: 'var(--accent)',
-    color: 'var(--foreground)',
-  },
 })
 
 export interface ChapterEditorEngineOptions {
@@ -216,32 +152,64 @@ export interface ChapterEditorEngineOptions {
   onDocChange: (nextDoc: string) => void
   onSave: () => void
   onBlur: () => void
+  onCloseSearch?: () => void
+  onSearchMetrics?: (metrics: EditorSearchMetrics) => void
 }
 
-export interface ChapterEditorEngine {
+export interface ChapterEditorEngine extends EditorSearchController {
   switchChapter: (chapterKey: string, doc: string) => void
   syncExternalDoc: (doc: string) => void
-  openSearch: () => void
   destroy: () => void
 }
 
 export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): ChapterEditorEngine {
   let activeKey = opts.chapterKey
   let isSyncing = false
+  // 离屏容器托管 @codemirror/search 的 Headless 占位面板，避免 .cm-panels-bottom 进入可见 DOM
+  // 或在 display:none 时让 CM6 coveredMargins 返回 bottom=0 导致拖选自动向下滚。
+  const hiddenPanelContainer = document.createElement('div')
+  let activeSearch: EditorSearchParams = {
+    open: false,
+    query: '',
+    replace: '',
+    matchCase: false,
+    regex: false,
+  }
+
+  const readSingleLineSelection = (targetView: EditorView): string | undefined => {
+    const sel = targetView.state.selection.main
+    if (sel.empty || sel.to - sel.from > MAX_PREFILL_SELECTION_LEN) return undefined
+    const raw = targetView.state.sliceDoc(sel.from, sel.to).trim()
+    if (!raw || raw.includes('\n') || raw.includes('\r')) return undefined
+    return raw
+  }
+
+  const emitMetrics = (targetView: EditorView): EditorSearchMetrics => {
+    const { metrics } = scanEditorSearchMatches(targetView.state, activeSearch)
+    opts.onSearchMetrics?.(metrics)
+    return metrics
+  }
+
+  const runFindStep = (step: typeof findNext) => (targetView: EditorView) => {
+    if (!activeSearch.open || !activeSearch.query) return false
+    return step(targetView)
+  }
 
   const buildExtensions = (): Extension[] => [
     drawSelection({ cursorBlinkRate: 1100 }),
     EditorView.lineWrapping,
     history(),
-    search({ top: true }),
+    panels({ bottomContainer: hiddenPanelContainer }),
+    search({ createPanel: createHiddenSearchPanel }),
     highlightSelectionMatches(),
-    EditorState.phrases.of(buildSearchPhrases()),
     placeholder(t('workbench.editor.bodyPlaceholder')),
     chapterEditorTheme,
     EditorView.contentAttributes.of({
       'aria-label': t('workbench.editor.bodyAria'),
       'data-testid': 'chapter-editor-body',
     }),
+    // 搜索/替换唤起快捷键统一归口外层 useWorkbenchSearchShortcuts（捕获阶段），
+    // 此处仅维护编辑器局部操作键，避免双轨维护与平台键位分歧。
     keymap.of([
       {
         key: 'Mod-s',
@@ -251,13 +219,29 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
           return true
         },
       },
-      ...searchKeymap,
+      {
+        key: 'Escape',
+        run: () => {
+          if (!activeSearch.open) return false
+          opts.onCloseSearch?.()
+          return true
+        },
+      },
+      { key: 'F3', run: runFindStep(findNext) },
+      { key: 'Shift-F3', run: runFindStep(findPrevious) },
+      { key: 'Mod-g', run: runFindStep(findNext) },
+      { key: 'Mod-Shift-g', run: runFindStep(findPrevious) },
+      { key: 'Mod-d', run: selectNextOccurrence },
       ...historyKeymap,
       ...defaultKeymap,
     ]),
     EditorView.updateListener.of((update) => {
-      if (!update.docChanged || isSyncing) return
-      opts.onDocChange(update.state.doc.toString())
+      if (update.docChanged && !isSyncing) {
+        opts.onDocChange(update.state.doc.toString())
+      }
+      if (activeSearch.open && (update.docChanged || update.selectionSet)) {
+        emitMetrics(update.view)
+      }
     }),
     EditorView.domEventHandlers({
       blur: () => {
@@ -267,18 +251,38 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
   ]
 
   const makeState = (doc: string): EditorState =>
-    EditorState.create({
-      doc,
-      extensions: buildExtensions(),
-    })
+    EditorState.create({ doc, extensions: buildExtensions() })
 
   const resolveState = (key: string, doc: string): EditorState =>
-    readCachedState(key, doc) ?? makeState(doc)
+    readCachedState(key, doc, buildExtensions()) ?? makeState(doc)
 
   const view = new EditorView({
     state: resolveState(activeKey, opts.initialDoc),
     parent: opts.parent,
   })
+
+  const setSearchState = (params: EditorSearchParams, snapToMatch = false): EditorSearchMetrics => {
+    activeSearch = { ...params }
+    if (!params.open) {
+      closeSearchPanel(view)
+      opts.onSearchMetrics?.(EMPTY_EDITOR_SEARCH_METRICS)
+      return EMPTY_EDITOR_SEARCH_METRICS
+    }
+    openSearchPanel(view)
+    view.dispatch({ effects: setSearchQuery.of(buildEditorSearchQuery(params)) })
+
+    const scanned = scanEditorSearchMatches(view.state, activeSearch)
+    if (snapToMatch && !scanned.exactMatch && scanned.nearestRange) {
+      const { from, to } = scanned.nearestRange
+      view.dispatch({
+        selection: EditorSelection.single(from, to),
+        effects: EditorView.scrollIntoView(EditorSelection.range(from, to), { y: 'center' }),
+      })
+      return emitMetrics(view)
+    }
+    opts.onSearchMetrics?.(scanned.metrics)
+    return scanned.metrics
+  }
 
   const switchChapter = (chapterKey: string, doc: string) => {
     if (chapterKey === activeKey) {
@@ -293,26 +297,83 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
     } finally {
       isSyncing = false
     }
+    if (activeSearch.open) setSearchState(activeSearch, false)
   }
 
   const syncExternalDoc = (doc: string) => {
-    if (view.composing) return
-    if (view.state.doc.toString() === doc) return
+    if (view.composing || view.state.doc.toString() === doc) return
     if (activeKey) chapterStateCache.delete(activeKey)
+    const prevScrollTop = view.scrollDOM.scrollTop
     isSyncing = true
     try {
       view.setState(makeState(doc))
     } finally {
       isSyncing = false
     }
+    view.scrollDOM.scrollTop = prevScrollTop
+    if (activeSearch.open) setSearchState(activeSearch, false)
   }
 
   return {
     switchChapter,
     syncExternalDoc,
-    openSearch: () => {
-      openSearchPanel(view)
+    setSearchState,
+    findNext: () => {
+      if (!activeSearch.open || !activeSearch.query) return
+      findNext(view)
+      emitMetrics(view)
     },
+    findPrev: () => {
+      if (!activeSearch.open || !activeSearch.query) return
+      findPrevious(view)
+      emitMetrics(view)
+    },
+    replaceCurrent: () => {
+      if (!activeSearch.open || !activeSearch.query) return false
+      const scanned = scanEditorSearchMatches(view.state, activeSearch)
+      if (scanned.metrics.invalidRegex || scanned.metrics.totalCount === 0) return false
+      const target = scanned.exactMatch ? view.state.selection.main : scanned.nearestRange
+      if (!target || target.from === target.to) return false
+      const slice = view.state.sliceDoc(target.from, target.to)
+      const insert = computeEditorReplacement(slice, activeSearch)
+      if (insert === null) return false
+      if (insert === slice) {
+        findNext(view)
+        emitMetrics(view)
+        return false
+      }
+      const nextAnchor = target.from + insert.length
+      view.dispatch({
+        changes: { from: target.from, to: target.to, insert },
+        selection: EditorSelection.cursor(nextAnchor),
+        userEvent: 'input.replace',
+      })
+      const after = scanEditorSearchMatches(view.state, activeSearch)
+      if (after.nearestRange) {
+        const { from, to } = after.nearestRange
+        view.dispatch({
+          selection: EditorSelection.single(from, to),
+          effects: EditorView.scrollIntoView(EditorSelection.range(from, to), { y: 'center' }),
+        })
+      }
+      emitMetrics(view)
+      return true
+    },
+    replaceAll: () => {
+      if (!activeSearch.open || !activeSearch.query) return false
+      const changes = collectEditorReplaceAllChanges(view.state, activeSearch)
+      if (changes.length === 0) return false
+      view.dispatch({ changes, userEvent: 'input.replace.all' })
+      emitMetrics(view)
+      return true
+    },
+    closeSearch: (restoreFocus = false) => {
+      activeSearch = { ...activeSearch, open: false }
+      closeSearchPanel(view)
+      opts.onSearchMetrics?.(EMPTY_EDITOR_SEARCH_METRICS)
+      if (restoreFocus) view.focus()
+    },
+    getSelectedSingleLine: () => readSingleLineSelection(view),
     destroy: () => {
       if (activeKey) writeCachedState(activeKey, view.state)
       view.destroy()

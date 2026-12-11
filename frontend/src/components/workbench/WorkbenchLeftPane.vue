@@ -35,6 +35,7 @@ const props = withDefaults(
     revertChapter?: (chapterId: string) => Promise<boolean> | void
     restoreChapters?: (chapterIds: string[]) => Promise<boolean> | void
     emptyTrash?: () => Promise<boolean> | void
+    replaceBookAll?: () => Promise<boolean>
   }>(),
   {
     trashedChapters: () => [],
@@ -47,6 +48,7 @@ const props = withDefaults(
     revertChapter: undefined,
     restoreChapters: undefined,
     emptyTrash: undefined,
+    replaceBookAll: undefined,
   },
 )
 
@@ -64,9 +66,13 @@ const emit = defineEmits<{
   'update:searchQuery': [value: string]
   'update:searchMatchCase': [value: boolean]
   'update:searchRegex': [value: boolean]
+  'update:searchReplaceOpen': [value: boolean]
+  'update:searchReplaceText': [value: string]
   'toggle-search-group': [chapterId: string]
   'toggle-all-search-groups': []
   'select-search-match': [match: BookSearchMatch]
+  'replace-search-chapter': [chapterId: string]
+  'replace-search-match': [match: BookSearchMatch]
 }>()
 
 const searchBadge = computed(() => {
@@ -208,11 +214,16 @@ const allGroupsCollapsed = computed(() => {
       :active="activeTab === 'search'"
       :search="searchState"
       :chapters="chapters"
+      :replace-all="replaceBookAll"
       @update:query="emit('update:searchQuery', $event)"
       @update:match-case="emit('update:searchMatchCase', $event)"
       @update:regex="emit('update:searchRegex', $event)"
+      @update:replace-open="emit('update:searchReplaceOpen', $event)"
+      @update:replace-text="emit('update:searchReplaceText', $event)"
       @toggle-group="emit('toggle-search-group', $event)"
       @select-match="emit('select-search-match', $event)"
+      @replace-chapter="emit('replace-search-chapter', $event)"
+      @replace-match="emit('replace-search-match', $event)"
     />
   </aside>
 </template>

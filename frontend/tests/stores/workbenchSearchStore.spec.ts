@@ -124,29 +124,29 @@ describe('workbenchSearchStore & Plan C chapter loading', () => {
     await store.openBook('book-search-demo')
     await flushPromises()
 
-    store.openBookSearch()
+    store.bookSearch.openBookSearch()
     expect(store.leftTab).toBe('search')
 
-    store.setBookSearchQuery('青莲')
+    store.bookSearch.setQuery('青莲')
     vi.advanceTimersByTime(200)
     await flushPromises()
 
-    expect(store.bookSearchError).toBe('')
-    expect(store.bookSearchResult?.matchedChapters).toBe(2)
-    expect(store.bookSearchResult?.totalMatches).toBe(5)
+    expect(store.bookSearch.error).toBe('')
+    expect(store.bookSearch.result?.matchedChapters).toBe(2)
+    expect(store.bookSearch.result?.totalMatches).toBe(5)
 
     // 点击标题命中跳转到 -1 并高亮标题。
-    const titleHit = store.bookSearchResult!.groups[0]!.matches[0]!
+    const titleHit = store.bookSearch.result!.groups[0]!.matches[0]!
     expect(titleHit.inTitle).toBe(true)
-    store.jumpToBookSearchMatch(titleHit)
+    store.bookSearch.jumpToMatch(titleHit)
     await flushPromises()
     expect(store.selectedChapterId).toBe('ch-1')
     expect(store.highlightLine).toBe(-1)
     expect(store.activeTextHighlight?.activeInTitle).toBe(true)
 
     // 点击第二章第二处正文命中。
-    const bodyHit = store.bookSearchResult!.groups[1]!.matches[1]!
-    store.jumpToBookSearchMatch(bodyHit)
+    const bodyHit = store.bookSearch.result!.groups[1]!.matches[1]!
+    store.bookSearch.jumpToMatch(bodyHit)
     await flushPromises()
     expect(store.selectedChapterId).toBe('ch-2')
     expect(store.highlightLine).toBe(bodyHit.line)
@@ -160,15 +160,15 @@ describe('workbenchSearchStore & Plan C chapter loading', () => {
     await store.flushPendingEdit()
     vi.advanceTimersByTime(220)
     await flushPromises()
-    expect(store.bookSearchResult?.matchedChapters).toBe(1)
+    expect(store.bookSearch.result?.matchedChapters).toBe(1)
 
     // 非法正则只走内联错误提示，不弹出 Toast。
     const beforeNotices = noticeStore.notices.length
-    store.setBookSearchRegex(true)
-    store.setBookSearchQuery('[invalid')
+    store.bookSearch.setRegex(true)
+    store.bookSearch.setQuery('[invalid')
     vi.advanceTimersByTime(200)
     await flushPromises()
-    expect(store.bookSearchError).not.toBe('')
+    expect(store.bookSearch.error).not.toBe('')
     expect(noticeStore.notices.length).toBe(beforeNotices)
   })
 
@@ -205,7 +205,7 @@ describe('workbenchSearchStore & Plan C chapter loading', () => {
     expect(store.chapterFindOpen).toBe(false)
     expect(store.leftTab).toBe('search')
     expect(searchSpy).toHaveBeenCalledTimes(1)
-    expect(store.bookSearchResult?.matchedChapters).toBe(2)
+    expect(store.bookSearch.result?.matchedChapters).toBe(2)
 
     // 正则模式在常规章也统一走后端单章搜索，保证前后端引擎与错误体系一致，并产出精确行内高亮区间。
     searchSpy.mockClear()
@@ -280,15 +280,114 @@ describe('workbenchSearchStore & Plan C chapter loading', () => {
     expect(store.highlightLine).toBeNull()
 
     // 全书搜索跳转后清空查询词：同样清除行级底色残影。
-    store.openBookSearch('星光')
+    store.bookSearch.openBookSearch('星光')
     await flushPromises()
-    const hit = store.bookSearchResult!.groups[0]!.matches[0]!
-    store.jumpToBookSearchMatch(hit)
+    const hit = store.bookSearch.result!.groups[0]!.matches[0]!
+    store.bookSearch.jumpToMatch(hit)
     await flushPromises()
     expect(store.highlightLine).toBe(hit.line)
 
-    store.setBookSearchQuery('')
+    store.bookSearch.setQuery('')
     await flushPromises()
     expect(store.highlightLine).toBeNull()
+  })
+
+  it('replaces matches at single, chapter, and book scope while preserving baselines, flushing edits, and handling conflicts', async () => {
+    registerCustomBook('book-replace-demo', '全书替换样书', [
+      { id: 'ch-1', title: '第一章 林凡初遇', body: '林凡推开门，看见林凡的倒影。' },
+      { id: 'ch-2', title: '第二章 林凡破境', body: '清溪宗与清溪宗的约定。\n林凡握紧长剑。' },
+      { id: 'ch-3', title: '第三章', body: '无关段落。' },
+    ])
+
+    const store = useWorkbenchStore()
+    const noticeStore = useNoticeStore()
+    await store.openBook('book-replace-demo')
+    await flushPromises()
+
+    // 1. 从编辑态查找条升级至全书替换时，自动带入查询词、替换词并展开替换行。
+    store.promoteEditorFindToBook({
+      query: '林凡',
+      matchCase: false,
+      regex: false,
+      replaceText: '林帆',
+      replaceOpen: true,
+    })
+    await flushPromises()
+    expect(store.leftTab).toBe('search')
+    expect(store.bookSearch.replaceOpen).toBe(true)
+    expect(store.bookSearch.replaceText).toBe('林帆')
+    expect(store.bookSearch.result?.totalMatches).toBe(5)
+
+    // 2. 单条替换：仅替换 ch-1 第 0 行第 1 个匹配（matchCol=1），并立刻刷新搜索结果与预览正文。
+    const singleHit = store.bookSearch.result!.groups[0]!.matches[2]!
+    expect(singleHit.line).toBe(0)
+    expect(singleHit.matchCol).toBe(1)
+    const singleOk = await store.bookSearch.replaceSingleMatch(singleHit)
+    await flushPromises()
+    expect(singleOk).toBe(true)
+    expect(store.previewLines[0]).toBe('林凡推开门，看见林帆的倒影。')
+    expect(store.bookSearch.result?.totalMatches).toBe(4)
+
+    // 3. 单章替换（正则捕获组）：在编辑态有未保存草稿时先自动保存再替换 ch-2。
+    await store.setContentMode('edit')
+    await flushPromises()
+    store.updateDraft({ body: '林凡推开门，看见林帆的倒影，补充一句。' })
+    store.bookSearch.setRegex(true)
+    store.bookSearch.setQuery('(清溪)(宗)')
+    store.bookSearch.setReplaceText('$1门')
+    vi.advanceTimersByTime(220)
+    await flushPromises()
+    expect(store.bookSearch.result?.totalMatches).toBe(2)
+
+    const chOk = await store.bookSearch.replaceInChapter('ch-2')
+    await flushPromises()
+    expect(chOk).toBe(true)
+    expect(store.isEditorDirty).toBe(false)
+    const ch2Win = await workbenchApi.readChapterWindow('book-replace-demo', 'ch-2', 0, 10, 4096)
+    expect(ch2Win.lines[0]).toBe('清溪门与清溪门的约定。')
+
+    // 4. 全书替换：标题与正文一并替换，且保留写时复制基线（可 Diff / 可还原）。
+    store.bookSearch.setRegex(false)
+    store.bookSearch.setQuery('林凡')
+    store.bookSearch.setReplaceText('沈砚')
+    vi.advanceTimersByTime(220)
+    await flushPromises()
+    const allOk = await store.bookSearch.replaceAllInBook()
+    await flushPromises()
+    expect(allOk).toBe(true)
+    expect(store.chapters[0]!.title).toBe('第一章 沈砚初遇')
+    expect(store.chapters[1]!.title).toBe('第二章 沈砚破境')
+    expect(store.draftBody).toBe('沈砚推开门，看见林帆的倒影，补充一句。')
+    expect(store.bookSearch.result?.totalMatches).toBe(0)
+
+    const diff = await workbenchApi.diffChapter('book-replace-demo', 'ch-2')
+    expect(diff.canRevert).toBe(true)
+    expect(diff.titleChanged).toBe(true)
+    expect(diff.bodyChanged).toBe(true)
+
+    // 5. 空标题保护：把裸标题「第三章」替换为空字符串时自动跳过并保留原题。
+    store.bookSearch.setQuery('第三章')
+    store.bookSearch.setReplaceText('')
+    vi.advanceTimersByTime(220)
+    await flushPromises()
+    await store.bookSearch.replaceAllInBook()
+    await flushPromises()
+    expect(store.chapters[2]!.title).toBe('第三章')
+    expect(noticeStore.notices[0]?.replaceKey).toBe('book-replace')
+
+    // 6. 单条替换遇到修订号冲突时自动刷新最新匹配并给出友好提示。
+    store.bookSearch.setQuery('沈砚')
+    store.bookSearch.setReplaceText('陈默')
+    vi.advanceTimersByTime(220)
+    await flushPromises()
+    const staleHit = store.bookSearch.result!.groups[0]!.matches[0]!
+    const replaceSpy = vi
+      .spyOn(workbenchApi, 'replaceBook')
+      .mockRejectedValueOnce(new Error(JSON.stringify({ code: 'book.revision_conflict' })))
+    const conflictOk = await store.bookSearch.replaceSingleMatch(staleHit)
+    await flushPromises()
+    expect(conflictOk).toBe(false)
+    expect(noticeStore.notices[0]?.replaceKey).toBe('book-replace')
+    replaceSpy.mockRestore()
   })
 })

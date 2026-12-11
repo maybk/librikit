@@ -165,7 +165,8 @@ export function createChapterEditorFlow(
     }
     const req = ++loadSeq
     const bookId = current.book.id
-    editorLoading.value = true
+    const isInPlaceRefresh = editorChapterId.value === chapterId && !editorOversize.value
+    if (!isInPlaceRefresh) editorLoading.value = true
     editorOversize.value = false
     editorError.value = ''
     try {

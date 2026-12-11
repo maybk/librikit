@@ -1,4 +1,30 @@
+import type { BookState } from './workbench'
+
 export type WorkbenchLeftTab = 'outline' | 'search'
+
+export type BookReplaceScope = 'all' | 'chapter' | 'match'
+
+export interface BookReplaceRequest {
+  scope: BookReplaceScope
+  query: string
+  replacement: string
+  matchCase?: boolean
+  regex?: boolean
+  chapterId?: string
+  line?: number
+  inTitle?: boolean
+  matchCol?: number
+  expectedRevision?: number
+}
+
+export interface BookReplaceResult {
+  state: BookState
+  replacedMatches: number
+  replacedChapters: number
+  replacedTitles: number
+  skippedEmptyTitles: number
+  changedChapterIds: string[]
+}
 
 export interface BookSearchRequest {
   query: string
@@ -86,6 +112,10 @@ export interface BookSearchViewState {
   activeMatchKey: string | null
   collapsedChapterIds: ReadonlySet<string>
   focusSeq: number
+  replaceOpen: boolean
+  replaceText: string
+  replacing: boolean
+  replaceFocusSeq: number
 }
 
 export interface ChapterFindViewState {
@@ -99,4 +129,43 @@ export interface ChapterFindViewState {
   totalCount: number
   truncated: boolean
   focusSeq: number
+}
+
+export interface ChapterFindOpenRequest {
+  seq: number
+  replaceMode: boolean
+  initialQuery?: string
+}
+
+export interface ChapterFindPromotePayload {
+  query: string
+  matchCase: boolean
+  regex: boolean
+  replaceText?: string
+  replaceOpen?: boolean
+}
+
+export interface EditorSearchParams {
+  open: boolean
+  query: string
+  replace: string
+  matchCase: boolean
+  regex: boolean
+}
+
+export interface EditorSearchMetrics {
+  currentIndex: number
+  totalCount: number
+  truncated: boolean
+  invalidRegex: boolean
+}
+
+export interface EditorSearchController {
+  setSearchState: (params: EditorSearchParams, snapToMatch?: boolean) => EditorSearchMetrics
+  findNext: () => void
+  findPrev: () => void
+  replaceCurrent: () => boolean
+  replaceAll: () => boolean
+  closeSearch: (restoreFocus?: boolean) => void
+  getSelectedSingleLine: () => string | undefined
 }

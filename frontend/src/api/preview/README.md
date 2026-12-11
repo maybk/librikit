@@ -16,6 +16,7 @@
 - `workbenchDiagnostics.ts`：基于当前活跃目录实时刷新诊断、目录风格与序号的模拟实现。
 - `workbenchPlan.ts`：章节过滤、切分规划、输出文件预览与模拟导出任务构造。
 - `workbenchSearch.ts`：全书与单章只读搜索模拟。
+- `workbenchReplace.ts`：全书、单章与单条搜索替换（含基线保留与空标题保护）模拟。
 - `merge.ts`：多文件扫描、编码预览与合并入库模拟。
 - `tasks.ts`：任务队列、状态流转与导出任务记录模拟。
 - `presets.ts`：四类预设的增删改查、规则测试与导入导出模拟。

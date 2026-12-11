@@ -12,7 +12,7 @@ import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useSystemStore } from '@/stores/useSystemStore'
 import { useWorkbenchStore } from '@/stores/useWorkbenchStore'
 import type { RecognitionSpec } from '@/types/recipe'
-import type { BookSearchViewState, ChapterFindViewState } from '@/types/search'
+import type { ChapterFindOpenRequest, ChapterFindViewState } from '@/types/search'
 import type {
   ChapterDiffViewState,
   ChapterEditorViewState,
@@ -42,6 +42,15 @@ export function useWorkbenchSession() {
   const reRecognizeDialogMode = ref<'re-recognize' | 'reset'>('re-recognize')
   const reRecognizeImpact = ref<ReRecognizeImpact | null>(null)
   const pendingReRecognize = ref<{ encoding: string; spec: RecognitionSpec } | null>(null)
+  const editorFindRequest = ref<ChapterFindOpenRequest | null>(null)
+
+  const openEditorFind = (replaceMode: boolean, initialQuery?: string) => {
+    editorFindRequest.value = {
+      seq: (editorFindRequest.value?.seq ?? 0) + 1,
+      replaceMode,
+      initialQuery,
+    }
+  }
 
   const handleBeforeUnload = () => {
     if (workbenchStore.isEditorDirty) void workbenchStore.flushPendingEdit()
@@ -54,32 +63,34 @@ export function useWorkbenchSession() {
     }
   }
 
+  const isSourceActive = () =>
+    workbenchStore.previewMode === 'source' && !workbenchStore.chapterDiffOpen
+
+  const revealLeftPane = (run: () => void) => {
+    if (focusReadingStore.active) exitFocusReading()
+    run()
+  }
+  const handlePromoteChapterFind = () =>
+    revealLeftPane(() => workbenchStore.promoteChapterFindToBook())
+
   useWorkbenchSearchShortcuts({
     isActiveBookOpen: () => Boolean(workbenchStore.activeBook),
-    isEditingChapter: () =>
-      workbenchStore.previewMode === 'source' &&
-      workbenchStore.contentMode === 'edit' &&
-      !workbenchStore.chapterDiffOpen,
+    isEditingChapter: () => isSourceActive() && workbenchStore.contentMode === 'edit',
     canOpenChapterFind: () =>
       Boolean(workbenchStore.selectedChapter) &&
-      workbenchStore.previewMode === 'source' &&
-      workbenchStore.contentMode !== 'edit' &&
-      !workbenchStore.chapterDiffOpen,
-    openBookSearch: (initialQuery) => workbenchStore.openBookSearch(initialQuery),
+      isSourceActive() &&
+      workbenchStore.contentMode !== 'edit',
+    openBookSearch: (q) => revealLeftPane(() => workbenchStore.bookSearch.openBookSearch(q)),
+    openBookReplace: (q) => revealLeftPane(() => workbenchStore.bookSearch.openBookReplace(q)),
     openChapterFind: (initialQuery) => workbenchStore.openChapterFind(initialQuery),
+    openEditorFind,
   })
 
   useWorkbenchReadingShortcuts({
     isActiveBookOpen: () => Boolean(workbenchStore.activeBook),
     isFocusReading: () => focusReadingStore.active,
-    isReadingMode: () =>
-      workbenchStore.previewMode === 'source' &&
-      workbenchStore.contentMode === 'reading' &&
-      !workbenchStore.chapterDiffOpen,
-    isSourceViewerActive: () =>
-      workbenchStore.previewMode === 'source' &&
-      workbenchStore.contentMode !== 'edit' &&
-      !workbenchStore.chapterDiffOpen,
+    isReadingMode: () => isSourceActive() && workbenchStore.contentMode === 'reading',
+    isSourceViewerActive: () => isSourceActive() && workbenchStore.contentMode !== 'edit',
     isChapterFindOpen: () => workbenchStore.chapterFindOpen,
     toggleFocusReading: focusSession.toggleFocusReading,
     closeChapterFind: () => workbenchStore.closeChapterFind(),
@@ -182,18 +193,6 @@ export function useWorkbenchSession() {
     highlightSeq: workbenchStore.highlightSeq,
     restoreLine: workbenchStore.reading.restoreLine,
     restoreSeq: workbenchStore.reading.restoreSeq,
-  }))
-
-  const bookSearchViewState = computed<BookSearchViewState>(() => ({
-    query: workbenchStore.bookSearchQuery,
-    matchCase: workbenchStore.bookSearchMatchCase,
-    regex: workbenchStore.bookSearchRegex,
-    loading: workbenchStore.bookSearchLoading,
-    error: workbenchStore.bookSearchError,
-    result: workbenchStore.bookSearchResult,
-    activeMatchKey: workbenchStore.activeBookSearchMatchKey,
-    collapsedChapterIds: workbenchStore.bookSearchCollapsedIds,
-    focusSeq: workbenchStore.bookSearchFocusSeq,
   }))
 
   const chapterFindViewState = computed<ChapterFindViewState>(() => ({
@@ -363,7 +362,7 @@ export function useWorkbenchSession() {
     setFocusOutlinePinned: focusSession.setFocusOutlinePinned,
     toggleFocusOutline: focusSession.toggleFocusOutline,
     sourceWindowViewState,
-    bookSearchViewState,
+    editorFindRequest,
     chapterFindViewState,
     editorViewState,
     chapterDiffViewState,
@@ -384,6 +383,7 @@ export function useWorkbenchSession() {
     handleSwitchDiagnosticRule,
     handleOpenRecognitionStep,
     handlePickOutputDir,
+    handlePromoteChapterFind,
     handleRecipePlanChange,
     handleCleanChange,
     handleExecute,

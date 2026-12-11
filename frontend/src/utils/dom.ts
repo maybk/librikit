@@ -18,3 +18,9 @@ export function hasOpenOverlay(root: Pick<Document, 'querySelector'>): boolean {
     ),
   )
 }
+
+export function isApplePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const source = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`
+  return /Mac|iPhone|iPad|iPod/i.test(source)
+}

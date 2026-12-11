@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue'
-import { ChevronDown, ChevronRight } from '@lucide/vue'
+import { ChevronDown, ChevronRight, Replace, ReplaceAll } from '@lucide/vue'
 import { useVirtualizer, type VirtualItem } from '@tanstack/vue-virtual'
-import { buildSearchMatchKey } from '@/domain/workbench'
+import AppButton from '@/components/base/button/AppButton.vue'
+import { buildSearchMatchKey, previewSearchReplacement } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import { formatChapterTitle, formatCount } from '@/presentation/format'
 import type { BookSearchChapterGroup, BookSearchMatch } from '@/types/search'
@@ -25,16 +26,34 @@ type FlatSearchRow =
 const GROUP_ROW_HEIGHT = 32
 const MATCH_ROW_HEIGHT = 42
 
-const props = defineProps<{
-  groups: readonly BookSearchChapterGroup[]
-  chapters: readonly ChapterEntry[]
-  collapsedChapterIds: ReadonlySet<string>
-  activeMatchKey: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    groups: readonly BookSearchChapterGroup[]
+    chapters: readonly ChapterEntry[]
+    collapsedChapterIds: ReadonlySet<string>
+    activeMatchKey: string | null
+    replaceOpen?: boolean
+    query?: string
+    replaceText?: string
+    matchCase?: boolean
+    regex?: boolean
+    replacing?: boolean
+  }>(),
+  {
+    replaceOpen: false,
+    query: '',
+    replaceText: '',
+    matchCase: false,
+    regex: false,
+    replacing: false,
+  },
+)
 
 const emit = defineEmits<{
   'toggle-group': [chapterId: string]
   'select-match': [match: BookSearchMatch]
+  'replace-chapter': [chapterId: string]
+  'replace-match': [match: BookSearchMatch]
 }>()
 
 const scrollRef = useTemplateRef<HTMLElement>('scrollRef')
@@ -87,10 +106,21 @@ const rowVirtualizer = useVirtualizer(
 )
 
 const virtualRows = computed(() => {
-  const out: Array<{ vRow: VirtualItem; row: FlatSearchRow }> = []
+  const out: Array<{ vRow: VirtualItem; row: FlatSearchRow; preview: string | null }> = []
   for (const vRow of rowVirtualizer.value.getVirtualItems()) {
     const row = flatRows.value[vRow.index]
-    if (row) out.push({ vRow, row })
+    if (!row) continue
+    const preview =
+      props.replaceOpen && row.kind === 'match' && props.query
+        ? previewSearchReplacement(
+            row.match.match,
+            props.query,
+            props.replaceText,
+            props.matchCase,
+            props.regex,
+          )
+        : null
+    out.push({ vRow, row, preview })
   }
   return out
 })
@@ -133,72 +163,126 @@ const handleListKeydown = (e: KeyboardEvent) => {
   >
     <div class="relative w-full" :style="{ height: `${rowVirtualizer.getTotalSize()}px` }">
       <div
-        v-for="{ vRow, row } in virtualRows"
+        v-for="{ vRow, row, preview } in virtualRows"
         :key="row.key"
         class="absolute top-0 left-0 w-full"
         :style="{ transform: `translateY(${vRow.start}px)` }"
       >
-        <button
+        <div
           v-if="row.kind === 'group'"
-          type="button"
-          :aria-expanded="!row.collapsed"
-          :data-testid="`book-search-group-${row.group.chapterId}`"
-          class="flex h-8 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-caption font-medium text-foreground transition-colors hover:bg-muted/65 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
-          @click="emit('toggle-group', row.group.chapterId)"
+          class="group flex h-8 w-full items-center gap-0.5 rounded-md pr-1 transition-colors hover:bg-muted/65"
         >
-          <ChevronRight
-            v-if="row.collapsed"
-            class="size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <ChevronDown v-else class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span class="min-w-0 flex-1 truncate" :title="row.title">{{ row.title }}</span>
-          <span
-            class="inline-flex min-h-5 shrink-0 items-center rounded-sm bg-muted px-1.5 py-0.5 font-mono text-micro leading-4 text-muted-foreground tabular-nums"
+          <button
+            type="button"
+            :aria-expanded="!row.collapsed"
+            :data-testid="`book-search-group-${row.group.chapterId}`"
+            class="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-caption font-medium text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+            @click="emit('toggle-group', row.group.chapterId)"
           >
-            <span class="leading-none text-box-cap">
-              {{
-                row.group.totalInBook > row.group.matches.length
-                  ? `${formatCount(row.group.matches.length)}/${formatCount(row.group.totalInBook)}`
-                  : formatCount(row.group.totalInBook)
-              }}
+            <ChevronRight
+              v-if="row.collapsed"
+              class="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <ChevronDown
+              v-else
+              class="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span class="min-w-0 flex-1 truncate" :title="row.title">{{ row.title }}</span>
+            <span
+              class="inline-flex min-h-5 shrink-0 items-center rounded-sm bg-muted px-1.5 py-0.5 font-mono text-micro leading-4 text-muted-foreground tabular-nums"
+            >
+              <span class="leading-none text-box-cap">
+                {{
+                  row.group.totalInBook > row.group.matches.length
+                    ? `${formatCount(row.group.matches.length)}/${formatCount(row.group.totalInBook)}`
+                    : formatCount(row.group.totalInBook)
+                }}
+              </span>
             </span>
-          </span>
-        </button>
+          </button>
 
-        <button
+          <AppButton
+            v-if="replaceOpen"
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            :disabled="replacing"
+            :aria-label="t('workbench.search.replaceChapterAria')"
+            :title="t('workbench.search.replaceChapterAria')"
+            :data-testid="`book-search-replace-chapter-${row.group.chapterId}`"
+            class="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100"
+            @click="emit('replace-chapter', row.group.chapterId)"
+          >
+            <ReplaceAll class="size-3.5" aria-hidden="true" />
+          </AppButton>
+        </div>
+
+        <div
           v-else
-          type="button"
-          :data-testid="`book-search-match-${row.match.chapterId}-${row.match.line}-${row.match.matchCol}`"
-          :data-active="activeMatchKey === row.key ? 'true' : undefined"
-          :title="`${row.match.before}${row.match.match}${row.match.after}`"
           :class="[
-            'flex h-10 w-full cursor-pointer items-center gap-2 rounded-md pr-2 pl-5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
+            'group flex h-10 w-full items-center gap-1 rounded-md pr-1 pl-5 transition-colors',
             activeMatchKey === row.key
               ? 'bg-tone-brand-soft/80 text-foreground'
               : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
           ]"
-          @click="emit('select-match', row.match)"
         >
-          <span
-            v-if="row.match.inTitle"
-            class="shrink-0 rounded-sm bg-tone-brand-soft px-1 py-0.5 text-micro font-medium text-tone-brand-fg"
+          <button
+            type="button"
+            :data-testid="`book-search-match-${row.match.chapterId}-${row.match.line}-${row.match.matchCol}`"
+            :data-active="activeMatchKey === row.key ? 'true' : undefined"
+            :title="`${row.match.before}${row.match.match}${row.match.after}`"
+            class="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md pr-1 text-left focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+            @click="emit('select-match', row.match)"
           >
-            {{ t('workbench.search.titleBadge') }}
-          </span>
-          <span
-            v-else
-            class="min-w-9 shrink-0 text-right font-mono text-micro text-muted-foreground/80 tabular-nums"
-          >
-            {{ `L${row.match.line + 1}` }}
-          </span>
+            <span
+              v-if="row.match.inTitle"
+              class="shrink-0 rounded-sm bg-tone-brand-soft px-1 py-0.5 text-micro font-medium text-tone-brand-fg"
+            >
+              {{ t('workbench.search.titleBadge') }}
+            </span>
+            <span
+              v-else
+              class="min-w-9 shrink-0 text-right font-mono text-micro text-muted-foreground/80 tabular-nums"
+            >
+              {{ `L${row.match.line + 1}` }}
+            </span>
 
-          <span class="min-w-0 flex-1 truncate py-0.5 text-caption text-foreground">
-            <span>{{ row.match.before }}</span>
-            <mark class="search-mark search-mark-compact font-medium">{{ row.match.match }}</mark>
-            <span>{{ row.match.after }}</span>
-          </span>
-        </button>
+            <span class="min-w-0 flex-1 truncate py-0.5 text-caption text-foreground">
+              <span>{{ row.match.before }}</span>
+              <template v-if="preview !== null">
+                <del
+                  class="rounded-xs bg-tone-danger-soft px-0.5 font-medium text-tone-danger-fg line-through decoration-tone-danger-fg/70"
+                  >{{ row.match.match }}</del
+                ><ins
+                  v-if="preview !== ''"
+                  class="ml-0.5 rounded-xs bg-tone-success-soft px-0.5 font-medium text-tone-success-fg no-underline"
+                  >{{ preview }}</ins
+                >
+              </template>
+              <mark v-else class="search-mark search-mark-compact font-medium">{{
+                row.match.match
+              }}</mark>
+              <span>{{ row.match.after }}</span>
+            </span>
+          </button>
+
+          <AppButton
+            v-if="replaceOpen"
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            :disabled="replacing"
+            :aria-label="t('workbench.search.replaceMatchAria')"
+            :title="t('workbench.search.replaceMatchAria')"
+            :data-testid="`book-search-replace-match-${row.match.chapterId}-${row.match.line}-${row.match.matchCol}`"
+            class="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100"
+            @click="emit('replace-match', row.match)"
+          >
+            <Replace class="size-3.5" aria-hidden="true" />
+          </AppButton>
+        </div>
       </div>
     </div>
   </div>

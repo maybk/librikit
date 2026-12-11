@@ -156,6 +156,14 @@ func TestWorkbenchChapterWorkflowAndMergeAPI(t *testing.T) {
 	if err != nil || searchRes.TotalMatches < 2 || len(searchRes.Groups) != 1 {
 		t.Fatalf("SearchBook: %+v err=%v", searchRes, err)
 	}
+	repRes, err := wbAPI.ReplaceBook(imported.Book.ID, library.BookReplaceRequest{
+		Scope:       library.ReplaceScopeAll,
+		Query:       "正文一",
+		Replacement: "首段一",
+	})
+	if err != nil || repRes.ReplacedMatches != 1 || repRes.ReplacedChapters != 1 {
+		t.Fatalf("ReplaceBook: %+v err=%v", repRes, err)
+	}
 
 	splitRes, err := wbAPI.SplitChapter(imported.Book.ID, ch0.ID, 1, "第二段", libricore.LevelChapter)
 	if err != nil || len(splitRes.State.Outline.Chapters) != 2 {

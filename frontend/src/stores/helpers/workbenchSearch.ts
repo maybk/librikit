@@ -7,10 +7,16 @@ import {
   groupHighlightSpansByLine,
 } from '@/domain/workbench'
 import { errorMessage } from '@/presentation/error'
+import {
+  createBookReplaceActions,
+  type BookReplaceCallbacks,
+} from '@/stores/helpers/workbenchBookReplace'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
 import type {
   BookSearchMatch,
   BookSearchResult,
+  BookSearchViewState,
+  ChapterFindPromotePayload,
   HighlightSpan,
   TextHighlightSpec,
   WorkbenchLeftTab,
@@ -18,7 +24,7 @@ import type {
 
 const SEARCH_DEBOUNCE_MS = 180
 
-export interface WorkbenchBookSearchCallbacks {
+export interface WorkbenchBookSearchCallbacks extends BookReplaceCallbacks {
   jumpToChapterLine: (chapterId: string, line: number | null) => void
   onFocusHighlight?: () => void
 }
@@ -30,7 +36,7 @@ export interface ActiveBookSearchMatch {
   inTitle: boolean
 }
 
-/** 管理工作台左侧栏模式切换（目录 / 全书搜索）与按需流式全书搜索状态。 */
+/** 管理工作台左侧栏模式切换（目录 / 全书搜索）、按需流式全书搜索与全书/单章/单条替换状态。 */
 export function createWorkbenchBookSearchFlow(
   state: WorkbenchRuntimeState,
   callbacks: WorkbenchBookSearchCallbacks,
@@ -45,6 +51,10 @@ export function createWorkbenchBookSearchFlow(
   const activeMatch = ref<ActiveBookSearchMatch | null>(null)
   const collapsedChapterIds = shallowRef<ReadonlySet<string>>(new Set())
   const focusSeq = ref(0)
+  const replaceOpen = ref(false)
+  const replaceText = ref('')
+  const replacing = ref(false)
+  const replaceFocusSeq = ref(0)
 
   let searchSeq = 0
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
@@ -154,13 +164,38 @@ export function createWorkbenchBookSearchFlow(
     focusSeq.value += 1
   }
 
-  const applyFromChapterFind = (nextQuery: string, nextMatchCase: boolean, nextRegex: boolean) => {
-    matchCase.value = nextMatchCase
-    regex.value = nextRegex
-    query.value = nextQuery
+  const openBookReplace = (initialQuery?: string) => {
+    leftTab.value = 'search'
+    replaceOpen.value = true
+    callbacks.onFocusHighlight?.()
+    if (initialQuery !== undefined && initialQuery.trim() !== '') {
+      query.value = initialQuery
+      scheduleSearch(true)
+    }
+    if (query.value) replaceFocusSeq.value += 1
+    else focusSeq.value += 1
+  }
+
+  const applyFromChapterFind = (
+    nextQuery: string | ChapterFindPromotePayload,
+    nextMatchCase = false,
+    nextRegex = false,
+  ) => {
+    if (typeof nextQuery === 'object') {
+      matchCase.value = nextQuery.matchCase
+      regex.value = nextQuery.regex
+      query.value = nextQuery.query
+      if (nextQuery.replaceText !== undefined) replaceText.value = nextQuery.replaceText
+      if (nextQuery.replaceOpen) replaceOpen.value = true
+    } else {
+      matchCase.value = nextMatchCase
+      regex.value = nextRegex
+      query.value = nextQuery
+    }
     leftTab.value = 'search'
     callbacks.onFocusHighlight?.()
-    focusSeq.value += 1
+    if (replaceOpen.value && query.value) replaceFocusSeq.value += 1
+    else focusSeq.value += 1
     scheduleSearch(true)
   }
 
@@ -182,6 +217,29 @@ export function createWorkbenchBookSearchFlow(
     scheduleSearch(true)
   }
 
+  const setReplaceOpen = (open: boolean) => {
+    replaceOpen.value = open
+    if (open && query.value) replaceFocusSeq.value += 1
+  }
+
+  const setReplaceText = (next: string) => {
+    replaceText.value = next
+  }
+
+  const { replaceAllInBook, replaceInChapter, replaceSingleMatch } = createBookReplaceActions(
+    state,
+    {
+      query,
+      replaceText,
+      matchCase,
+      regex,
+      replacing,
+      getBookRevision: () => result.value?.bookRevision,
+      refreshSearch: executeSearch,
+      callbacks,
+    },
+  )
+
   const clearSearch = () => {
     clearTimer()
     searchSeq += 1
@@ -201,6 +259,9 @@ export function createWorkbenchBookSearchFlow(
     leftTab.value = 'outline'
     matchCase.value = false
     regex.value = false
+    replaceOpen.value = false
+    replaceText.value = ''
+    replacing.value = false
   }
 
   const toggleGroupCollapsed = (chapterId: string) => {
@@ -236,7 +297,8 @@ export function createWorkbenchBookSearchFlow(
         resetAll()
         return
       }
-      if (nextBookId && nextRev !== prevRev && query.value) {
+      if (nextBookId && nextRev !== prevRev && query.value && !replacing.value) {
+        if (result.value?.bookRevision === nextRev) return
         scheduleSearch(false)
       }
     },
@@ -265,6 +327,22 @@ export function createWorkbenchBookSearchFlow(
     })
   })
 
+  const viewState = computed<BookSearchViewState>(() => ({
+    query: query.value,
+    matchCase: matchCase.value,
+    regex: regex.value,
+    loading: loading.value,
+    error: error.value,
+    result: result.value,
+    activeMatchKey: activeMatchKey.value,
+    collapsedChapterIds: collapsedChapterIds.value,
+    focusSeq: focusSeq.value,
+    replaceOpen: replaceOpen.value,
+    replaceText: replaceText.value,
+    replacing: replacing.value,
+    replaceFocusSeq: replaceFocusSeq.value,
+  }))
+
   return {
     leftTab,
     query,
@@ -277,13 +355,24 @@ export function createWorkbenchBookSearchFlow(
     activeMatchKey,
     collapsedChapterIds,
     focusSeq,
+    replaceOpen,
+    replaceText,
+    replacing,
+    replaceFocusSeq,
     highlight,
+    viewState,
     setLeftTab,
     openBookSearch,
+    openBookReplace,
     applyFromChapterFind,
     setQuery,
     setMatchCase,
     setRegex,
+    setReplaceOpen,
+    setReplaceText,
+    replaceAllInBook,
+    replaceInChapter,
+    replaceSingleMatch,
     clearSearch,
     resetAll,
     toggleGroupCollapsed,

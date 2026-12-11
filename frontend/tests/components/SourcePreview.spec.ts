@@ -1,4 +1,6 @@
-import { nextTick } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
+import { undo } from '@codemirror/commands'
+import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -8,6 +10,8 @@ import {
   estimateSourceLineHeight,
   getLineGutterWidthClass,
 } from '@/components/workbench/lineGutter'
+import { useWorkbenchSearchShortcuts } from '@/composables/useWorkbenchSearchShortcuts'
+import type { ChapterFindOpenRequest } from '@/types/search'
 import type { ChapterDiff, ChapterEntry, SourceWindowViewState } from '@/types/workbench'
 
 function makeSourceWindow(
@@ -264,10 +268,46 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
     await wrapper.find('[data-testid="chapter-editor-save-btn"]').trigger('click')
     expect(wrapper.emitted('save-edit')).toHaveLength(1)
 
-    // In-chapter find & replace panel opens via the status bar find button.
+    // In-chapter find & replace opens unified ChapterFindBar (no native .cm-search DOM panel).
     await wrapper.find('[data-testid="chapter-editor-find-btn"]').trigger('click')
     await nextTick()
-    expect(wrapper.find('.cm-search').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="chapter-find-bar"]').exists()).toBe(true)
+    expect(wrapper.find('.cm-search').exists()).toBe(false)
+
+    // Type query into unified find bar, verify live match count, expand replace row, replace all, and undo in one step.
+    cmView!.dispatch({
+      changes: { from: 0, to: cmView!.state.doc.length, insert: 'alpha beta alpha' },
+    })
+    await wrapper.find('[data-testid="chapter-find-input"]').setValue('alpha')
+    await nextTick()
+    expect(wrapper.find('[data-testid="chapter-find-count"]').text()).toBe('1/2')
+
+    await wrapper.find('[data-testid="chapter-find-toggle-replace"]').trigger('click')
+    await nextTick()
+    await wrapper.find('[data-testid="chapter-find-replace-input"]').setValue('omega')
+    await wrapper.find('[data-testid="chapter-find-replace-all"]').trigger('click')
+    await nextTick()
+    expect(cmView!.state.doc.toString()).toBe('omega beta omega')
+    expect(wrapper.find('[data-testid="chapter-find-count"]').text()).toBe('0/0')
+
+    // Headless CM6 replaceAll stays on native undo history.
+    undo(cmView!)
+    expect(cmView!.state.doc.toString()).toBe('alpha beta alpha')
+
+    // Named regex capture groups & CJK adjacency match Go/Preview semantics identically.
+    cmView!.dispatch({
+      changes: { from: 0, to: cmView!.state.doc.length, insert: '清溪宗与清溪宗' },
+    })
+    await wrapper.find('[data-testid="chapter-find-regex"]').trigger('click')
+    await wrapper.find('[data-testid="chapter-find-input"]').setValue('(?<sect>清溪)宗')
+    await wrapper.find('[data-testid="chapter-find-replace-input"]').setValue('${sect}门')
+    await wrapper.find('[data-testid="chapter-find-replace-all"]').trigger('click')
+    await nextTick()
+    expect(cmView!.state.doc.toString()).toBe('清溪门与清溪门')
+
+    await wrapper.find('[data-testid="chapter-find-close"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="chapter-find-bar"]').exists()).toBe(false)
 
     // Oversize chapter shows safety guard with switch-to-raw action.
     await wrapper.setProps({
@@ -287,6 +327,171 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
     expect(wrapper.emitted('update:contentMode')?.[2]).toEqual(['raw'])
 
     wrapper.unmount()
+  })
+
+  it('preserves undo history and keeps shortcuts and editor callbacks live after remounting from serialized cache', async () => {
+    stubViewport(520, 400)
+    const chapter: ChapterEntry = { ...chapterOne, id: 'ch-remount', title: '第一章 星海初见' }
+    const draftBodies: string[] = []
+    let saveCount = 0
+
+    const Host = defineComponent({
+      setup() {
+        const contentMode = ref<'reading' | 'edit'>('edit')
+        const draftBody = ref('星海初见，星海归途')
+        const findRequest = ref<ChapterFindOpenRequest | null>(null)
+        useWorkbenchSearchShortcuts({
+          isActiveBookOpen: () => true,
+          canOpenChapterFind: () => contentMode.value !== 'edit',
+          isEditingChapter: () => contentMode.value === 'edit',
+          openBookSearch: () => {},
+          openChapterFind: () => {},
+          openEditorFind: (replaceMode, initialQuery) => {
+            findRequest.value = {
+              seq: (findRequest.value?.seq ?? 0) + 1,
+              replaceMode,
+              initialQuery,
+            }
+          },
+          isApple: () => true,
+        })
+        return { contentMode, draftBody, findRequest }
+      },
+      render() {
+        return h(SourcePreview, {
+          bookId: 'book-cache',
+          chapters: [chapter],
+          chapter,
+          previewMode: 'source',
+          contentMode: this.contentMode,
+          sourceWindow: makeSourceWindow([this.draftBody]),
+          editorFindRequest: this.findRequest,
+          editor: {
+            hasTitleLine: true,
+            draftTitle: '第一章 星海初见',
+            draftBody: this.draftBody,
+            status: 'saved' as const,
+            loading: false,
+            oversize: false,
+            error: '',
+          },
+          'onUpdate:draftBody': (next: string) => {
+            this.draftBody = next
+            draftBodies.push(next)
+          },
+          onSaveEdit: () => {
+            saveCount += 1
+          },
+        })
+      },
+    })
+
+    const wrapper = mount(Host, { attachTo: document.body })
+
+    try {
+      const waitForView = async () => {
+        let view: EditorView | null = null
+        await vi.waitFor(() => {
+          const body = wrapper.find('[data-testid="chapter-editor-body"]')
+          expect(body.exists()).toBe(true)
+          view = EditorView.findFromDOM(body.element as HTMLElement)
+          expect(view).not.toBeNull()
+        })
+        return view!
+      }
+
+      const firstView = await waitForView()
+      // 产生一条撤销记录并选中「星海」，再切去阅读又切回编辑以命中纯数据缓存。
+      firstView.dispatch({
+        changes: { from: firstView.state.doc.length, to: firstView.state.doc.length, insert: '。' },
+        selection: EditorSelection.single(0, 2),
+      })
+      expect(draftBodies).toEqual(['星海初见，星海归途。'])
+
+      wrapper.vm.contentMode = 'reading'
+      await nextTick()
+      wrapper.vm.contentMode = 'edit'
+      await flushPromises()
+      await nextTick()
+
+      const cmView = await waitForView()
+      // 选区与撤销栈均应从纯数据缓存完整恢复。
+      expect(
+        cmView.state.sliceDoc(cmView.state.selection.main.from, cmView.state.selection.main.to),
+      ).toBe('星海')
+
+      // 编辑区聚焦状态下按 Cmd+F（走统一捕获阶段路由），应打开查找条并自动回填编辑器选区。
+      cmView.dom.tabIndex = -1
+      cmView.dom.focus()
+      cmView.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          metaKey: true,
+          key: 'f',
+          code: 'KeyF',
+          keyCode: 70,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      await nextTick()
+      expect(wrapper.find('[data-testid="chapter-find-bar"]').exists()).toBe(true)
+      expect(
+        (wrapper.find('[data-testid="chapter-find-input"]').element as HTMLInputElement).value,
+      ).toBe('星海')
+
+      // 等首次聚焦微任务落定后，在编辑区改选「归途」并按 macOS Ctrl+F，捕获阶段应先于 CM6 Emacs 键位触发并更新词条。
+      await flushPromises()
+      cmView.dispatch({ selection: EditorSelection.single(7, 9) })
+      cmView.dom.focus()
+      cmView.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          ctrlKey: true,
+          key: 'f',
+          code: 'KeyF',
+          keyCode: 70,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      await nextTick()
+      expect(
+        (wrapper.find('[data-testid="chapter-find-input"]').element as HTMLInputElement).value,
+      ).toBe('归途')
+
+      // 撤销栈、正文改动回调、Mod+S 保存与 Escape 关查找条全部指向当前存活实例。
+      expect(undo(cmView)).toBe(true)
+      expect(cmView.state.doc.toString()).toBe('星海初见，星海归途')
+      expect(draftBodies.at(-1)).toBe('星海初见，星海归途')
+
+      const saveMod = /Mac|iPhone|iPad|iPod/i.test(navigator.platform)
+        ? { metaKey: true }
+        : { ctrlKey: true }
+      cmView.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          ...saveMod,
+          key: 's',
+          code: 'KeyS',
+          keyCode: 83,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      expect(saveCount).toBe(1)
+
+      cmView.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          code: 'Escape',
+          keyCode: 27,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      await nextTick()
+      expect(wrapper.find('[data-testid="chapter-find-bar"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('renders ChapterDiffView with inline spans, hunk revert, and confirmed full-chapter revert', async () => {

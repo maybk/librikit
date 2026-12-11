@@ -18,6 +18,7 @@ export const common = {
   auto: '自动',
   yes: '是',
   builtIn: '内置',
+  clear: '清空',
   searchPlaceholder: '搜索…',
   clearSearch: '清空搜索',
   filterSearchPlaceholder: '筛选选项…',

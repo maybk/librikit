@@ -27,13 +27,14 @@
 - `outlineFocus.ts`：`OutlineTree` 专用的虚拟目录键盘解析、动作分发、滚动定位与焦点恢复辅助。
 - `SourcePreview.vue`：中央内容区容器，统筹顶栏、阅读/文本查看器、按需懒加载章节编辑器、章节改动对比、清洗对比、输出预览与拆章弹窗。
 - `SourcePreviewToolbar.vue`：基于容器查询的内容顶栏（上下章翻页、章节标题、编辑保存状态徽标、改动对比入口、阅读/文本/编辑与正文/清洗对比/输出预览切换）。
-- `ChapterEditor.vue`：基于 CodeMirror 6 的章节正文与标题编辑器，支持自动保存、章内查找替换、跨章撤销历史保留与超大章节保护提示。
-- `chapterEditorEngine.ts`：CodeMirror 6 核心编辑器封装（自绘光标、主题令牌绑定、本地化查找替换面板、按章 LRU 状态缓存、按书缓存回收与 IME 安全同步）。
+- `ChapterEditor.vue`：基于 CodeMirror 6 的章节正文与标题编辑器，支持自动保存、统一悬浮章内查找替换、跨章撤销历史保留与超大章节保护提示。
+- `chapterEditorEngine.ts`：CodeMirror 6 核心编辑器封装（主题绑定、Headless 搜索替换、按章撤销历史缓存、按书回收与 IME 安全同步）。
+- `chapterEditorSearch.ts`：CodeMirror 6 Headless 搜索查询构造、替换计算、离屏占位面板与视口匹配扫描辅助。
 - `ChapterDiffView.vue`：章节改动对比视图，展示标题与正文行级/字级差异，支持按差异块撤回与整章确认还原。
 - `WorkbenchLeftPane.vue`：工作台左侧双标签容器（目录 / 搜索）。
-- `BookSearchPanel.vue`：全书搜索输入、匹配选项与结果状态面板。
-- `BookSearchResultList.vue`：按章分组的虚拟滚动搜索结果列表。
-- `ChapterFindBar.vue`：阅读/文本模式悬浮章内查找条。
+- `BookSearchPanel.vue`：全书搜索与可折叠替换输入、匹配选项、确认弹窗及结果状态面板。
+- `BookSearchResultList.vue`：按章分组的虚拟滚动搜索结果列表，支持行内替换对比预览及按章/单条替换入口。
+- `ChapterFindBar.vue`：阅读/文本只读查找与编辑态可折叠查找替换共用的悬浮章内查找条。
 - `HighlightedText.vue`：基于纯文本切片的安全高亮渲染组件。
 - `SourceTextViewer.vue`：虚拟滚动正文查看器，支持阅读/文本分界呈现、常规章完整浏览、超长章滚底续载、匹配高亮与行右键拆章。
 - `sourceViewerModel.ts`：`SourceTextViewer` 专用的排版指标派生、行渲染投影与底部提示计算辅助。

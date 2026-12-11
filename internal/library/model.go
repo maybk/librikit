@@ -22,8 +22,9 @@ const (
 	MaxReadWindowLines = 10_000
 	MaxReadWindowBytes = 1024 * 1024
 
-	// 全书与单章只读搜索的安全边界与默认返回配额。
+	// 全书与单章只读搜索/替换的安全边界与默认返回配额。
 	MaxSearchQueryBytes        = 512
+	MaxReplaceTextBytes        = 16 * 1024
 	DefaultSearchMaxMatches    = 500
 	HardSearchMaxMatches       = 2000
 	DefaultSearchMaxPerChapter = 50
@@ -286,6 +287,39 @@ type BookSearchResult struct {
 	MatchedChapters int                      `json:"matchedChapters"`
 	Truncated       bool                     `json:"truncated"`
 	Groups          []BookSearchChapterGroup `json:"groups"`
+}
+
+// BookReplaceScope 标识全书搜索替换的作用范围。
+type BookReplaceScope string
+
+const (
+	ReplaceScopeAll     BookReplaceScope = "all"
+	ReplaceScopeChapter BookReplaceScope = "chapter"
+	ReplaceScopeMatch   BookReplaceScope = "match"
+)
+
+// BookReplaceRequest 描述受管书籍全书、单章或单处搜索替换请求（所搜即所替，含标题与正文）。
+type BookReplaceRequest struct {
+	Scope            BookReplaceScope `json:"scope"`
+	Query            string           `json:"query"`
+	Replacement      string           `json:"replacement"`
+	MatchCase        bool             `json:"matchCase,omitempty"`
+	Regex            bool             `json:"regex,omitempty"`
+	ChapterID        string           `json:"chapterId,omitempty"`
+	Line             int              `json:"line,omitempty"`
+	InTitle          bool             `json:"inTitle,omitempty"`
+	MatchCol         int              `json:"matchCol,omitempty"`
+	ExpectedRevision uint64           `json:"expectedRevision,omitempty"`
+}
+
+// BookReplaceResult 返回受管书籍替换后的最新状态、命中统计与变更章节清单。
+type BookReplaceResult struct {
+	State              BookState `json:"state"`
+	ReplacedMatches    int       `json:"replacedMatches"`
+	ReplacedChapters   int       `json:"replacedChapters"`
+	ReplacedTitles     int       `json:"replacedTitles"`
+	SkippedEmptyTitles int       `json:"skippedEmptyTitles,omitempty"`
+	ChangedChapterIDs  []string  `json:"changedChapterIds,omitempty"`
 }
 
 // Summary 将完整 BookManifest 投影为书库卡片摘要。

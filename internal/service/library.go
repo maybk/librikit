@@ -184,6 +184,18 @@ func (s *Service) SearchBook(
 	return s.sessionMgr.SearchBook(ctx, bookID, req)
 }
 
+func (s *Service) ReplaceBook(
+	ctx context.Context,
+	bookID string,
+	req library.BookReplaceRequest,
+) (library.BookReplaceResult, error) {
+	res, err := s.libraryMgr.ReplaceBook(ctx, bookID, req)
+	if err == nil && res.ReplacedMatches > 0 {
+		s.sessionMgr.InvalidateBook(bookID)
+	}
+	return res, err
+}
+
 func (s *Service) SaveChapterContent(
 	bookID, chapterID string,
 	title *string,

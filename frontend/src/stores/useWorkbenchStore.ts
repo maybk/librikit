@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { workbenchApi } from '@/api/workbench'
 import { createWorkbenchBookFlow } from '@/stores/helpers/workbenchBook'
+import { applyBookReplaceResult } from '@/stores/helpers/workbenchBookReplace'
 import {
   createWorkbenchChaptersFlow,
   OUTLINE_UNDO_NOTICE_KEY,
@@ -189,9 +190,13 @@ export const useWorkbenchStore = defineStore('workbench', () => {
   const highlightSource = ref<'book' | 'chapter'>('book')
   const bookSearchFlow = createWorkbenchBookSearchFlow(state, {
     jumpToChapterLine,
-    onFocusHighlight: () => {
-      highlightSource.value = 'book'
-    },
+    onFocusHighlight: () => (highlightSource.value = 'book'),
+    flushPendingEdit: editorFlow.flushPendingEdit,
+    onBookReplaced: (bookId, res) =>
+      applyBookReplaceResult(state, preview, editorFlow, diffFlow, bookId, res),
+    onError: showError,
+    onInfo: noticeStore.showInfo,
+    onSuccess: noticeStore.showSuccess,
   })
   const chapterFindFlow = createWorkbenchChapterFindFlow(state, preview, {
     getSelectedChapter: () => selectedChapter.value,
@@ -214,11 +219,13 @@ export const useWorkbenchStore = defineStore('workbench', () => {
   )
 
   const promoteChapterFindToBook = () => {
-    const q = chapterFindFlow.query.value
-    const mc = chapterFindFlow.matchCase.value
-    const rx = chapterFindFlow.regex.value
+    const { query, matchCase, regex } = chapterFindFlow
     chapterFindFlow.closeFind()
-    bookSearchFlow.applyFromChapterFind(q, mc, rx)
+    bookSearchFlow.applyFromChapterFind({
+      query: query.value,
+      matchCase: matchCase.value,
+      regex: regex.value,
+    })
   }
 
   const ignoreDiagnosticCode = (code: string) => {
@@ -226,11 +233,9 @@ export const useWorkbenchStore = defineStore('workbench', () => {
       state.ignoredDiagnosticCodes.value = [...state.ignoredDiagnosticCodes.value, code]
     }
   }
-
   const restoreIgnoredDiagnostics = () => {
     state.ignoredDiagnosticCodes.value = []
   }
-
   const toggleStepPanel = () => {
     stepPanelCollapsed.value = !stepPanelCollapsed.value
   }
@@ -274,15 +279,6 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     highlightSeq: state.highlightSeq,
     outlineRevealRequest: state.outlineRevealRequest,
     leftTab: bookSearchFlow.leftTab,
-    bookSearchQuery: bookSearchFlow.query,
-    bookSearchMatchCase: bookSearchFlow.matchCase,
-    bookSearchRegex: bookSearchFlow.regex,
-    bookSearchLoading: bookSearchFlow.loading,
-    bookSearchError: bookSearchFlow.error,
-    bookSearchResult: bookSearchFlow.result,
-    activeBookSearchMatchKey: bookSearchFlow.activeMatchKey,
-    bookSearchCollapsedIds: bookSearchFlow.collapsedChapterIds,
-    bookSearchFocusSeq: bookSearchFlow.focusSeq,
     chapterFindOpen: chapterFindFlow.open,
     chapterFindQuery: chapterFindFlow.query,
     chapterFindMatchCase: chapterFindFlow.matchCase,
@@ -371,14 +367,6 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     restoreIgnoredDiagnostics,
     toggleStepPanel,
     setLeftTab: bookSearchFlow.setLeftTab,
-    openBookSearch: bookSearchFlow.openBookSearch,
-    setBookSearchQuery: bookSearchFlow.setQuery,
-    setBookSearchMatchCase: bookSearchFlow.setMatchCase,
-    setBookSearchRegex: bookSearchFlow.setRegex,
-    clearBookSearch: bookSearchFlow.clearSearch,
-    toggleBookSearchGroup: bookSearchFlow.toggleGroupCollapsed,
-    toggleAllBookSearchGroups: bookSearchFlow.toggleAllGroups,
-    jumpToBookSearchMatch: bookSearchFlow.jumpToMatch,
     openChapterFind: chapterFindFlow.openFind,
     closeChapterFind: chapterFindFlow.closeFind,
     setChapterFindQuery: chapterFindFlow.setQuery,
@@ -386,6 +374,8 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     setChapterFindRegex: chapterFindFlow.setRegex,
     stepChapterFind: chapterFindFlow.step,
     promoteChapterFindToBook,
+    promoteEditorFindToBook: bookSearchFlow.applyFromChapterFind,
+    bookSearch: bookSearchFlow,
     reading,
   }
 })

@@ -9,7 +9,12 @@ import type {
   RuleMatchHit,
 } from '@/types/preset'
 import type { CleanSpec, HeadingLevel, Recipe, RecognitionSpec } from '@/types/recipe'
-import type { BookSearchRequest, BookSearchResult } from '@/types/search'
+import type {
+  BookReplaceRequest,
+  BookReplaceResult,
+  BookSearchRequest,
+  BookSearchResult,
+} from '@/types/search'
 import type { Settings, SettingsPatch } from '@/types/settings'
 import type { DroppedFilesEvent, SystemInfo } from '@/types/system'
 import type { BatchSubmitRequest, TaskProgressEvent, TaskRecord, TaskSummary } from '@/types/task'
@@ -100,6 +105,7 @@ export interface WorkbenchPort {
   ): Promise<ChapterWindow>
   readChapterForEdit(bookId: string, chapterId: string): Promise<ChapterEditContent>
   searchBook(bookId: string, req: BookSearchRequest): Promise<BookSearchResult>
+  replaceBook(bookId: string, req: BookReplaceRequest): Promise<BookReplaceResult>
   saveChapterContent(
     bookId: string,
     chapterId: string,
