@@ -1,7 +1,7 @@
 import { SearchQuery } from '@codemirror/search'
 import type { EditorState } from '@codemirror/state'
 import type { Panel } from '@codemirror/view'
-import { expandRegexReplacementTemplate } from '@/domain/workbench'
+import { createSearchReplacementPreviewer, previewSearchReplacement } from '@/domain/workbench'
 import type { EditorSearchMetrics, EditorSearchParams } from '@/types/search'
 
 const MAX_SEARCH_METRICS_MATCHES = 2000
@@ -55,15 +55,13 @@ export function computeEditorReplacement(
   matchedText: string,
   params: EditorSearchParams,
 ): string | null {
-  if (!params.regex) return params.replace
-  try {
-    const re = new RegExp(params.query, params.matchCase ? 'u' : 'iu')
-    const exec = re.exec(matchedText)
-    if (!exec) return params.replace
-    return expandRegexReplacementTemplate(params.replace, exec)
-  } catch {
-    return null
-  }
+  return previewSearchReplacement(
+    matchedText,
+    params.query,
+    params.replace,
+    params.matchCase,
+    params.regex,
+  )
 }
 
 /**
@@ -74,14 +72,13 @@ export function collectEditorReplaceAllChanges(
   params: EditorSearchParams,
 ): EditorReplaceChange[] {
   if (!params.open || !params.query) return []
-  let re: RegExp | null = null
-  if (params.regex) {
-    try {
-      re = new RegExp(params.query, params.matchCase ? 'u' : 'iu')
-    } catch {
-      return []
-    }
-  }
+  const previewer = createSearchReplacementPreviewer(
+    params.query,
+    params.replace,
+    params.matchCase,
+    params.regex,
+  )
+  if (!previewer) return []
   const sq = buildEditorSearchQuery(params)
   if (!sq.valid) return []
 
@@ -91,11 +88,7 @@ export function collectEditorReplaceAllChanges(
     const { from, to } = step.value
     if (from === to) continue
     const slice = state.sliceDoc(from, to)
-    let insert = params.replace
-    if (re) {
-      const exec = re.exec(slice)
-      if (exec) insert = expandRegexReplacementTemplate(params.replace, exec)
-    }
+    const insert = previewer(slice)
     if (insert !== slice) {
       changes.push({ from, to, insert })
     }

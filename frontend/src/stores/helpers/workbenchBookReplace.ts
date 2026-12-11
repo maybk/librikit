@@ -4,10 +4,7 @@ import { readUserError } from '@/domain/error'
 import { t } from '@/lib/i18n'
 import { formatCount } from '@/presentation/format'
 import type { ChapterDiffFlow } from '@/stores/helpers/workbenchDiff'
-import {
-  evictChapterEditorCacheForBook,
-  type ChapterEditorFlow,
-} from '@/stores/helpers/workbenchEditor'
+import type { ChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
 import type { ChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
 import type { BookReplaceRequest, BookReplaceResult, BookSearchMatch } from '@/types/search'
@@ -16,7 +13,7 @@ export const BOOK_REPLACE_NOTICE_KEY = 'book-replace'
 
 export interface BookReplaceCallbacks {
   flushPendingEdit?: () => Promise<boolean>
-  onBookReplaced?: (bookId: string, res: BookReplaceResult) => void
+  onBookReplaced?: (res: BookReplaceResult) => void
   onError?: (err: unknown) => void
   onInfo?: (message: string, options?: { replaceKey?: string }) => void
   onSuccess?: (message: string, options?: { replaceKey?: string }) => void
@@ -28,11 +25,10 @@ export function applyBookReplaceResult(
   preview: ChapterPreviewFlow,
   editor: ChapterEditorFlow,
   diff: ChapterDiffFlow,
-  bookId: string,
   res: BookReplaceResult,
 ): void {
   preview.invalidateCache()
-  evictChapterEditorCacheForBook(bookId)
+  editor.invalidateCache()
   diff.closeChapterDiff()
   state.acceptBookState(res.state, true)
   const chId = state.selectedChapterId.value
@@ -94,7 +90,7 @@ export async function executeBookReplace(
     if (!state.isCurrent(bookId)) return false
 
     if (res.changedChapterIds.length > 0) {
-      callbacks.onBookReplaced?.(bookId, res)
+      callbacks.onBookReplaced?.(res)
     }
     await refreshSearch()
     if (!state.isCurrent(bookId)) return false

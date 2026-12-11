@@ -8,6 +8,7 @@ import {
   computeOutlineSummary,
   createDefaultRecipe,
   createPresetDraft,
+  createSearchReplacementPreviewer,
   defaultNamingTemplateForSplit,
   filterActiveDiagnostics,
   findNextDiagnosticChapterId,
@@ -305,5 +306,21 @@ describe('workbench domain & validation', () => {
       'Chapter 9 Final',
     )
     expect(suggestSplitTitleFromLine('   ', 'Fallback')).toBe('Fallback')
+  })
+
+  it('precompiles search replacement previewers for literal and regex templates', () => {
+    expect(createSearchReplacementPreviewer('', 'x', false, false)).toBeNull()
+    expect(createSearchReplacementPreviewer('(', 'x', false, true)).toBeNull()
+
+    const literal = createSearchReplacementPreviewer('foo', '$1bar', false, false)
+    expect(literal?.('FOO')).toBe('$1bar')
+
+    const regex = createSearchReplacementPreviewer(
+      '(清溪)(?<tail>宗)',
+      '$1门-${tail}-$$',
+      false,
+      true,
+    )
+    expect(regex?.('清溪宗')).toBe('清溪门-宗-$')
   })
 })

@@ -2,6 +2,7 @@ package library
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"unicode/utf8"
@@ -42,11 +43,34 @@ func ensureBaselineLocked(dir string, ch *ChapterEntry) error {
 	if err != nil {
 		return err
 	}
-	raw, err := storage.ReadRegularFileBounded(chPath, MaxSaveChapterBytes)
+	return copyRegularFileBoundedPrivate(chPath, basePath, maxCleanChapterSize, ch.ID)
+}
+
+func copyRegularFileBoundedPrivate(srcPath, dstPath string, maxBytes int64, chapterID string) error {
+	src, info, err := storage.OpenRegularFileNoFollow(srcPath)
 	if err != nil {
-		return apperr.Wrap(apperr.CodeInternal, "read chapter for baseline", err)
+		return apperr.Wrap(apperr.CodeInternal, "open chapter for baseline", err)
 	}
-	if err := storage.WritePrivateFile(basePath, raw); err != nil {
+	defer func() { _ = src.Close() }()
+	if info.Size() > maxBytes {
+		return apperr.New(apperr.CodeChapterTooLargeToEdit, "chapter exceeds baseline size limit").
+			WithParam("chapterId", chapterID)
+	}
+	err = storage.WritePrivateFileFrom(dstPath, func(w io.Writer) error {
+		n, copyErr := io.Copy(w, io.LimitReader(src, maxBytes+1))
+		if copyErr != nil {
+			return copyErr
+		}
+		if n > maxBytes {
+			return storage.ErrFileTooLarge
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, storage.ErrFileTooLarge) {
+			return apperr.New(apperr.CodeChapterTooLargeToEdit, "chapter exceeds baseline size limit").
+				WithParam("chapterId", chapterID)
+		}
 		return apperr.Wrap(apperr.CodeInternal, "write chapter baseline", err)
 	}
 	return nil
@@ -173,7 +197,7 @@ func (m *Manager) RevertChapter(bookID, chapterID string) (ChapterMutationResult
 		refreshChapterOrdinal(ch)
 	}
 	if bodyChanged {
-		baseText, _, err := readBaselineAndCurrent(dir, chapterID)
+		baseText, err := readBaselineFile(dir, chapterID, maxCleanChapterSize)
 		if err != nil {
 			return ChapterMutationResult{}, err
 		}
@@ -214,10 +238,18 @@ func computeChapterDiffLocked(dir string, state BookState, ch ChapterEntry) (Cha
 
 	baseText, curText, err := readBaselineAndCurrent(dir, ch.ID)
 	if err != nil {
-		if apperr.CodeOf(err) == apperr.CodeNotFound {
+		switch apperr.CodeOf(err) {
+		case apperr.CodeNotFound:
 			return out, nil
+		case apperr.CodeChapterTooLargeToEdit:
+			if hasRevertableBaseline(dir, ch.ID, maxCleanChapterSize) {
+				out.CanRevert = true
+				out.Truncated = true
+			}
+			return out, nil
+		default:
+			return ChapterDiff{}, err
 		}
-		return ChapterDiff{}, err
 	}
 	res := diff.Compare(baseText, curText, diff.Options{})
 	out.CanRevert = true
@@ -229,17 +261,38 @@ func computeChapterDiffLocked(dir string, state BookState, ch ChapterEntry) (Cha
 	return out, nil
 }
 
-func readBaselineAndCurrent(dir, chapterID string) (string, string, error) {
+func hasRevertableBaseline(dir, chapterID string, maxBytes int64) bool {
 	basePath, err := baselineFilePath(dir, chapterID)
 	if err != nil {
-		return "", "", err
+		return false
 	}
-	baseRaw, err := storage.ReadRegularFileBounded(basePath, MaxSaveChapterBytes)
+	info, err := os.Lstat(basePath)
+	return err == nil && info.Mode().IsRegular() && info.Size() <= maxBytes
+}
+
+func readBaselineFile(dir, chapterID string, maxBytes int64) (string, error) {
+	basePath, err := baselineFilePath(dir, chapterID)
+	if err != nil {
+		return "", err
+	}
+	baseRaw, err := storage.ReadRegularFileBounded(basePath, maxBytes)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", "", apperr.New(apperr.CodeNotFound, "chapter baseline not found").WithParam("chapterId", chapterID)
+			return "", apperr.New(apperr.CodeNotFound, "chapter baseline not found").WithParam("chapterId", chapterID)
 		}
-		return "", "", apperr.Wrap(apperr.CodeInternal, "read chapter baseline", err)
+		if errors.Is(err, storage.ErrFileTooLarge) {
+			return "", apperr.New(apperr.CodeChapterTooLargeToEdit, "chapter baseline exceeds size limit").
+				WithParam("chapterId", chapterID)
+		}
+		return "", apperr.Wrap(apperr.CodeInternal, "read chapter baseline", err)
+	}
+	return normalizeLF(string(baseRaw)), nil
+}
+
+func readBaselineAndCurrent(dir, chapterID string) (string, string, error) {
+	baseText, err := readBaselineFile(dir, chapterID, MaxSaveChapterBytes)
+	if err != nil {
+		return "", "", err
 	}
 	chPath, err := chapterFilePath(dir, chapterID)
 	if err != nil {
@@ -250,9 +303,13 @@ func readBaselineAndCurrent(dir, chapterID string) (string, string, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", "", apperr.New(apperr.CodeNotFound, "chapter body not found").WithParam("chapterId", chapterID)
 		}
+		if errors.Is(err, storage.ErrFileTooLarge) {
+			return "", "", apperr.New(apperr.CodeChapterTooLargeToEdit, "chapter body exceeds diff limit").
+				WithParam("chapterId", chapterID)
+		}
 		return "", "", apperr.Wrap(apperr.CodeInternal, "read chapter body", err)
 	}
-	return normalizeLF(string(baseRaw)), normalizeLF(string(curRaw)), nil
+	return baseText, normalizeLF(string(curRaw)), nil
 }
 
 func commitChapterBodyLocked(dir string, state *BookState, ch *ChapterEntry, body string, now string) error {

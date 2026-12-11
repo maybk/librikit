@@ -3,7 +3,7 @@ import { computed, useTemplateRef } from 'vue'
 import { ChevronDown, ChevronRight, Replace, ReplaceAll } from '@lucide/vue'
 import { useVirtualizer, type VirtualItem } from '@tanstack/vue-virtual'
 import AppButton from '@/components/base/button/AppButton.vue'
-import { buildSearchMatchKey, previewSearchReplacement } from '@/domain/workbench'
+import { buildSearchMatchKey, createSearchReplacementPreviewer } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import { formatChapterTitle, formatCount } from '@/presentation/format'
 import type { BookSearchChapterGroup, BookSearchMatch } from '@/types/search'
@@ -105,21 +105,19 @@ const rowVirtualizer = useVirtualizer(
   })),
 )
 
+const replacementPreviewer = computed(() =>
+  props.replaceOpen && props.query
+    ? createSearchReplacementPreviewer(props.query, props.replaceText, props.matchCase, props.regex)
+    : null,
+)
+
 const virtualRows = computed(() => {
   const out: Array<{ vRow: VirtualItem; row: FlatSearchRow; preview: string | null }> = []
+  const previewer = replacementPreviewer.value
   for (const vRow of rowVirtualizer.value.getVirtualItems()) {
     const row = flatRows.value[vRow.index]
     if (!row) continue
-    const preview =
-      props.replaceOpen && row.kind === 'match' && props.query
-        ? previewSearchReplacement(
-            row.match.match,
-            props.query,
-            props.replaceText,
-            props.matchCase,
-            props.regex,
-          )
-        : null
+    const preview = row.kind === 'match' && previewer ? previewer(row.match.match) : null
     out.push({ vRow, row, preview })
   }
   return out

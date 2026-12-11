@@ -100,6 +100,7 @@ export function createChapterDiffFlow(
       )
       if (!state.isCurrent(bookId)) return false
       preview.invalidateCache()
+      editor.invalidateCache()
       state.acceptChapterMutation({ book: res.book, chapter: res.chapter })
       refreshChapterDisplay(chapterId)
       chapterDiff.value = res.diff
@@ -142,6 +143,7 @@ export function createChapterDiffFlow(
         editor.clearEditor()
       }
       preview.invalidateCache()
+      editor.invalidateCache()
       state.acceptChapterMutation(mutated)
       if (chapterDiffOpen.value && chapterDiff.value?.chapterId === targetId) {
         closeChapterDiff()

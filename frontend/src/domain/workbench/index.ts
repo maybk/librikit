@@ -37,6 +37,7 @@ export {
   buildSearchMatchKey,
   buildTextHighlightSpec,
   createLiteralSearchMatcher,
+  createSearchReplacementPreviewer,
   expandRegexReplacementTemplate,
   findLiteralMatchesInChapter,
   groupHighlightSpansByLine,

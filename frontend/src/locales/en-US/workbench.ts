@@ -283,6 +283,7 @@ export const workbench: MessageSchema['workbench'] = {
     revertHunkBtn: 'Revert Hunk',
     noChanges: 'No changes in this chapter',
     baselineUnavailable: 'No pre-edit snapshot available',
+    oversizeNotice: 'Chapter is too large for line-by-line diff. You can still revert the chapter.',
     truncatedNotice:
       'Large changes combined into one block. You can still revert this block or the chapter.',
     revertConfirmTitle: 'Revert chapter?',

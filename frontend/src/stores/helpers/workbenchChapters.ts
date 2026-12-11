@@ -110,6 +110,7 @@ export function createWorkbenchChaptersFlow(
   }
 
   const focusChapterAfterMutation = (chapterId: string) => {
+    editor.invalidateCache()
     state.selectedChapterId.value = chapterId
     state.selectedChapterIds.value = [chapterId]
     selectionAnchorId.value = chapterId
@@ -239,6 +240,7 @@ export function createWorkbenchChaptersFlow(
       const next = await workbenchApi.deleteChapters(bookId, chapterIds)
       if (!state.isCurrent(bookId)) return false
       state.acceptBookState(next)
+      editor.invalidateCache()
       if (editingTarget) editor.clearEditor()
       if (diff.chapterDiff.value && targetSet.has(diff.chapterDiff.value.chapterId)) {
         diff.closeChapterDiff()
@@ -300,6 +302,7 @@ export function createWorkbenchChaptersFlow(
       const next = await workbenchApi.restoreChapters(bookId, chapterIds)
       if (!state.isCurrent(bookId)) return false
       state.acceptBookState(next)
+      editor.invalidateCache()
       notices.dismissByKey(OUTLINE_UNDO_NOTICE_KEY)
       if (chapterIds.length === 1 && next.outline.chapters.some((c) => c.id === chapterIds[0])) {
         selectChapter(chapterIds[0]!)

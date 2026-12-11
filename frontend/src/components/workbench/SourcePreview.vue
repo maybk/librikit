@@ -220,6 +220,7 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
       :loading="editor.loading"
       :oversize="editor.oversize"
       :error="editor.error"
+      :cache-epoch="editor.cacheEpoch"
       :find-request="editorFindRequest"
       :seed-find-query="
         chapterFind.query || (textHighlight?.mode === 'literal' ? textHighlight.query : '')

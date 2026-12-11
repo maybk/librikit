@@ -273,6 +273,7 @@ export const workbench = {
     revertHunkBtn: '撤回此块',
     noChanges: '当前章节暂无改动',
     baselineUnavailable: '暂无修改前快照，无法对比或还原',
+    oversizeNotice: '章节正文过大，已省略逐行对比，仍可直接还原本章。',
     truncatedNotice: '改动较大，已合并为整段对比，仍可直接撤回或还原本章。',
     revertConfirmTitle: '还原章节？',
     revertConfirmDesc: '将放弃「{title}」的当前修改，恢复为修改前的内容。',

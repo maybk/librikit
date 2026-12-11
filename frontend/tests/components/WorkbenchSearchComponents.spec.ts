@@ -1,9 +1,14 @@
 import { defineComponent, nextTick } from 'vue'
+import { undoDepth } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { mount } from '@vue/test-utils'
+import ChapterDiffView from '@/components/workbench/ChapterDiffView.vue'
 import ChapterFindBar from '@/components/workbench/ChapterFindBar.vue'
-import { createChapterEditorEngine } from '@/components/workbench/chapterEditorEngine'
+import {
+  clearChapterEditorCache,
+  createChapterEditorEngine,
+} from '@/components/workbench/chapterEditorEngine'
 import HighlightedText from '@/components/workbench/HighlightedText.vue'
 import SourcePreview from '@/components/workbench/SourcePreview.vue'
 import WorkbenchLeftPane from '@/components/workbench/WorkbenchLeftPane.vue'
@@ -457,5 +462,70 @@ describe('WorkbenchLeftPane, ChapterFindBar, HighlightedText & search shortcuts'
       engine.destroy()
       host.remove()
     }
+  })
+
+  it('evicts cached chapter undo history when unidirectional cacheEpoch advances', () => {
+    clearChapterEditorCache()
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const engine = createChapterEditorEngine({
+      parent: host,
+      chapterKey: 'editor:epoch-book:ch-1',
+      initialDoc: '第一章原文',
+      cacheEpoch: 1,
+      onDocChange: () => {},
+      onSave: () => {},
+      onBlur: () => {},
+    })
+
+    try {
+      const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!
+      view.dispatch({ changes: { from: 0, to: 5, insert: '第一章改稿' } })
+      expect(undoDepth(view.state)).toBeGreaterThan(0)
+
+      // 切到第二章写入 epoch=1 缓存；切回第一章（同 epoch）保留撤销历史。
+      engine.switchChapter('editor:epoch-book:ch-2', '第二章原文')
+      engine.switchChapter('editor:epoch-book:ch-1', '第一章改稿')
+      expect(undoDepth(view.state)).toBeGreaterThan(0)
+
+      // 再次切到第二章后推进外部 cacheEpoch=2（模拟全书替换/清洗/还原），切回第一章即使文本一致也不应复用过期撤销栈。
+      engine.switchChapter('editor:epoch-book:ch-2', '第二章原文')
+      engine.setCacheEpoch(2)
+      engine.switchChapter('editor:epoch-book:ch-1', '第一章改稿')
+      expect(undoDepth(view.state)).toBe(0)
+    } finally {
+      engine.destroy()
+      clearChapterEditorCache()
+      host.remove()
+    }
+  })
+
+  it('shows oversize diff banner and revert button when large chapter diff omits line hunks', () => {
+    const wrapper = mount(ChapterDiffView, {
+      props: {
+        chapter: { ...sampleChapters[0]!, edited: true },
+        diff: {
+          bookId: 'book-1',
+          bookRevision: 3,
+          chapterId: 'ch-1',
+          canRevert: true,
+          titleChanged: false,
+          bodyChanged: true,
+          addedLines: 0,
+          deletedLines: 0,
+          truncated: true,
+          hunks: [],
+        },
+        loading: false,
+        reverting: false,
+      },
+    })
+
+    expect(wrapper.find('[data-testid="chapter-diff-oversize-banner"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="chapter-diff-revert-all-btn"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="chapter-diff-missing-baseline-banner"]').exists()).toBe(
+      false,
+    )
+    wrapper.unmount()
   })
 })

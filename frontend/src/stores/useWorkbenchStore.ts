@@ -192,8 +192,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     jumpToChapterLine,
     onFocusHighlight: () => (highlightSource.value = 'book'),
     flushPendingEdit: editorFlow.flushPendingEdit,
-    onBookReplaced: (bookId, res) =>
-      applyBookReplaceResult(state, preview, editorFlow, diffFlow, bookId, res),
+    onBookReplaced: (res) => applyBookReplaceResult(state, preview, editorFlow, diffFlow, res),
     onError: showError,
     onInfo: noticeStore.showInfo,
     onSuccess: noticeStore.showSuccess,
@@ -270,6 +269,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     editorLoading: editorFlow.editorLoading,
     editorOversize: editorFlow.editorOversize,
     editorError: editorFlow.editorError,
+    editorCacheEpoch: editorFlow.cacheEpoch,
     isEditorDirty: editorFlow.isEditorDirty,
     chapterDiffOpen: diffFlow.chapterDiffOpen,
     chapterDiff: diffFlow.chapterDiff,

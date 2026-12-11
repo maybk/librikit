@@ -102,7 +102,7 @@ function rel(file: string): string {
 }
 
 describe('frontend architecture', () => {
-  it('Rule 1: App.vue, views/, components/, layouts/, and composables/ do not directly import @/api, @runtime, @bindings, or @wailsio/runtime, and composables/ stays decoupled from UI layers', () => {
+  it('Rule 1: App.vue, views/, components/, layouts/, and composables/ do not directly import @/api, @/stores/helpers, @runtime, @bindings, or @wailsio/runtime, and composables/ stays decoupled from UI layers', () => {
     const files = [
       resolve(sourceRoot, 'App.vue'),
       ...listFiles(resolve(sourceRoot, 'views')),
@@ -116,6 +116,8 @@ describe('frontend architecture', () => {
         if (
           spec === '@/api' ||
           spec.startsWith('@/api/') ||
+          spec === '@/stores/helpers' ||
+          spec.startsWith('@/stores/helpers/') ||
           spec === '@runtime' ||
           spec.startsWith('@runtime/') ||
           spec === '@bindings' ||

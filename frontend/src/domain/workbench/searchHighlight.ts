@@ -317,6 +317,29 @@ export function expandRegexReplacementTemplate(template: string, match: RegExpEx
 }
 
 /**
+ * 预编译单次查询的替换预览函数（正则仅编译一次），非法正则或空查询返回 null。
+ */
+export function createSearchReplacementPreviewer(
+  query: string,
+  replacement: string,
+  matchCase: boolean,
+  regex: boolean,
+): ((matchText: string) => string) | null {
+  if (!query) return null
+  if (!regex) return () => replacement
+  let re: RegExp
+  try {
+    re = new RegExp(query, matchCase ? 'u' : 'iu')
+  } catch {
+    return null
+  }
+  return (matchText: string) => {
+    const exec = re.exec(matchText)
+    return exec ? expandRegexReplacementTemplate(replacement, exec) : replacement
+  }
+}
+
+/**
  * 计算单条搜索命中在指定替换文本下的行内预览结果；非法正则或空查询返回 null。
  */
 export function previewSearchReplacement(
@@ -326,14 +349,6 @@ export function previewSearchReplacement(
   matchCase: boolean,
   regex: boolean,
 ): string | null {
-  if (!query) return null
-  if (!regex) return replacement
-  try {
-    const re = new RegExp(query, matchCase ? 'u' : 'iu')
-    const exec = re.exec(matchText)
-    if (!exec) return replacement
-    return expandRegexReplacementTemplate(replacement, exec)
-  } catch {
-    return null
-  }
+  const previewer = createSearchReplacementPreviewer(query, replacement, matchCase, regex)
+  return previewer ? previewer(matchText) : null
 }

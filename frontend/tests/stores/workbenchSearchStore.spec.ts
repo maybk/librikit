@@ -322,9 +322,11 @@ describe('workbenchSearchStore & Plan C chapter loading', () => {
     const singleHit = store.bookSearch.result!.groups[0]!.matches[2]!
     expect(singleHit.line).toBe(0)
     expect(singleHit.matchCol).toBe(1)
+    const epochBeforeSingle = store.editorCacheEpoch
     const singleOk = await store.bookSearch.replaceSingleMatch(singleHit)
     await flushPromises()
     expect(singleOk).toBe(true)
+    expect(store.editorCacheEpoch).toBeGreaterThan(epochBeforeSingle)
     expect(store.previewLines[0]).toBe('林凡推开门，看见林帆的倒影。')
     expect(store.bookSearch.result?.totalMatches).toBe(4)
 
@@ -352,9 +354,11 @@ describe('workbenchSearchStore & Plan C chapter loading', () => {
     store.bookSearch.setReplaceText('沈砚')
     vi.advanceTimersByTime(220)
     await flushPromises()
+    const epochBeforeAll = store.editorCacheEpoch
     const allOk = await store.bookSearch.replaceAllInBook()
     await flushPromises()
     expect(allOk).toBe(true)
+    expect(store.editorCacheEpoch).toBeGreaterThan(epochBeforeAll)
     expect(store.chapters[0]!.title).toBe('第一章 沈砚初遇')
     expect(store.chapters[1]!.title).toBe('第二章 沈砚破境')
     expect(store.draftBody).toBe('沈砚推开门，看见林帆的倒影，补充一句。')

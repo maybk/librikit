@@ -3,10 +3,7 @@ import { readUserError } from '@/domain/error'
 import { cloneRecipe, createDefaultRecipe } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import type { ChapterDiffFlow } from '@/stores/helpers/workbenchDiff'
-import {
-  evictChapterEditorCacheForBook,
-  type ChapterEditorFlow,
-} from '@/stores/helpers/workbenchEditor'
+import type { ChapterEditorFlow } from '@/stores/helpers/workbenchEditor'
 import type { ChapterPreviewFlow } from '@/stores/helpers/workbenchPreview'
 import type { WorkbenchReadingFlow } from '@/stores/helpers/workbenchReading'
 import type { WorkbenchRuntimeState } from '@/stores/helpers/workbenchState'
@@ -94,7 +91,7 @@ export function createWorkbenchBookFlow(
       const res = await workbenchApi.applyClean(bookId, state.recipe.value.clean)
       if (!state.isCurrent(bookId)) return false
       preview.invalidateCache()
-      evictChapterEditorCacheForBook(bookId)
+      editor.invalidateCache()
       diff.closeChapterDiff()
       state.acceptBookState(res.state, true)
       refreshSelectedContent()
@@ -130,7 +127,7 @@ export function createWorkbenchBookFlow(
       const opened = await workbenchApi.openBook(bookId)
       if (req !== transition) return false
       if (prior && prior.book.id !== bookId) {
-        evictChapterEditorCacheForBook(prior.book.id)
+        editor.invalidateCache()
         void workbenchApi.closeBook(prior.book.id).catch(() => {})
       }
       deps.dismissOutlineUndo()
@@ -209,7 +206,7 @@ export function createWorkbenchBookFlow(
     reading.clear()
     deps.dismissOutlineUndo()
     if (current) {
-      evictChapterEditorCacheForBook(current.book.id)
+      editor.invalidateCache()
       await workbenchApi.closeBook(current.book.id).catch(() => {})
     }
   }
@@ -243,7 +240,7 @@ export function createWorkbenchBookFlow(
       const next = await workbenchApi.reRecognize(bookId, encoding, spec, acknowledgeReset)
       if (!state.isCurrent(bookId)) return false
       preview.invalidateCache()
-      evictChapterEditorCacheForBook(bookId)
+      editor.invalidateCache()
       editor.clearEditor()
       diff.closeChapterDiff()
       reading.clear()

@@ -8,21 +8,6 @@ import type { ChapterEditorStatus, ContentViewMode } from '@/types/workbench'
 
 const AUTOSAVE_DEBOUNCE_MS = 600
 
-type BookEditorCacheEvictor = (bookId: string) => void
-
-let evictBookCacheHandler: BookEditorCacheEvictor | null = null
-
-/** 由按需加载的编辑器引擎注册按书缓存回收回调，避免主包静态引入 CodeMirror。 */
-export function registerChapterEditorCacheEvictor(handler: BookEditorCacheEvictor): void {
-  evictBookCacheHandler = handler
-}
-
-/** 释放指定书籍关联的编辑器撤销历史缓存（未加载编辑器引擎时为零成本空操作）。 */
-export function evictChapterEditorCacheForBook(bookId: string): void {
-  if (!bookId) return
-  evictBookCacheHandler?.(bookId)
-}
-
 export function createChapterEditorFlow(
   state: WorkbenchRuntimeState,
   preview: ChapterPreviewFlow,
@@ -40,6 +25,11 @@ export function createChapterEditorFlow(
   const editorLoading = ref(false)
   const editorOversize = ref(false)
   const editorError = ref('')
+  const cacheEpoch = ref(0)
+
+  const invalidateCache = () => {
+    cacheEpoch.value += 1
+  }
 
   let autosaveTimer: ReturnType<typeof setTimeout> | null = null
   let loadSeq = 0
@@ -258,7 +248,9 @@ export function createChapterEditorFlow(
     editorLoading,
     editorOversize,
     editorError,
+    cacheEpoch,
     isEditorDirty,
+    invalidateCache,
     cancelPendingAutosave: clearAutosaveTimer,
     clearEditor,
     loadChapterForEdit,

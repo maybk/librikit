@@ -256,3 +256,81 @@ func TestReplaceBookAllWithTrashedBaselineRevertToOriginalAndCanceled(t *testing
 		t.Fatalf("expected CodeCanceled, got %v", err)
 	}
 }
+
+func TestReplaceBookOversizeChapterBaselineDiffAndRevert(t *testing.T) {
+	mgr := NewManager(t.TempDir(), "")
+
+	// 构造超过 MaxSaveChapterBytes（4 MiB）但在 maxCleanChapterSize（16 MiB）内的超大单章（如未分章整本）。
+	filler := strings.Repeat("云海翻涌松涛阵阵。\n", 180_000) // ~4.8 MiB UTF-8
+	raw := "第一章 巨卷\n起笔故人归。\n" + filler + "终章故人散。\n"
+	srcPath := writeTempBook(t, "oversize.txt", raw)
+
+	imported, err := mgr.ImportFile(context.Background(), srcPath, storage.BookMetadataPatch{}, "UTF-8", libricore.RecognitionSpec{Mode: "auto"}, nil)
+	if err != nil {
+		t.Fatalf("ImportFile: %v", err)
+	}
+	ch := imported.Outline.Chapters[0]
+	if ch.Bytes <= MaxSaveChapterBytes {
+		t.Fatalf("expected fixture chapter > %d bytes, got %d", MaxSaveChapterBytes, ch.Bytes)
+	}
+
+	// 1. 单条与单章替换在 >4 MiB 章节上均能原子创建流式基线，不因 MaxSaveChapterBytes 报 internal。
+	matchRes, err := mgr.ReplaceBook(context.Background(), imported.Book.ID, BookReplaceRequest{
+		Scope:            ReplaceScopeMatch,
+		Query:            "故人",
+		Replacement:      "旧友",
+		ChapterID:        ch.ID,
+		Line:             0,
+		MatchCol:         0,
+		ExpectedRevision: imported.Book.Revision,
+	})
+	if err != nil {
+		t.Fatalf("ReplaceBook(match on oversize): %v", err)
+	}
+	if matchRes.ReplacedMatches != 1 || !matchRes.State.Outline.Chapters[0].Edited {
+		t.Fatalf("unexpected match replace result: %+v", matchRes)
+	}
+
+	chRes, err := mgr.ReplaceBook(context.Background(), imported.Book.ID, BookReplaceRequest{
+		Scope:       ReplaceScopeChapter,
+		Query:       "故人",
+		Replacement: "新朋",
+		ChapterID:   ch.ID,
+	})
+	if err != nil {
+		t.Fatalf("ReplaceBook(chapter on oversize): %v", err)
+	}
+	if chRes.ReplacedMatches != 1 {
+		t.Fatalf("expected 1 remaining match replaced, got %+v", chRes)
+	}
+
+	// 2. DiffChapter 对超 4 MiB 章节平滑降级：Truncated=true、CanRevert=true、空 Hunks（不抛 internal）。
+	diffRes, err := mgr.DiffChapter(imported.Book.ID, ch.ID)
+	if err != nil {
+		t.Fatalf("DiffChapter(oversize): %v", err)
+	}
+	if !diffRes.BodyChanged || !diffRes.Truncated || !diffRes.CanRevert || len(diffRes.Hunks) != 0 {
+		t.Fatalf("expected graceful oversize diff fallback, got %+v", diffRes)
+	}
+
+	// 3. 按块撤回在超 4 MiB 章节上返回结构化超限码而非 internal。
+	if _, _, err := mgr.RevertChapterHunk(imported.Book.ID, ch.ID, 0, diffRes.BookRevision); apperr.CodeOf(err) != apperr.CodeChapterTooLargeToEdit {
+		t.Fatalf("expected CodeChapterTooLargeToEdit on oversize hunk revert, got %v", err)
+	}
+
+	// 4. 整章还原支持完整恢复超 4 MiB 基线并清除 Edited 标记与基线文件。
+	reverted, err := mgr.RevertChapter(imported.Book.ID, ch.ID)
+	if err != nil {
+		t.Fatalf("RevertChapter(oversize): %v", err)
+	}
+	if reverted.Chapter.Edited || reverted.Chapter.ContentSHA256 != ch.ContentSHA256 {
+		t.Fatalf("expected oversize chapter fully restored, got %+v", reverted.Chapter)
+	}
+	win, err := mgr.ReadChapterWindow(imported.Book.ID, ch.ID, 0, 2, 1024)
+	if err != nil {
+		t.Fatalf("ReadChapterWindow: %v", err)
+	}
+	if len(win.Lines) == 0 || win.Lines[0] != "起笔故人归。" {
+		t.Fatalf("expected original first line restored, got %v", win.Lines)
+	}
+}

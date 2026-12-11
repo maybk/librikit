@@ -216,6 +216,7 @@ export function useWorkbenchSession() {
     loading: workbenchStore.editorLoading,
     oversize: workbenchStore.editorOversize,
     error: workbenchStore.editorError,
+    cacheEpoch: workbenchStore.editorCacheEpoch,
   }))
 
   const chapterDiffViewState = computed<ChapterDiffViewState>(() => ({

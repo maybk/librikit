@@ -29,14 +29,27 @@ const revertSubmitting = ref(false)
 
 const chapterTitle = computed(() => formatChapterTitle(props.chapter, props.diff?.currentTitle))
 
+const isOversizeBodyDiff = computed(() =>
+  Boolean(
+    props.diff &&
+    props.diff.bodyChanged &&
+    props.diff.hunks.length === 0 &&
+    props.diff.truncated &&
+    props.diff.canRevert,
+  ),
+)
+
 const hasVisibleDiff = computed(() =>
-  Boolean(props.diff && (props.diff.titleChanged || props.diff.hunks.length > 0)),
+  Boolean(
+    props.diff &&
+    (props.diff.titleChanged || props.diff.hunks.length > 0 || isOversizeBodyDiff.value),
+  ),
 )
 
 const baselineMissing = computed(() =>
   Boolean(
     props.diff &&
-    ((props.diff.bodyChanged && props.diff.hunks.length === 0) ||
+    ((props.diff.bodyChanged && props.diff.hunks.length === 0 && !isOversizeBodyDiff.value) ||
       (props.chapter?.edited && !props.diff.canRevert)),
   ),
 )
@@ -179,7 +192,16 @@ const confirmRevertAll = async () => {
 
     <div v-else class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
       <div
-        v-if="diff.truncated"
+        v-if="isOversizeBodyDiff"
+        data-testid="chapter-diff-oversize-banner"
+        class="flex items-center gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-soft/50 px-3 py-2 text-caption text-tone-warning-fg"
+      >
+        <AlertTriangle class="size-4 shrink-0" aria-hidden="true" />
+        <span>{{ t('workbench.diff.oversizeNotice') }}</span>
+      </div>
+
+      <div
+        v-else-if="diff.truncated"
         class="flex items-center gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-soft/50 px-3 py-2 text-caption text-tone-warning-fg"
       >
         <AlertTriangle class="size-4 shrink-0" aria-hidden="true" />
@@ -187,7 +209,7 @@ const confirmRevertAll = async () => {
       </div>
 
       <div
-        v-if="diff.bodyChanged && diff.hunks.length === 0"
+        v-if="diff.bodyChanged && diff.hunks.length === 0 && !isOversizeBodyDiff"
         data-testid="chapter-diff-missing-baseline-banner"
         class="flex items-center gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-soft/50 px-3 py-2 text-caption text-tone-warning-fg"
       >

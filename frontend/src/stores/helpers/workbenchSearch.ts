@@ -176,22 +176,12 @@ export function createWorkbenchBookSearchFlow(
     else focusSeq.value += 1
   }
 
-  const applyFromChapterFind = (
-    nextQuery: string | ChapterFindPromotePayload,
-    nextMatchCase = false,
-    nextRegex = false,
-  ) => {
-    if (typeof nextQuery === 'object') {
-      matchCase.value = nextQuery.matchCase
-      regex.value = nextQuery.regex
-      query.value = nextQuery.query
-      if (nextQuery.replaceText !== undefined) replaceText.value = nextQuery.replaceText
-      if (nextQuery.replaceOpen) replaceOpen.value = true
-    } else {
-      matchCase.value = nextMatchCase
-      regex.value = nextRegex
-      query.value = nextQuery
-    }
+  const applyFromChapterFind = (payload: ChapterFindPromotePayload) => {
+    matchCase.value = payload.matchCase
+    regex.value = payload.regex
+    query.value = payload.query
+    if (payload.replaceText !== undefined) replaceText.value = payload.replaceText
+    if (payload.replaceOpen) replaceOpen.value = true
     leftTab.value = 'search'
     callbacks.onFocusHighlight?.()
     if (replaceOpen.value && query.value) replaceFocusSeq.value += 1

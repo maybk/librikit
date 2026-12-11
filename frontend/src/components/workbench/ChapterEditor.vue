@@ -35,10 +35,11 @@ const props = withDefaults(
     loading: boolean
     oversize: boolean
     error: string
+    cacheEpoch?: number
     findRequest?: ChapterFindOpenRequest | null
     seedFindQuery?: string
   }>(),
-  { bookId: '', findRequest: null, seedFindQuery: '' },
+  { bookId: '', cacheEpoch: 0, findRequest: null, seedFindQuery: '' },
 )
 
 const emit = defineEmits<{
@@ -82,6 +83,7 @@ const mountEngine = async () => {
     parent: editorHost.value,
     chapterKey: chapterKey.value,
     initialDoc: props.body,
+    cacheEpoch: props.cacheEpoch,
     onDocChange: (nextDoc) => emit('update:body', nextDoc),
     onSave: () => emit('save-now'),
     onBlur: () => emit('save-now'),
@@ -98,6 +100,13 @@ onMounted(() => {
 onBeforeUnmount(() => {
   destroyEngine()
 })
+
+watch(
+  () => props.cacheEpoch,
+  (epoch) => {
+    engine?.setCacheEpoch(epoch)
+  },
+)
 
 watch(
   () => props.bookId,

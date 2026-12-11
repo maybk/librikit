@@ -43,6 +43,7 @@ export interface ChapterEditorViewState {
   loading: boolean
   oversize: boolean
   error: string
+  cacheEpoch?: number
 }
 
 export interface ChapterDiffViewState {

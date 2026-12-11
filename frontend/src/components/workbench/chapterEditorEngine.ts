@@ -20,7 +20,6 @@ import {
   scanEditorSearchMatches,
 } from '@/components/workbench/chapterEditorSearch'
 import { t } from '@/lib/i18n'
-import { registerChapterEditorCacheEvictor } from '@/stores/helpers/workbenchEditor'
 import type {
   EditorSearchController,
   EditorSearchMetrics,
@@ -34,6 +33,7 @@ const SERIALIZED_STATE_FIELDS = { history: historyField }
 interface CachedChapterState {
   json: unknown
   doc: string
+  epoch: number
 }
 
 const chapterStateCache = new Map<string, CachedChapterState>()
@@ -42,21 +42,22 @@ export function clearChapterEditorCache(): void {
   chapterStateCache.clear()
 }
 
-export function clearChapterEditorCacheForBook(bookId: string): void {
-  if (!bookId) return
-  const needle = `:${bookId}:`
-  for (const key of chapterStateCache.keys()) {
-    if (key.includes(needle)) {
+function pruneStaleCacheEntries(epoch: number): void {
+  for (const [key, entry] of chapterStateCache) {
+    if (entry.epoch !== epoch) {
       chapterStateCache.delete(key)
     }
   }
 }
 
-registerChapterEditorCacheEvictor(clearChapterEditorCacheForBook)
-
-function readCachedState(key: string, doc: string, extensions: Extension[]): EditorState | null {
+function readCachedState(
+  key: string,
+  doc: string,
+  epoch: number,
+  extensions: Extension[],
+): EditorState | null {
   const hit = chapterStateCache.get(key)
-  if (!hit || hit.doc !== doc) {
+  if (!hit || hit.doc !== doc || hit.epoch !== epoch) {
     if (hit) chapterStateCache.delete(key)
     return null
   }
@@ -70,7 +71,7 @@ function readCachedState(key: string, doc: string, extensions: Extension[]): Edi
   }
 }
 
-function writeCachedState(key: string, state: EditorState): void {
+function writeCachedState(key: string, state: EditorState, epoch: number): void {
   chapterStateCache.delete(key)
   if (chapterStateCache.size >= MAX_CACHED_CHAPTER_STATES) {
     const oldest = chapterStateCache.keys().next().value
@@ -79,6 +80,7 @@ function writeCachedState(key: string, state: EditorState): void {
   chapterStateCache.set(key, {
     json: state.toJSON(SERIALIZED_STATE_FIELDS),
     doc: state.doc.toString(),
+    epoch,
   })
 }
 
@@ -149,6 +151,7 @@ export interface ChapterEditorEngineOptions {
   parent: HTMLElement
   chapterKey: string
   initialDoc: string
+  cacheEpoch?: number
   onDocChange: (nextDoc: string) => void
   onSave: () => void
   onBlur: () => void
@@ -159,12 +162,15 @@ export interface ChapterEditorEngineOptions {
 export interface ChapterEditorEngine extends EditorSearchController {
   switchChapter: (chapterKey: string, doc: string) => void
   syncExternalDoc: (doc: string) => void
+  setCacheEpoch: (epoch: number) => void
   destroy: () => void
 }
 
 export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): ChapterEditorEngine {
   let activeKey = opts.chapterKey
+  let activeEpoch = opts.cacheEpoch ?? 0
   let isSyncing = false
+  pruneStaleCacheEntries(activeEpoch)
   // 离屏容器托管 @codemirror/search 的 Headless 占位面板，避免 .cm-panels-bottom 进入可见 DOM
   // 或在 display:none 时让 CM6 coveredMargins 返回 bottom=0 导致拖选自动向下滚。
   const hiddenPanelContainer = document.createElement('div')
@@ -254,7 +260,7 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
     EditorState.create({ doc, extensions: buildExtensions() })
 
   const resolveState = (key: string, doc: string): EditorState =>
-    readCachedState(key, doc, buildExtensions()) ?? makeState(doc)
+    readCachedState(key, doc, activeEpoch, buildExtensions()) ?? makeState(doc)
 
   const view = new EditorView({
     state: resolveState(activeKey, opts.initialDoc),
@@ -289,7 +295,7 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
       syncExternalDoc(doc)
       return
     }
-    if (activeKey) writeCachedState(activeKey, view.state)
+    if (activeKey) writeCachedState(activeKey, view.state, activeEpoch)
     activeKey = chapterKey
     isSyncing = true
     try {
@@ -298,6 +304,12 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
       isSyncing = false
     }
     if (activeSearch.open) setSearchState(activeSearch, false)
+  }
+
+  const setCacheEpoch = (epoch: number) => {
+    if (epoch === activeEpoch) return
+    activeEpoch = epoch
+    pruneStaleCacheEntries(epoch)
   }
 
   const syncExternalDoc = (doc: string) => {
@@ -317,6 +329,7 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
   return {
     switchChapter,
     syncExternalDoc,
+    setCacheEpoch,
     setSearchState,
     findNext: () => {
       if (!activeSearch.open || !activeSearch.query) return
@@ -375,7 +388,7 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
     },
     getSelectedSingleLine: () => readSingleLineSelection(view),
     destroy: () => {
-      if (activeKey) writeCachedState(activeKey, view.state)
+      if (activeKey) writeCachedState(activeKey, view.state, activeEpoch)
       view.destroy()
     },
   }
