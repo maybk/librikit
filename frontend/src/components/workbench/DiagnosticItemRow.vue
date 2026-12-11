@@ -4,6 +4,7 @@ import { CornerLeftUp, Scissors, SlidersHorizontal, Trash2 } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import { t } from '@/lib/i18n'
 import { formatDiagnosticActionLabel } from '@/presentation/diagnostics'
+import type { RuleDisplayRef } from '@/presentation/task'
 import type { HeadingLevel } from '@/types/recipe'
 import type { DiagnosticAction, DiagnosticCandidate } from '@/types/workbench'
 
@@ -26,10 +27,12 @@ const props = withDefaults(
     item: DisplayDiagnosticItem
     index: number
     totalChapters?: number
+    rules?: readonly RuleDisplayRef[]
     busy?: boolean
   }>(),
   {
     totalChapters: 0,
+    rules: () => [],
     busy: false,
   },
 )
@@ -167,7 +170,7 @@ const triggerAction = (action: DiagnosticAction) => {
           />
           <Trash2 v-else-if="action.kind === 'delete_chapter'" class="size-3" aria-hidden="true" />
           <SlidersHorizontal v-else class="size-3" aria-hidden="true" />
-          <span>{{ formatDiagnosticActionLabel(action) }}</span>
+          <span>{{ formatDiagnosticActionLabel(action, rules) }}</span>
         </AppButton>
       </div>
     </div>

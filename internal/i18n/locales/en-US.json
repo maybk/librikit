@@ -199,7 +199,8 @@
     "update_no_release": "No official release has been published yet.",
     "update_invalid_version": "Release metadata format is invalid. Try again later.",
     "update_not_ready": "Download the update package before installing.",
-    "update_rollback_failed": "Update failed and rollback did not complete cleanly. Please reinstall manually."
+    "update_rollback_failed": "Update failed and rollback did not complete cleanly. Please reinstall manually.",
+    "preset_example_mismatch": "Example heading does not match the rule; disabled by default."
   },
   "tray": {
     "openWindow": "Workbench",
@@ -220,6 +221,7 @@
   },
   "dialogs": {
     "pickFilesTitle": "Select Text Files",
+    "textFilesFilter": "Text & Markdown Files",
     "pickDirectoryTitle": "Select Output Directory",
     "quitConfirmTitle": "Quit LibriKit",
     "quitConfirmMessage": "Tasks are currently running. Quitting will cancel unfinished tasks. Continue?",

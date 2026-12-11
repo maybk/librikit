@@ -158,6 +158,7 @@ func (m *Manager) ImportScanned(
 			res.Failed = append(res.Failed, ImportPathFailure{
 				Path:  f.Path,
 				Error: impErr.Error(),
+				err:   impErr,
 			})
 			continue
 		}

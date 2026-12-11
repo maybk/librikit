@@ -104,10 +104,11 @@ const effectiveDefault = computed(() =>
 
 const previewName = computed(() =>
   renderNamingExample(props.modelValue.template ?? '', {
-    name: props.sampleBookName || undefined,
-    title: props.sampleTitle || undefined,
-    last: props.sampleLastTitle || undefined,
-    volume: props.sampleVolume || undefined,
+    name: props.sampleBookName || t('steps.output.namingSamples.book'),
+    title: props.sampleTitle || t('steps.output.namingSamples.title'),
+    last: props.sampleLastTitle || t('steps.output.namingSamples.lastTitle'),
+    volume:
+      props.sampleVolume || (props.hasVolumes ? t('steps.output.namingSamples.volume') : undefined),
     format: props.format,
     splitMode: resolvedSplitMode.value,
     splitLevel: props.splitSpec?.level,

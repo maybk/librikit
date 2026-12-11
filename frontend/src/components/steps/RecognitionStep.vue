@@ -110,6 +110,7 @@ const ruleOptions = computed<SelectOption[]>(() =>
     <RecognitionScoreCard
       v-if="form.activeSpec.value.mode === 'auto' && ruleSummary?.winner?.ruleId"
       :rule-summary="ruleSummary"
+      :available-rules="availableRules"
     />
 
     <OptionGroup v-if="form.activeSpec.value.mode === 'manual'">

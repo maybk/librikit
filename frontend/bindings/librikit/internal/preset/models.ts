@@ -20,6 +20,10 @@ export interface ImportPreviewEntry {
      * librikit | legado
      */
     "sourceKind": string;
+
+    /**
+     * 本地化校验错误或告警文案
+     */
     "warning"?: string;
 }
 

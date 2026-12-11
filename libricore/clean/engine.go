@@ -46,9 +46,11 @@ type activePlan struct {
 }
 
 type ruleTracker struct {
-	report     RuleReport
-	samples    []DiffSample
-	detectOnly bool
+	report      RuleReport
+	samples     []DiffSample
+	detectOnly  bool
+	ruleKind    string
+	rulePattern string
 }
 
 func (rt *ruleTracker) recordHit(lineNo int, before, after string) {
@@ -59,10 +61,12 @@ func (rt *ruleTracker) recordHit(lineNo int, before, after string) {
 	}
 	if !rt.detectOnly && len(rt.samples) < maxSamplesPerRule && before != after {
 		rt.samples = append(rt.samples, DiffSample{
-			RuleID: rt.report.RuleID,
-			Line:   lineNo,
-			Before: truncateSample(before),
-			After:  truncateSample(after),
+			RuleID:      rt.report.RuleID,
+			RuleKind:    rt.ruleKind,
+			RulePattern: rt.rulePattern,
+			Line:        lineNo,
+			Before:      truncateSample(before),
+			After:       truncateSample(after),
 		})
 	}
 }
@@ -75,10 +79,12 @@ func (rt *ruleTracker) recordDelete(lineNo int, before string) {
 	}
 	if len(rt.samples) < maxSamplesPerRule {
 		rt.samples = append(rt.samples, DiffSample{
-			RuleID: rt.report.RuleID,
-			Line:   lineNo,
-			Before: truncateSample(before),
-			After:  "",
+			RuleID:      rt.report.RuleID,
+			RuleKind:    rt.ruleKind,
+			RulePattern: rt.rulePattern,
+			Line:        lineNo,
+			Before:      truncateSample(before),
+			After:       "",
 		})
 	}
 }
@@ -389,6 +395,12 @@ func buildActivePlan(spec libricore.CleanSpec) *activePlan {
 			}
 			userIdx++
 			rt := addTracker(id, false)
+			rt.ruleKind = r.Kind
+			if r.Kind == KindDeleteBlock {
+				rt.rulePattern = strings.TrimSpace(r.Start)
+			} else {
+				rt.rulePattern = strings.TrimSpace(r.Pattern)
+			}
 			cur := compiledUserRule{spec: r, tracker: rt}
 			compileUserCleanRule(&cur)
 			p.userRules = append(p.userRules, cur)

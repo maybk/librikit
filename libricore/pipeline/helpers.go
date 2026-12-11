@@ -143,16 +143,30 @@ func buildNamingBatch(
 	return resolved, usesVolumeSubdirs, nil
 }
 
-func defaultFrontMatterLabel(bookName string, segments []split.Segment) string {
+func preferChineseLabel(bookName string, segments []split.Segment) bool {
 	if containsCJK(bookName) {
-		return "前言"
+		return true
 	}
 	for _, seg := range segments {
 		if containsCJK(seg.FirstTitle) || containsCJK(seg.VolumeTitle) {
-			return "前言"
+			return true
 		}
 	}
+	return false
+}
+
+func defaultFrontMatterLabel(bookName string, segments []split.Segment) string {
+	if preferChineseLabel(bookName, segments) {
+		return "前言"
+	}
 	return "Front Matter"
+}
+
+func defaultTOCSuffix(bookName string, segments []split.Segment) string {
+	if preferChineseLabel(bookName, segments) {
+		return "_目录"
+	}
+	return "_TOC"
 }
 
 func containsCJK(s string) bool {

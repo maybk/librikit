@@ -15,6 +15,8 @@ export interface BookCleanDiffSample {
     "chapterId": string;
     "chapterTitle": string;
     "ruleId": string;
+    "ruleKind"?: string;
+    "rulePattern"?: string;
     "line": number;
     "before": string;
     "after": string;

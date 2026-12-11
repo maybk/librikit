@@ -340,3 +340,65 @@ func TestPipelineDefaultRecipeAutoNamingAcrossSplitModesAndVolumes(t *testing.T)
 		}
 	}
 }
+
+func TestPipelineSeparateTOCFilenameFollowsBookLanguage(t *testing.T) {
+	cases := []struct {
+		name     string
+		fileName string
+		content  string
+		wantTOC  string
+	}{
+		{
+			name:     "chinese",
+			fileName: "星海漫游.txt",
+			content:  "第一章 启航\n内容。\n\n第二章 归途\n内容。\n",
+			wantTOC:  "星海漫游_目录.md",
+		},
+		{
+			name:     "english",
+			fileName: "Starlight.txt",
+			content:  "Chapter 1 Arrival\nSome harbor story.\n\nChapter 2 Beacon\nMore story.\n",
+			wantTOC:  "Starlight_TOC.md",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			src := filepath.Join(dir, tc.fileName)
+			if err := os.WriteFile(src, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			sess, err := pipeline.Inspect(context.Background(), pipeline.Input{
+				Path:     src,
+				CacheDir: filepath.Join(dir, "cache"),
+			}, libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, nil)
+			if err != nil {
+				t.Fatalf("Inspect failed: %v", err)
+			}
+			defer func() { _ = sess.Close() }()
+
+			recipe := libricore.DefaultRecipe()
+			recipe.Output.Format = libricore.FormatMarkdown
+			recipe.Output.Markdown = &libricore.MarkdownOutputSpec{SeparateTOC: true}
+			recipe.Output.Location = libricore.OutputLocation{
+				Mode: libricore.OutputLocationCustom,
+				Path: filepath.Join(dir, "out"),
+			}
+
+			plan, err := sess.PreviewPlan(context.Background(), recipe, nil, nil)
+			if err != nil {
+				t.Fatalf("PreviewPlan failed: %v", err)
+			}
+			var gotTOC string
+			for _, f := range plan.Files {
+				if f.IsTOC {
+					gotTOC = f.FileName
+				}
+			}
+			if gotTOC != tc.wantTOC {
+				t.Fatalf("TOC fileName = %q, want %q", gotTOC, tc.wantTOC)
+			}
+		})
+	}
+}

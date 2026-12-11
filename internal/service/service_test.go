@@ -16,6 +16,7 @@ import (
 	"uuid"
 
 	"librikit/internal/apperr"
+	"librikit/internal/i18n"
 	"librikit/internal/settings"
 	"librikit/internal/storage"
 	"librikit/internal/task"
@@ -528,4 +529,114 @@ func TestServiceBootstrapConcurrentWithExportAndShutdownTimeoutPreservesRunDir(t
 		t.Fatalf("expected runTmpDir removed after clean Shutdown, err=%v", err)
 	}
 	libritest.AssertNoGoroutineLeak(t)
+}
+
+func TestServiceOutboundLocalizationForTasksImportAndPresets(t *testing.T) {
+	root := t.TempDir()
+	extDir := t.TempDir()
+	emptyPath := filepath.Join(extDir, "blank.txt")
+	if err := os.WriteFile(emptyPath, []byte("   \n\n  "), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 预置一条中断的任务记录（磁盘只存语言无关的 ErrorCode 与原始英文 ErrorDetail）。
+	crashedID := uuid.NewV7().String()
+	now := time.Now().UTC().Format(time.RFC3339)
+	indexRaw, err := json.Marshal([]task.Summary{{
+		ID:           crashedID,
+		Kind:         task.KindSingle,
+		Name:         "interrupted-book",
+		Status:       task.StatusRunning,
+		OutputFormat: string(libricore.FormatTXT),
+		SplitMode:    string(libricore.SplitModePerChapter),
+		Revision:     1,
+		Attempt:      1,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.WritePrivateFile(storage.TasksIndexPath(root), append(indexRaw, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	detailRaw, err := json.Marshal(struct {
+		Recipe libricore.Recipe `json:"recipe"`
+	}{
+		Recipe: libricore.DefaultRecipe(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemPath, err := storage.TaskItemPath(root, crashedID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.WritePrivateFile(itemPath, append(detailRaw, '\n')); err != nil {
+		t.Fatal(err)
+	}
+
+	st := settings.NewStore(root)
+	zhLang := "zh-CN"
+	if _, err := st.Update(settings.Patch{Language: &zhLang}); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(root, "0.1.0", st)
+	svc.Bootstrap(context.Background())
+	defer func() { _ = svc.Shutdown(context.Background()) }()
+
+	// 1. 中文下任务摘要、详情、批量导入失败与预设导入校验错误均输出中文，且不污染 Legado WarningCode。
+	wantInterruptedZh := i18n.FormatInlineError(apperr.New(apperr.CodeTaskInterrupted, ""), "zh-CN")
+	tasksZh, err := svc.ListTasks()
+	if err != nil || len(tasksZh) != 1 || tasksZh[0].ErrorDetail != wantInterruptedZh {
+		t.Fatalf("ListTasks zh = %+v err=%v, want ErrorDetail=%q", tasksZh, err, wantInterruptedZh)
+	}
+	recZh, err := svc.GetTask(crashedID)
+	if err != nil || recZh.ErrorDetail != wantInterruptedZh {
+		t.Fatalf("GetTask zh = %+v err=%v, want ErrorDetail=%q", recZh, err, wantInterruptedZh)
+	}
+
+	impZh, err := svc.ImportBookPaths(context.Background(), []string{emptyPath})
+	wantEmptyZh := i18n.FormatInlineError(apperr.New(apperr.CodeInputEmpty, ""), "zh-CN")
+	if err != nil || len(impZh.Failed) != 1 || impZh.Failed[0].Error != wantEmptyZh {
+		t.Fatalf("ImportBookPaths zh = %+v err=%v, want %q", impZh, err, wantEmptyZh)
+	}
+
+	legadoJSON := `[
+		{"name":"InvalidRegex","rule":"[unclosed","example":"","enable":true},
+		{"name":"Mismatch","rule":"^Chapter [0-9]+$","example":"不匹配","enable":true}
+	]`
+	prevZh, err := svc.PreviewImportPresets(legadoJSON)
+	wantRegexZh := i18n.FormatInlineError(apperr.New(apperr.Code(libricore.CodeRuleInvalidRegex), ""), "zh-CN")
+	wantMismatchZh := i18n.ReasonText(apperr.ReasonPresetExampleMismatch, "zh-CN")
+	if err != nil || len(prevZh) != 2 {
+		t.Fatalf("PreviewImportPresets zh = %+v err=%v", prevZh, err)
+	}
+	if prevZh[0].Status != "invalid" || prevZh[0].Warning != wantRegexZh {
+		t.Fatalf("invalid preset entry zh = %+v, want Warning=%q", prevZh[0], wantRegexZh)
+	}
+	if prevZh[1].Warning != wantMismatchZh {
+		t.Fatalf("mismatch preset entry zh = %+v, want Warning=%q", prevZh[1], wantMismatchZh)
+	}
+
+	// 2. 切换至英文后，同一条磁盘历史任务立即可返回英文文案，验证未把旧语言写死在持久化文件中。
+	enLang := "en-US"
+	if _, err := svc.UpdateSettings(settings.Patch{Language: &enLang}); err != nil {
+		t.Fatal(err)
+	}
+	wantInterruptedEn := i18n.FormatInlineError(apperr.New(apperr.CodeTaskInterrupted, ""), "en-US")
+	tasksEn, err := svc.ListTasks()
+	if err != nil || len(tasksEn) != 1 || tasksEn[0].ErrorDetail != wantInterruptedEn {
+		t.Fatalf("ListTasks en = %+v err=%v, want ErrorDetail=%q", tasksEn, err, wantInterruptedEn)
+	}
+	impEn, err := svc.ImportBookPaths(context.Background(), []string{emptyPath})
+	wantEmptyEn := i18n.FormatInlineError(apperr.New(apperr.CodeInputEmpty, ""), "en-US")
+	if err != nil || len(impEn.Failed) != 1 || impEn.Failed[0].Error != wantEmptyEn {
+		t.Fatalf("ImportBookPaths en = %+v err=%v, want %q", impEn, err, wantEmptyEn)
+	}
+	prevEn, err := svc.PreviewImportPresets(legadoJSON)
+	wantMismatchEn := i18n.ReasonText(apperr.ReasonPresetExampleMismatch, "en-US")
+	if err != nil || len(prevEn) != 2 || prevEn[1].Warning != wantMismatchEn {
+		t.Fatalf("PreviewImportPresets en = %+v err=%v, want mismatch=%q", prevEn, err, wantMismatchEn)
+	}
 }

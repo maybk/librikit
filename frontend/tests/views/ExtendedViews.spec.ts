@@ -93,9 +93,11 @@ describe('Merge, Batch, Tasks, and Presets views', () => {
       await tasksWrapper.find(`[data-testid="task-row-${firstId}"]`).trigger('click')
       await flushPromises()
       expect(tasksWrapper.find('[data-testid="task-detail-sheet"]').exists()).toBe(true)
-      expect(tasksWrapper.find('[data-testid="task-detail-sheet"]').text()).toContain(
-        tasksStore.tasks[0]!.name,
-      )
+      const detailText = tasksWrapper.find('[data-testid="task-detail-sheet"]').text()
+      expect(detailText).toContain(tasksStore.tasks[0]!.name)
+      expect(detailText).toContain('不切分')
+      expect(detailText).not.toContain('per_chapter')
+      expect(detailText).not.toContain('none')
 
       // 详情文件不可用时保留摘要与输出目录入口并展示降级提示。
       const { taskApi } = await import('@/api/tasks')
@@ -145,6 +147,10 @@ describe('Merge, Batch, Tasks, and Presets views', () => {
     await wrapper.find('[data-testid="preset-duplicate-btn"]').trigger('click')
     await flushPromises()
     expect(presetsStore.rules.length).toBe(before + 1)
+    const duplicated = presetsStore.rules.find((item) => !item.builtin)
+    expect(duplicated?.name).toContain('副本')
+    expect(duplicated?.name).not.toContain('(Copy)')
+    expect(duplicated?.name).not.toContain('cn-chapter')
 
     wrapper.unmount()
   })
@@ -292,6 +298,36 @@ describe('Merge, Batch, Tasks, and Presets views', () => {
       await wrapper.vm.$nextTick()
       expect(importConfirmBtn.disabled).toBe(true)
       expect(document.body.querySelector('[data-testid="preset-import-preview-list"]')).toBeNull()
+
+      // ImportPreviewDialog resolves built-in nameKey and renders backend-localized warning text.
+      const previewSpy = vi.spyOn(presetApi, 'previewImport').mockResolvedValueOnce([
+        {
+          item: {
+            schema: 'librikit/preset',
+            version: 1,
+            kind: 'rule',
+            id: 'builtin:cn-chapter',
+            nameKey: 'rules.builtin.cnChapter',
+            enabled: false,
+          },
+          status: 'new',
+          sourceKind: 'legado',
+          warning: '示例标题未匹配当前规则，已默认禁用。',
+        },
+      ])
+      textarea.value = '[{"name":"","rule":"^第.+章"}]'
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      await wrapper.vm.$nextTick()
+      document.body
+        .querySelector<HTMLButtonElement>('[data-testid="preset-import-parse-btn"]')!
+        .click()
+      await flushPromises()
+      const previewListText =
+        document.body.querySelector('[data-testid="preset-import-preview-list"]')?.textContent ?? ''
+      expect(previewListText).toContain('中文章节（第X章）')
+      expect(previewListText).toContain('示例标题未匹配当前规则')
+      expect(previewListText).not.toContain('builtin:cn-chapter')
+      previewSpy.mockRestore()
     } finally {
       deleteSpy.mockRestore()
       restoreSpy.mockRestore()

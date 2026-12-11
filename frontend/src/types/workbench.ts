@@ -7,7 +7,7 @@ import type {
   DiagnosticSeverity,
   DiagnosticSource,
 } from './diagnostics'
-import type { DocumentFormat, HeadingLevel, Recipe, RecognitionSpec } from './recipe'
+import type { CleanRuleKind, DocumentFormat, HeadingLevel, Recipe, RecognitionSpec } from './recipe'
 
 export type {
   Diagnostic,
@@ -263,6 +263,8 @@ export interface BookCleanDiffSample {
   chapterId: string
   chapterTitle: string
   ruleId: string
+  ruleKind?: CleanRuleKind
+  rulePattern?: string
   line: number
   before: string
   after: string

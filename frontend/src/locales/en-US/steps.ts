@@ -42,6 +42,7 @@ export const steps: MessageSchema['steps'] = {
     presetLabel: 'Clean Set',
     builtinRulesLabel: 'Built-in Clean Rules',
     customRulesLabel: 'Custom Rules',
+    customRuleFallback: 'Custom Rule',
     customInline: 'Custom Rules',
     hitsCount: '{count} hits',
     detectOnlyBadge: 'Detect only',
@@ -145,6 +146,12 @@ export const steps: MessageSchema['steps'] = {
     namingResetAuto: 'Reset to Auto',
     namingInsertVarBtn: 'Insert variable',
     namingPreviewLabel: 'Example Output',
+    namingSamples: {
+      book: 'Book',
+      title: 'Chapter 1',
+      lastTitle: 'Chapter 50',
+      volume: 'Vol 1',
+    },
     namingVars: {
       name: 'Source file name',
       index: 'Output index (zero-padded)',

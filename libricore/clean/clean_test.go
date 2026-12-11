@@ -215,6 +215,46 @@ func TestCleanIndentModesAndPunctScope(t *testing.T) {
 	}
 }
 
+func TestCleanDiffSampleCarriesUserRuleMetadataEvenWhenEarlierRuleDisabled(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "sample.txt")
+	content := "第一行\t\n广告行请删除\n正文替换目标\n"
+	if err := os.WriteFile(src, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := textio.Open(context.Background(), src, textio.OpenOptions{CacheDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = doc.Close() }()
+
+	rep, err := clean.Preview(context.Background(), doc, libricore.CleanSpec{
+		Rules: []libricore.CleanRuleSpec{
+			{Ref: clean.RuleTrailingSpace, Enabled: true},
+			{Kind: clean.KindReplace, Enabled: false, Pattern: "禁用规则"},
+			{Kind: clean.KindDeleteLine, Enabled: true, Pattern: "广告行"},
+			{ID: "user-clean-42", Kind: clean.KindReplace, Enabled: true, Pattern: "替换目标", Replacement: "新内容"},
+		},
+	}, clean.Options{})
+	if err != nil {
+		t.Fatalf("Preview failed: %v", err)
+	}
+
+	byID := make(map[string]clean.DiffSample, len(rep.Samples))
+	for _, s := range rep.Samples {
+		byID[s.RuleID] = s
+	}
+	if s, ok := byID[clean.RuleTrailingSpace]; !ok || s.RuleKind != "" || s.RulePattern != "" {
+		t.Fatalf("builtin sample should not carry user metadata: %+v", s)
+	}
+	if s, ok := byID["user:1"]; !ok || s.RuleKind != clean.KindDeleteLine || s.RulePattern != "广告行" {
+		t.Fatalf("unnamed enabled user rule sample mismatch: %+v", s)
+	}
+	if s, ok := byID["user-clean-42"]; !ok || s.RuleKind != clean.KindReplace || s.RulePattern != "替换目标" {
+		t.Fatalf("named user rule sample mismatch: %+v", s)
+	}
+}
+
 func FuzzCleanUserReplaceNoPanic(f *testing.F) {
 	f.Add("第一章 内容 foo bar", "foo", "baz", true)
 	f.Add("测试文本 (a+)+$", "(a+)+$", "x", true)

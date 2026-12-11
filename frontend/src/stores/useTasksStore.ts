@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { taskApi } from '@/api/tasks'
-import { t } from '@/lib/i18n'
+import { resolvedLocale, t } from '@/lib/i18n'
 import { useNoticeStore } from '@/stores/useNoticeStore'
 import { useSystemStore } from '@/stores/useSystemStore'
 import type {
@@ -27,6 +27,7 @@ export const useTasksStore = defineStore('tasks', () => {
   const tasks = ref<TaskSummary[]>([])
   const loading = ref(false)
   const loaded = ref(false)
+  let loadedLocale = ''
 
   const selectedDetailId = ref<string | undefined>(undefined)
   const selectedDetail = ref<TaskRecord | null>(null)
@@ -170,6 +171,7 @@ export const useTasksStore = defineStore('tasks', () => {
       const list = await taskApi.list()
       tasks.value = sortTasks(list)
       loaded.value = true
+      loadedLocale = resolvedLocale.value
       if (selectedDetailId.value && !getById(selectedDetailId.value)) {
         clearDetailState()
       }
@@ -179,6 +181,16 @@ export const useTasksStore = defineStore('tasks', () => {
       }
     } finally {
       loading.value = false
+    }
+  }
+
+  const ensureLoaded = async (): Promise<void> => {
+    if (!loaded.value) {
+      await loadTasks()
+      return
+    }
+    if (loadedLocale !== resolvedLocale.value) {
+      await loadTasks({ notify: false })
     }
   }
 
@@ -290,6 +302,7 @@ export const useTasksStore = defineStore('tasks', () => {
     upsertTask,
     applyProgress,
     loadTasks,
+    ensureLoaded,
     startWatching,
     stopWatching,
     submitBatch,

@@ -9,7 +9,7 @@ import PanelSection from '@/components/common/PanelSection.vue'
 import TaskStatusBadge from '@/components/tasks/TaskStatusBadge.vue'
 import { t } from '@/lib/i18n'
 import { formatBytes, formatDateTime } from '@/presentation/format'
-import { getTaskKindLabel } from '@/presentation/task'
+import { getSplitModeLabel, getTaskKindLabel } from '@/presentation/task'
 import type { TaskRecord, TaskSummary } from '@/types/task'
 
 const props = defineProps<{
@@ -33,8 +33,8 @@ const matchedDetail = computed(() =>
 const outputFormat = computed(
   () => props.task?.outputFormat || matchedDetail.value?.recipe.output.format || '—',
 )
-const splitMode = computed(
-  () => props.task?.splitMode || matchedDetail.value?.recipe.split.mode || '—',
+const splitModeLabel = computed(() =>
+  getSplitModeLabel(props.task?.splitMode || matchedDetail.value?.recipe.split.mode),
 )
 const files = computed(() => matchedDetail.value?.files ?? [])
 const displayFileCount = computed(() =>
@@ -86,7 +86,7 @@ const showLoadingFiles = computed(
             </div>
             <div class="flex justify-between gap-2">
               <dt class="text-muted-foreground">{{ t('tasks.detail.splitLabel') }}</dt>
-              <dd class="font-mono text-foreground">{{ splitMode }}</dd>
+              <dd class="text-foreground">{{ splitModeLabel }}</dd>
             </div>
             <div v-if="task.totalSize" class="flex justify-between gap-2">
               <dt class="text-muted-foreground">{{ t('tasks.detail.totalSizeLabel') }}</dt>

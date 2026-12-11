@@ -54,6 +54,7 @@ type TrayLabels struct {
 // DialogLabels 定义原生文件/目录对话框与退出确认对话框文案。
 type DialogLabels struct {
 	PickFilesTitle     string `json:"pickFilesTitle"`
+	TextFilesFilter    string `json:"textFilesFilter"`
 	PickDirectoryTitle string `json:"pickDirectoryTitle"`
 	QuitConfirmTitle   string `json:"quitConfirmTitle"`
 	QuitConfirmMessage string `json:"quitConfirmMessage"`
@@ -151,4 +152,30 @@ func FormatError(userErr *apperr.Error, language string) string {
 		return loc.Title
 	}
 	return loc.Title + "\n" + loc.Message
+}
+
+// ReasonText 返回细粒度原因码在当前界面语言下的本地化说明。
+func ReasonText(reason apperr.Reason, language string) string {
+	if reason == "" {
+		return ""
+	}
+	return For(language).Reasons[reason]
+}
+
+// FormatInlineError 将结构化错误格式化为适合任务记录与导入明细展示的单行本地化文案。
+func FormatInlineError(userErr *apperr.Error, language string) string {
+	if userErr == nil {
+		return ""
+	}
+	loc := LocalizeError(userErr, language)
+	if loc.Title == "" {
+		return loc.Message
+	}
+	if loc.Message == "" {
+		return loc.Title
+	}
+	if ResolveLocale(language) == LocaleZhCN {
+		return loc.Title + "：" + loc.Message
+	}
+	return loc.Title + ": " + loc.Message
 }

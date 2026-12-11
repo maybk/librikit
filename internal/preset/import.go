@@ -31,11 +31,19 @@ type RuleMatchHit struct {
 
 // ImportPreviewEntry 展示导入前每条候选项的新增/重名与自检状态。
 type ImportPreviewEntry struct {
-	Item       Item   `json:"item"`
-	Status     string `json:"status"`     // new | conflict | invalid
-	SourceKind string `json:"sourceKind"` // librikit | legado
-	Warning    string `json:"warning,omitempty"`
+	Item          Item   `json:"item"`
+	Status        string `json:"status"`            // new | conflict | invalid
+	SourceKind    string `json:"sourceKind"`        // librikit | legado
+	Warning       string `json:"warning,omitempty"` // 本地化校验错误或告警文案
+	err           error
+	warningReason apperr.Reason
 }
+
+// Err 返回候选项校验或编译失败时的原始结构化错误，供服务层在出站边界本地化。
+func (e ImportPreviewEntry) Err() error { return e.err }
+
+// WarningReason 返回非阻断告警的结构化原因码，供服务层在出站边界本地化。
+func (e ImportPreviewEntry) WarningReason() apperr.Reason { return e.warningReason }
 
 // ImportResult 汇总确认导入后的新增、重命名与跳过计数。
 type ImportResult struct {
@@ -295,6 +303,7 @@ func parseLibriKitImport(raw []byte) ([]ImportPreviewEntry, error) {
 		if err := validateItem(it); err != nil {
 			entry.Status = "invalid"
 			entry.Warning = err.Error()
+			entry.err = err
 		}
 		out = append(out, entry)
 	}
@@ -343,11 +352,13 @@ func parseLegadoArray(raw []byte) ([]ImportPreviewEntry, error) {
 		if cErr != nil {
 			entry.Status = "invalid"
 			entry.Warning = cErr.Error()
+			entry.err = cErr
 		} else if item.Example != "" {
 			if ok, mErr := cr.Regex.MatchString(item.Example); mErr != nil || !ok {
-				// 示例自检未通过的规则默认标为禁用并附带告警提示。
+				// 示例自检未通过的规则默认标为禁用并附带结构化告警原因码。
 				entry.Item.Enabled = false
-				entry.Warning = "example_mismatch"
+				entry.Warning = string(apperr.ReasonPresetExampleMismatch)
+				entry.warningReason = apperr.ReasonPresetExampleMismatch
 			}
 		}
 		out = append(out, entry)

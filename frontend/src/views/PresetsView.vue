@@ -19,6 +19,7 @@ import RuleEditor from '@/components/presets/RuleEditor.vue'
 import { DEFAULT_RECIPE_ID } from '@/domain/settings'
 import { createPresetDraft } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
+import { getPresetDisplayName } from '@/presentation/task'
 import type { PresetTabKey } from '@/router'
 import { usePresetsStore } from '@/stores/usePresetsStore'
 import { useSystemStore } from '@/stores/useSystemStore'
@@ -103,7 +104,9 @@ const handleSave = async (draft: PresetItem) => {
 }
 
 const handleDuplicate = async (id: string) => {
-  const copyItem = await presetsStore.duplicateItem(id)
+  const source = presetsStore.getById(id)
+  const newName = source ? t('presets.copyName', { name: getPresetDisplayName(source) }) : ''
+  const copyItem = await presetsStore.duplicateItem(id, newName)
   if (copyItem) {
     draftNewItem.value = null
     selectedId.value = copyItem.id

@@ -365,11 +365,11 @@ func buildPlanResult(ctx context.Context, p planBuildParams) (*preparedPlan, err
 		totalBytes += seg.EstimatedLen
 	}
 
-	// Markdown 独立目录文件（<书名>_目录.md）。
+	// Markdown 独立目录文件（中文书 <书名>_目录.md，非中文书 <书名>_TOC.md）。
 	var separateTOC, tocFileName string
 	if p.recipe.Output.Format == libricore.FormatMarkdown && p.recipe.Output.Markdown != nil && p.recipe.Output.Markdown.SeparateTOC {
 		separateTOC = md.RenderSeparateTOC(bookMeta, segInputs, p.recipe.Output)
-		tocFileName = naming.SafeStem(p.bookName+"_目录", 190) + ".md"
+		tocFileName = naming.SafeStem(p.bookName+defaultTOCSuffix(p.bookName, sp.Segments), 190) + ".md"
 		used := make(map[string]int, len(resolvedPaths))
 		for _, rp := range resolvedPaths {
 			if rp.Subdir == "" {

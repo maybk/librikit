@@ -96,7 +96,18 @@ export function runPreviewClean(
             stat.hits += 1
             stat.linesDel += 1
             chapterChanged = true
-            recordHit(stat, samples, ch.id, ch.title, ruleId, idx, line, '')
+            recordHit(
+              stat,
+              samples,
+              ch.id,
+              ch.title,
+              ruleId,
+              idx,
+              line,
+              '',
+              rule.kind,
+              rule.pattern,
+            )
             return
           }
           nextLines.push(line)
@@ -113,7 +124,18 @@ export function runPreviewClean(
           if (replaced !== line) {
             stat.hits += 1
             chapterChanged = true
-            recordHit(stat, samples, ch.id, ch.title, ruleId, idx, line, replaced)
+            recordHit(
+              stat,
+              samples,
+              ch.id,
+              ch.title,
+              ruleId,
+              idx,
+              line,
+              replaced,
+              rule.kind,
+              rule.pattern,
+            )
           }
           nextLines.push(replaced)
           return
@@ -205,11 +227,22 @@ function recordHit(
   line: number,
   before: string,
   after: string,
+  ruleKind?: CleanRuleSpec['kind'],
+  rulePattern?: string,
 ) {
   if (!stat.firstHits) stat.firstHits = []
   if (stat.firstHits.length < 20) stat.firstHits.push({ chapterId, line })
   if (samples.length < 40) {
-    samples.push({ chapterId, chapterTitle, ruleId, line, before, after })
+    samples.push({
+      chapterId,
+      chapterTitle,
+      ruleId,
+      ...(ruleKind ? { ruleKind } : {}),
+      ...(rulePattern?.trim() ? { rulePattern: rulePattern.trim() } : {}),
+      line,
+      before,
+      after,
+    })
   }
 }
 

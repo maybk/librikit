@@ -170,4 +170,15 @@ describe('SplitStep, OutputFormatOptions, FilterConditionRow & NamingTemplateFie
     await vi.advanceTimersByTimeAsync(200)
     expect(wrapper.emitted('change')).toHaveLength(1)
   })
+
+  it('uses localized default sample names in NamingTemplateField when no live book sample is provided', () => {
+    const wrapper = mount(NamingTemplateField, {
+      props: {
+        modelValue: { template: '{index}_{title}' },
+        format: 'txt',
+      },
+    })
+
+    expect(wrapper.find('[data-testid="naming-preview-example"]').text()).toBe('001_第一章.txt')
+  })
 })

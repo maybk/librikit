@@ -4,7 +4,7 @@ import type * as pipelineModels from '@bindings/librikit/libricore/pipeline/mode
 import * as libraryModels from '@bindings/librikit/internal/library/models'
 import type * as serviceModels from '@bindings/librikit/internal/service/models'
 import type * as sessionModels from '@bindings/librikit/internal/session/models'
-import type { DocumentFormat } from '@/types/recipe'
+import type { CleanRuleKind, DocumentFormat } from '@/types/recipe'
 import type {
   BookReplaceRequest,
   BookReplaceResult,
@@ -38,6 +38,7 @@ import {
 } from './workbenchMapper'
 
 const FORMATS: readonly DocumentFormat[] = ['txt', 'md']
+const CLEAN_RULE_KINDS: readonly CleanRuleKind[] = ['replace', 'delete-line', 'delete-block']
 const DIFF_OPS: readonly DiffOp[] = ['equal', 'delete', 'insert']
 
 export function normalizePlanPreview(src?: pipelineModels.PlanPreview | null): PlanPreview | null {
@@ -85,6 +86,8 @@ export function normalizeBookCleanReport(src: libraryModels.BookCleanReport): Bo
           chapterId: s.chapterId,
           chapterTitle: s.chapterTitle,
           ruleId: s.ruleId,
+          ruleKind: s.ruleKind ? responseValue(CLEAN_RULE_KINDS, s.ruleKind, 'replace') : undefined,
+          rulePattern: s.rulePattern || undefined,
           line: s.line,
           before: s.before,
           after: s.after,

@@ -450,6 +450,8 @@ func (a *cleanAccumulator) record(ch ChapterEntry, rep clean.Report) {
 			ChapterID:    ch.ID,
 			ChapterTitle: ch.Title,
 			RuleID:       s.RuleID,
+			RuleKind:     s.RuleKind,
+			RulePattern:  s.RulePattern,
 			Line:         s.Line,
 			Before:       s.Before,
 			After:        s.After,

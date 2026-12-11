@@ -1,6 +1,6 @@
 import type { Tone } from '@/constants/tone'
 import { t } from '@/lib/i18n'
-import { getRuleDisplayName } from '@/presentation/task'
+import { getHeadingLevelLabel, getRuleDisplayName, type RuleDisplayRef } from '@/presentation/task'
 import type { Diagnostic, DiagnosticAction, DiagnosticSeverity } from '@/types/workbench'
 
 export function diagnosticSeverityTone(severity: DiagnosticSeverity): Tone {
@@ -42,12 +42,19 @@ export function formatDiagnosticCodeTitle(code: string): string {
   return key ? t(`${key}.title`) : code
 }
 
-export function formatDiagnosticDetail(diag: Diagnostic): string {
+export function formatDiagnosticDetail(
+  diag: Diagnostic,
+  rules?: readonly RuleDisplayRef[],
+): string {
   const key = DIAG_KEY_MAP[diag.code]
   if (!key) return diag.code
   const params: Record<string, string> = { ...diag.params }
   if (diag.code === 'outline.low_structure_score' && params.rule) {
-    params.rule = getRuleDisplayName(params.rule)
+    params.rule = getRuleDisplayName(params.rule, rules)
+  }
+  if (diag.code === 'outline.level_jump') {
+    if (params.from) params.from = getHeadingLevelLabel(params.from)
+    if (params.to) params.to = getHeadingLevelLabel(params.to)
   }
   if (diag.code === 'outline.oversized' && params.ratio && Number(params.ratio) >= 1.5) {
     return t('diagnostics.codes.outlineOversized.detailWithRatio', params)
@@ -55,7 +62,10 @@ export function formatDiagnosticDetail(diag: Diagnostic): string {
   return t(`${key}.detail`, params)
 }
 
-export function formatDiagnosticActionLabel(action: DiagnosticAction): string {
+export function formatDiagnosticActionLabel(
+  action: DiagnosticAction,
+  rules?: readonly RuleDisplayRef[],
+): string {
   switch (action.kind) {
     case 'split_at_line':
       return t('diagnostics.actions.splitHere')
@@ -70,7 +80,7 @@ export function formatDiagnosticActionLabel(action: DiagnosticAction): string {
       return t('diagnostics.actions.deleteChapter')
     case 'switch_rule':
       return t('diagnostics.actions.switchRule', {
-        rule: getRuleDisplayName(action.ruleId),
+        rule: getRuleDisplayName(action.ruleId, rules),
       })
     case 'open_recognition':
       return t('diagnostics.actions.openRecognition')

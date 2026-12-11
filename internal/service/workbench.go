@@ -230,11 +230,15 @@ func (s *Service) PreviewMergeFile(ctx context.Context, path, encoding string) (
 // --- 任务队列与批量 ---
 
 func (s *Service) ListTasks() ([]task.Summary, error) {
-	return s.taskMgr.List(), s.taskMgr.LoadError()
+	return s.localizeTaskSummaries(s.taskMgr.List()), s.taskMgr.LoadError()
 }
 
 func (s *Service) GetTask(id string) (task.Record, error) {
-	return s.taskMgr.Get(id)
+	rec, err := s.taskMgr.Get(id)
+	if err != nil {
+		return rec, err
+	}
+	return s.localizeTaskRecord(rec), nil
 }
 
 func (s *Service) SubmitBatchTasks(ctx context.Context, req BatchSubmitRequest) ([]task.Summary, error) {
@@ -306,12 +310,20 @@ func (s *Service) SubmitBatchTasks(ctx context.Context, req BatchSubmitRequest) 
 }
 
 func (s *Service) CancelTask(id string) (task.Summary, error) {
-	return s.taskMgr.Cancel(id)
+	sum, err := s.taskMgr.Cancel(id)
+	if err != nil {
+		return sum, err
+	}
+	return s.localizeTaskSummary(sum), nil
 }
 
 func (s *Service) RetryTask(id string) (task.Summary, error) {
 	s.taskMgr.Start()
-	return s.taskMgr.Retry(id)
+	sum, err := s.taskMgr.Retry(id)
+	if err != nil {
+		return sum, err
+	}
+	return s.localizeTaskSummary(sum), nil
 }
 
 func (s *Service) DeleteTask(id string) error {
@@ -366,7 +378,12 @@ func (s *Service) ExportPresets(ids []string, includeRefs bool) (string, error) 
 }
 
 func (s *Service) PreviewImportPresets(rawJSON string) ([]preset.ImportPreviewEntry, error) {
-	return s.presetStore.PreviewImport([]byte(rawJSON))
+	entries, err := s.presetStore.PreviewImport([]byte(rawJSON))
+	if err != nil {
+		return nil, err
+	}
+	s.localizeImportPreviewEntries(entries)
+	return entries, nil
 }
 
 func (s *Service) ConfirmImportPresets(rawJSON, onConflict string) (preset.ImportResult, error) {

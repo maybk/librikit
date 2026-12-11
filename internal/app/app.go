@@ -260,7 +260,7 @@ func Run(assets embed.FS) error {
 			labels := i18n.For(appService.Language()).Dialogs
 			return wailsApp.Dialog.OpenFile().
 				SetTitle(labels.PickFilesTitle).
-				AddFilter("Text & Markdown", "*.txt;*.md;*.markdown").
+				AddFilter(labels.TextFilesFilter, "*.txt;*.md;*.markdown").
 				AttachToWindow(mainWindow).
 				PromptForMultipleSelection()
 		},

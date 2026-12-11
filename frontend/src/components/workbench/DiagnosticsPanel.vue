@@ -18,6 +18,7 @@ import {
   formatDiagnosticDetail,
 } from '@/presentation/diagnostics'
 import { formatChapterTitle } from '@/presentation/format'
+import type { RuleDisplayRef } from '@/presentation/task'
 import type { HeadingLevel } from '@/types/recipe'
 import type {
   ChapterEntry,
@@ -43,11 +44,13 @@ const props = withDefaults(
     diagnostics: readonly Diagnostic[]
     ignoredCodes: readonly string[]
     chapters?: readonly ChapterEntry[]
+    rules?: readonly RuleDisplayRef[]
     selectedChapterId?: string | null
     busy?: boolean
   }>(),
   {
     chapters: () => [],
+    rules: () => [],
     selectedChapterId: null,
     busy: false,
   },
@@ -89,7 +92,7 @@ const displayGroups = computed<DisplayDiagnosticGroup[]>(() =>
     const expanded = expandedCodes.value.has(group.code)
     const slice = expanded ? group.items : group.items.slice(0, DEFAULT_VISIBLE_ITEMS)
     const items: DisplayDiagnosticItem[] = slice.map((item, idx) => {
-      const detail = formatDiagnosticDetail(item)
+      const detail = formatDiagnosticDetail(item, props.rules)
       const meta = item.nodeId ? (chapterMetaById.value.get(item.nodeId) ?? null) : null
       return {
         key: `${item.code}-${item.nodeId ?? ''}-${item.line}-${idx}`,
@@ -221,6 +224,7 @@ const toggleExpand = (code: string) => {
             :item="item"
             :index="idx"
             :total-chapters="chapters.length"
+            :rules="rules"
             :busy="busy"
             @jump-chapter="(id, line) => emit('jump-chapter', id, line)"
             @split-candidate="

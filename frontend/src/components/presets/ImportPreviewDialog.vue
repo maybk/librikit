@@ -9,6 +9,7 @@ import InlineAlert from '@/components/common/InlineAlert.vue'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import { t } from '@/lib/i18n'
+import { getPresetDisplayName } from '@/presentation/task'
 import type { ImportConflictStrategy, ImportPreviewEntry } from '@/types/preset'
 import { validateImportPayload } from '@/validate/preset'
 
@@ -173,9 +174,13 @@ const handleConfirm = async () => {
         >
           <div class="min-w-0 flex-1">
             <div class="truncate font-medium text-foreground">
-              {{ entry.item.name || entry.item.id }}
+              {{ getPresetDisplayName(entry.item) }}
             </div>
-            <div v-if="entry.warning" class="truncate text-micro text-tone-warning-fg">
+            <div
+              v-if="entry.warning"
+              class="truncate text-micro text-tone-warning-fg"
+              :title="entry.warning"
+            >
               {{ entry.warning }}
             </div>
           </div>

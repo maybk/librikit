@@ -342,4 +342,43 @@ describe('DiagnosticsPanel', () => {
     await actions.handleSplitCandidate('ch-1', 5, '第二章', 3)
     expect(splitChapter).toHaveBeenCalledTimes(1)
   })
+
+  it('localizes level_jump params and resolves user rule preset names in diagnostics', () => {
+    const chapters = [makeChapter(1), makeChapter(2)]
+    const wrapper = mount(DiagnosticsPanel, {
+      props: {
+        chapters,
+        ignoredCodes: [],
+        rules: [{ id: 'user:custom-rule-uuid', name: '古风回目规则' }],
+        diagnostics: [
+          {
+            code: 'outline.level_jump',
+            severity: 'info',
+            scope: 'chapter',
+            source: 'diagnose',
+            nodeId: chapters[1]!.id,
+            line: -1,
+            params: { from: 'part', to: 'section' },
+          },
+          {
+            code: 'outline.low_structure_score',
+            severity: 'warning',
+            scope: 'book',
+            source: 'diagnose',
+            line: -1,
+            params: { rule: 'user:custom-rule-uuid', score: '0.45' },
+            actions: [{ kind: 'switch_rule', ruleId: 'user:custom-rule-uuid' }],
+          },
+        ],
+      },
+    })
+
+    const text = wrapper.text()
+    expect(text).toContain('部 / 篇')
+    expect(text).toContain('节')
+    expect(text).not.toContain('part')
+    expect(text).not.toContain('section')
+    expect(text).toContain('古风回目规则')
+    expect(text).not.toContain('user:custom-rule-uuid')
+  })
 })

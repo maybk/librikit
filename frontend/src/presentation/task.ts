@@ -1,8 +1,9 @@
 import type { Tone } from '@/constants/tone'
 import { t } from '@/lib/i18n'
 import type { PresetItem } from '@/types/preset'
-import type { Recipe } from '@/types/recipe'
+import type { CleanRuleKind, Recipe, SplitMode } from '@/types/recipe'
 import type { TaskKind, TaskStatus } from '@/types/task'
+import type { BookCleanDiffSample } from '@/types/workbench'
 
 export interface TaskStatusMeta {
   tone: Tone
@@ -36,7 +37,40 @@ export function getTaskKindLabel(kind: TaskKind): string {
   }
 }
 
-export function getPresetDisplayName(item: Pick<PresetItem, 'id' | 'name' | 'nameKey'>): string {
+const SPLIT_MODE_KEYS: Record<SplitMode, string> = {
+  none: 'steps.split.none',
+  size: 'steps.split.size',
+  smart: 'steps.split.smart',
+  per_chapter: 'steps.split.perChapter',
+  every_n: 'steps.split.everyN',
+}
+
+export function getSplitModeLabel(mode?: string): string {
+  if (!mode) return '—'
+  const key = SPLIT_MODE_KEYS[mode as SplitMode]
+  return key ? t(key) : mode
+}
+
+const HEADING_LEVEL_KEYS: Record<string, string> = {
+  '1': 'workbench.outline.levelPart',
+  '2': 'workbench.outline.levelVolume',
+  '3': 'workbench.outline.levelChapter',
+  '4': 'workbench.outline.levelSection',
+  part: 'workbench.outline.levelPart',
+  volume: 'workbench.outline.levelVolume',
+  chapter: 'workbench.outline.levelChapter',
+  section: 'workbench.outline.levelSection',
+}
+
+export function getHeadingLevelLabel(level?: string | number): string {
+  if (level === undefined || level === null || level === '') return '—'
+  const key = HEADING_LEVEL_KEYS[String(level)]
+  return key ? t(key) : String(level)
+}
+
+export type RuleDisplayRef = Pick<PresetItem, 'id' | 'name' | 'nameKey'>
+
+export function getPresetDisplayName(item: RuleDisplayRef): string {
   if (item.nameKey) return t(item.nameKey)
   return item.name?.trim() || item.id
 }
@@ -60,10 +94,45 @@ const BUILTIN_RULE_KEYS: Record<string, string> = {
   custom: 'rules.builtin.custom',
 }
 
-export function getRuleDisplayName(ruleId?: string): string {
+export function getRuleDisplayName(ruleId?: string, rules?: readonly RuleDisplayRef[]): string {
   if (!ruleId) return '—'
   const key = BUILTIN_RULE_KEYS[ruleId]
-  return key ? t(key) : ruleId
+  if (key) return t(key)
+  const matched = rules?.find((item) => item.id === ruleId)
+  if (matched) return getPresetDisplayName(matched)
+  return ruleId
+}
+
+const BUILTIN_CLEAN_KEYS: Record<string, string> = {
+  'builtin:zero-width': 'clean.builtin.zeroWidth',
+  'builtin:control-chars': 'clean.builtin.controlChars',
+  'builtin:trailing-space': 'clean.builtin.trailingSpace',
+  'builtin:blank-lines': 'clean.builtin.blankLines',
+  'builtin:indent': 'clean.builtin.indent',
+  'builtin:unwrap': 'clean.builtin.unwrap',
+  'builtin:punct-width': 'clean.builtin.punctWidth',
+  'builtin:fullwidth-ascii': 'clean.builtin.fullwidthAscii',
+  'builtin:ad-lines': 'clean.builtin.adLines',
+  'builtin:mojibake-scan': 'clean.builtin.mojibakeScan',
+}
+
+function getCleanUserRuleKindLabel(kind: CleanRuleKind): string {
+  if (kind === 'delete-line') return t('steps.clean.userRuleKindDeleteLine')
+  if (kind === 'delete-block') return t('steps.clean.userRuleKindDeleteBlock')
+  return t('steps.clean.userRuleKindReplace')
+}
+
+export function getCleanRuleDisplayName(
+  sample: Pick<BookCleanDiffSample, 'ruleId' | 'ruleKind' | 'rulePattern'>,
+): string {
+  const builtinKey = BUILTIN_CLEAN_KEYS[sample.ruleId]
+  if (builtinKey) return t(builtinKey)
+  if (sample.ruleKind) {
+    const kindLabel = getCleanUserRuleKindLabel(sample.ruleKind)
+    const snippet = sample.rulePattern?.trim()
+    return snippet ? `${kindLabel} · ${snippet}` : kindLabel
+  }
+  return t('steps.clean.customRuleFallback')
 }
 
 export interface RecipeStepTabItem {

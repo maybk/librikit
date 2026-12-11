@@ -15,7 +15,9 @@ const props = defineProps<{
   runTest: (item: PresetItem, sampleText: string) => Promise<RuleMatchHit[]>
 }>()
 
-const sampleText = ref(props.item.example ? `${props.item.example}\nSample body paragraph.` : '')
+const sampleText = ref(
+  props.item.example ? `${props.item.example}\n${t('presets.ruleEditor.testerSampleBody')}` : '',
+)
 const hits = ref<RuleMatchHit[]>([])
 const testError = ref('')
 let testSeq = 0

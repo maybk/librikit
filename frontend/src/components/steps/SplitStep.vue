@@ -11,6 +11,7 @@ import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import SelectField, { type SelectOption } from '@/components/common/SelectField.vue'
 import { useDebouncedRecompute } from '@/composables/useDebouncedRecompute'
 import { t } from '@/lib/i18n'
+import { getSplitModeLabel } from '@/presentation/task'
 import type { HeadingLevel, SplitMode, SplitSpec } from '@/types/recipe'
 
 const props = withDefaults(
@@ -42,31 +43,31 @@ watch(
 const modeOptions = computed(() => [
   {
     value: 'none' as const,
-    label: t('steps.split.none'),
+    label: getSplitModeLabel('none'),
     testId: 'split-mode-none',
     span: 'col-span-2',
   },
   {
     value: 'size' as const,
-    label: t('steps.split.size'),
+    label: getSplitModeLabel('size'),
     testId: 'split-mode-size',
     span: 'col-span-2',
   },
   {
     value: 'smart' as const,
-    label: t('steps.split.smart'),
+    label: getSplitModeLabel('smart'),
     testId: 'split-mode-smart',
     span: 'col-span-2',
   },
   {
     value: 'per_chapter' as const,
-    label: t('steps.split.perChapter'),
+    label: getSplitModeLabel('per_chapter'),
     testId: 'split-mode-chapter',
     span: 'col-span-3',
   },
   {
     value: 'every_n' as const,
-    label: t('steps.split.everyN'),
+    label: getSplitModeLabel('every_n'),
     testId: 'split-mode-every-n',
     span: 'col-span-3',
   },

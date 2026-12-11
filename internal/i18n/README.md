@@ -1,10 +1,10 @@
 # 桌面后端多语言与系统语言探测 (`internal/i18n`)
 
-维护桌面后端独立双语词典、三端系统语言探测及出站错误、系统托盘与原生对话框标题本地化能力。
+维护桌面后端独立双语词典、三端系统语言探测及出站错误、系统托盘与原生对话框本地化能力。
 
 ## 目录结构
 
-- `catalog.go`：定义支持语言（`zh-CN`、`en-US`），内嵌 `locales/*.json` 词典并提供错误、细分原因、系统托盘与原生对话框标题的本地化函数。
+- `catalog.go`：定义支持语言（`zh-CN`、`en-US`），内嵌 `locales/*.json` 词典并提供错误、细分原因、系统托盘与原生对话框文案的本地化能力。
 - `locale.go`：BCP-47 标签匹配、语言标识归一化与环境变量语言解析。
 - `system_darwin.go`：macOS 原生 `CFLocaleCopyPreferredLanguages` 系统语言探测。
 - `system_darwin_purego.go`：macOS 纯 Go 构建（`!cgo` 或 `purego`）时的环境变量回退探测。

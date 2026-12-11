@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import { t } from '@/lib/i18n'
 import { formatChapterTitle } from '@/presentation/format'
+import { getCleanRuleDisplayName } from '@/presentation/task'
 import type { BookCleanDiffSample, ChapterEntry } from '@/types/workbench'
 
 const props = withDefaults(
@@ -21,24 +22,6 @@ const chapterById = computed(() => new Map(props.chapters.map((ch) => [ch.id, ch
 
 const sampleChapterLabel = (sample: BookCleanDiffSample) =>
   formatChapterTitle(chapterById.value.get(sample.chapterId), sample.chapterTitle)
-
-const CLEAN_KEY_MAP: Record<string, string> = {
-  'builtin:zero-width': 'clean.builtin.zeroWidth',
-  'builtin:control-chars': 'clean.builtin.controlChars',
-  'builtin:trailing-space': 'clean.builtin.trailingSpace',
-  'builtin:blank-lines': 'clean.builtin.blankLines',
-  'builtin:indent': 'clean.builtin.indent',
-  'builtin:unwrap': 'clean.builtin.unwrap',
-  'builtin:punct-width': 'clean.builtin.punctWidth',
-  'builtin:fullwidth-ascii': 'clean.builtin.fullwidthAscii',
-  'builtin:ad-lines': 'clean.builtin.adLines',
-  'builtin:mojibake-scan': 'clean.builtin.mojibakeScan',
-}
-
-const ruleLabel = (ruleId: string) => {
-  const key = CLEAN_KEY_MAP[ruleId]
-  return key ? t(key) : ruleId
-}
 </script>
 
 <template>
@@ -60,7 +43,7 @@ const ruleLabel = (ruleId: string) => {
           class="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-2/50 px-3 py-1.5"
         >
           <span class="truncate text-micro font-medium text-foreground">
-            {{ ruleLabel(sample.ruleId) }}
+            {{ getCleanRuleDisplayName(sample) }}
           </span>
           <AppButton
             type="button"

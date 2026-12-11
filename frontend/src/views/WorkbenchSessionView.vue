@@ -80,6 +80,7 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :diagnostics="workbenchStore.activeBook.diagnostics"
         :ignored-codes="workbenchStore.ignoredDiagnosticCodes"
         :chapters="workbenchStore.chapters"
+        :rules="presetsStore.rules"
         :selected-chapter-id="workbenchStore.selectedChapterId"
         :busy="isDiagnosticBusy"
         @jump-chapter="actions.handleJumpChapter"

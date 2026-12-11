@@ -46,9 +46,9 @@ func TestCatalogCompletenessAndParity(t *testing.T) {
 				t.Errorf("locale %s has empty tray.%s", loc, field)
 			}
 		}
-		if cat.Dialogs.PickFilesTitle == "" || cat.Dialogs.PickDirectoryTitle == "" ||
-			cat.Dialogs.QuitConfirmTitle == "" || cat.Dialogs.QuitConfirmMessage == "" ||
-			cat.Dialogs.Cancel == "" {
+		if cat.Dialogs.PickFilesTitle == "" || cat.Dialogs.TextFilesFilter == "" ||
+			cat.Dialogs.PickDirectoryTitle == "" || cat.Dialogs.QuitConfirmTitle == "" ||
+			cat.Dialogs.QuitConfirmMessage == "" || cat.Dialogs.Cancel == "" {
 			t.Errorf("locale %s has incomplete dialog labels: %#v", loc, cat.Dialogs)
 		}
 	}
@@ -84,5 +84,18 @@ func TestLocalizeAndFormatError(t *testing.T) {
 	}
 	if formatted := FormatError(err, string(LocaleEnUS)); formatted != en.Title+"\n"+en.Message {
 		t.Fatalf("unexpected FormatError output: %q", formatted)
+	}
+	if got := FormatInlineError(err, string(LocaleZhCN)); got != zh.Title+"："+zh.Message {
+		t.Fatalf("unexpected zh FormatInlineError output: %q", got)
+	}
+	if got := FormatInlineError(err, string(LocaleEnUS)); got != en.Title+": "+en.Message {
+		t.Fatalf("unexpected en FormatInlineError output: %q", got)
+	}
+	if got := FormatInlineError(nil, string(LocaleZhCN)); got != "" {
+		t.Fatalf("expected empty string for nil FormatInlineError, got %q", got)
+	}
+	if got := ReasonText(apperr.ReasonPresetExampleMismatch, string(LocaleZhCN)); got == "" ||
+		got == ReasonText(apperr.ReasonPresetExampleMismatch, string(LocaleEnUS)) {
+		t.Fatalf("expected distinct localized ReasonText, got %q", got)
 	}
 }

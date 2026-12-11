@@ -96,10 +96,12 @@ type RuleReport struct {
 
 // DiffSample 保存单处修改的前后文本对比样本（各截断至 200 字符）。
 type DiffSample struct {
-	RuleID string `json:"ruleId"`
-	Line   int    `json:"line"`
-	Before string `json:"before"`
-	After  string `json:"after"`
+	RuleID      string `json:"ruleId"`
+	RuleKind    string `json:"ruleKind,omitempty"`
+	RulePattern string `json:"rulePattern,omitempty"`
+	Line        int    `json:"line"`
+	Before      string `json:"before"`
+	After       string `json:"after"`
 }
 
 // Options 控制清洗预览与执行时的外部钩子与抽样策略。

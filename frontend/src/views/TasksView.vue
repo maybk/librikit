@@ -27,7 +27,7 @@ const clearingFinished = ref(false)
 const scrollRef = ref<HTMLElement | null>(null)
 
 onMounted(() => {
-  if (!tasksStore.loaded) void tasksStore.loadTasks()
+  void tasksStore.ensureLoaded()
 })
 
 onUnmounted(() => {

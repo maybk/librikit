@@ -81,7 +81,12 @@ func (s *Service) ImportBookPaths(ctx context.Context, paths []string) (library.
 	if err := s.guardScannedFiles(scanned); err != nil {
 		return library.ImportPathsResult{}, err
 	}
-	return s.libraryMgr.ImportScanned(ctx, scanned, s.defaultRecognitionSpec(), s.presetStore.ExtraRuleDefs())
+	res, err := s.libraryMgr.ImportScanned(ctx, scanned, s.defaultRecognitionSpec(), s.presetStore.ExtraRuleDefs())
+	if err != nil {
+		return res, err
+	}
+	s.localizeImportPathsResult(&res)
+	return res, nil
 }
 
 func (s *Service) ImportMergedBook(ctx context.Context, req MergeOpenRequest) (library.BookState, error) {

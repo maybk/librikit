@@ -115,7 +115,8 @@ func TestPresetBundleRoundTripAndLegadoImport(t *testing.T) {
 	if err != nil || len(prev) != 2 {
 		t.Fatalf("PreviewImport legado failed: %+v err=%v", prev, err)
 	}
-	if !prev[0].Item.Enabled || prev[1].Item.Enabled || prev[1].Warning == "" {
+	if !prev[0].Item.Enabled || prev[1].Item.Enabled ||
+		prev[1].WarningReason() != apperr.ReasonPresetExampleMismatch {
 		t.Fatalf("legado self-check behavior wrong: %+v", prev)
 	}
 	legRes, err := store2.ConfirmImport([]byte(legadoJSON), "rename")

@@ -119,7 +119,7 @@ func New(rootDir, version string, settingsStore *settings.Store) *Service {
 			fn := svc.callbacks.OnTaskChanged
 			svc.callbacksMu.RUnlock()
 			if fn != nil {
-				fn(summary)
+				fn(svc.localizeTaskSummary(summary))
 			}
 		},
 		OnProgress: func(ev task.ProgressEvent) {
@@ -268,5 +268,69 @@ func (s *Service) BeginUpdate(ctx context.Context) error {
 func (s *Service) EndUpdate(restarting bool) {
 	if !restarting {
 		s.taskMgr.Resume()
+	}
+}
+
+func (s *Service) localizeErrorCode(code string) string {
+	if strings.TrimSpace(code) == "" {
+		return ""
+	}
+	return i18n.FormatInlineError(apperr.New(apperr.Code(code), ""), s.Language())
+}
+
+func (s *Service) localizeTaskSummary(sum task.Summary) task.Summary {
+	if text := s.localizeErrorCode(sum.ErrorCode); text != "" {
+		sum.ErrorDetail = text
+	}
+	return sum
+}
+
+func (s *Service) localizeTaskSummaries(list []task.Summary) []task.Summary {
+	if len(list) == 0 {
+		return list
+	}
+	out := make([]task.Summary, len(list))
+	for i, item := range list {
+		out[i] = s.localizeTaskSummary(item)
+	}
+	return out
+}
+
+func (s *Service) localizeTaskRecord(rec task.Record) task.Record {
+	if text := s.localizeErrorCode(rec.ErrorCode); text != "" {
+		rec.ErrorDetail = text
+	}
+	return rec
+}
+
+func (s *Service) localizeImportPathsResult(res *library.ImportPathsResult) {
+	if res == nil || len(res.Failed) == 0 {
+		return
+	}
+	lang := s.Language()
+	for i := range res.Failed {
+		if err := res.Failed[i].Err(); err != nil {
+			if text := i18n.FormatInlineError(apperr.From(err), lang); text != "" {
+				res.Failed[i].Error = text
+			}
+		}
+	}
+}
+
+func (s *Service) localizeImportPreviewEntries(entries []preset.ImportPreviewEntry) {
+	if len(entries) == 0 {
+		return
+	}
+	lang := s.Language()
+	for i := range entries {
+		if err := entries[i].Err(); err != nil {
+			if text := i18n.FormatInlineError(apperr.From(err), lang); text != "" {
+				entries[i].Warning = text
+			}
+		} else if reason := entries[i].WarningReason(); reason != "" {
+			if text := i18n.ReasonText(reason, lang); text != "" {
+				entries[i].Warning = text
+			}
+		}
 	}
 }

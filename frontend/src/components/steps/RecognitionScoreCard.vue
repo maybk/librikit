@@ -5,12 +5,16 @@ import PanelSection from '@/components/common/PanelSection.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import { t } from '@/lib/i18n'
 import { formatPercent } from '@/presentation/format'
-import { getRuleDisplayName } from '@/presentation/task'
+import { getRuleDisplayName, type RuleDisplayRef } from '@/presentation/task'
 import type { RuleSummary } from '@/types/workbench'
 
-const props = defineProps<{
-  ruleSummary: RuleSummary
-}>()
+const props = withDefaults(
+  defineProps<{
+    ruleSummary: RuleSummary
+    availableRules?: readonly RuleDisplayRef[]
+  }>(),
+  { availableRules: () => [] },
+)
 
 const scoreDimensions = computed(() => {
   const winner = props.ruleSummary.winner
@@ -36,7 +40,7 @@ const scoreDimensions = computed(() => {
     <OptionGroup data-testid="recognition-score-card">
       <div class="space-y-2.5 p-3">
         <div class="truncate text-control font-semibold text-foreground">
-          {{ getRuleDisplayName(ruleSummary.winner.ruleId) }}
+          {{ getRuleDisplayName(ruleSummary.winner.ruleId, availableRules) }}
         </div>
 
         <div class="space-y-1.5">
@@ -65,7 +69,7 @@ const scoreDimensions = computed(() => {
       >
         <span class="truncate">
           {{ t('steps.recognition.runnerUpLabel') }} ·
-          {{ getRuleDisplayName(ruleSummary.runnerUp.ruleId) }}
+          {{ getRuleDisplayName(ruleSummary.runnerUp.ruleId, availableRules) }}
         </span>
         <span class="shrink-0 font-mono tabular-nums">
           {{ formatPercent(ruleSummary.runnerUp.total) }}

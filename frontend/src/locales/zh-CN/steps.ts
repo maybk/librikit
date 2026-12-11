@@ -40,6 +40,7 @@ export const steps = {
     presetLabel: '清洗规则组',
     builtinRulesLabel: '内置清洗规则',
     customRulesLabel: '自定义规则',
+    customRuleFallback: '自定义规则',
     customInline: '自定义列表',
     hitsCount: '命中 {count} 处',
     detectOnlyBadge: '仅检测',
@@ -141,6 +142,12 @@ export const steps = {
     namingResetAuto: '恢复自动',
     namingInsertVarBtn: '插入变量',
     namingPreviewLabel: '示例输出',
+    namingSamples: {
+      book: '书名',
+      title: '第一章',
+      lastTitle: '第五十章',
+      volume: '第一卷',
+    },
     namingVars: {
       name: '原文件名',
       index: '输出序号（自动补零）',

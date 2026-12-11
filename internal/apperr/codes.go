@@ -81,6 +81,7 @@ const (
 	ReasonUpdateInvalidVersion   Reason = "update_invalid_version"
 	ReasonUpdateNotReady         Reason = "update_not_ready"
 	ReasonUpdateRollbackFailed   Reason = "update_rollback_failed"
+	ReasonPresetExampleMismatch  Reason = "preset_example_mismatch"
 )
 
 // AllCodes 返回所有受支持的错误码，供 i18n 词典完整性测试覆盖校验。
@@ -152,5 +153,6 @@ func AllReasons() []Reason {
 		ReasonUpdateInvalidVersion,
 		ReasonUpdateNotReady,
 		ReasonUpdateRollbackFailed,
+		ReasonPresetExampleMismatch,
 	}
 }

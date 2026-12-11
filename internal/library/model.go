@@ -204,7 +204,11 @@ func (i ReRecognizeImpact) RequiresConfirm() bool {
 type ImportPathFailure struct {
 	Path  string `json:"path"`
 	Error string `json:"error"`
+	err   error
 }
+
+// Err 返回原始结构化错误，供服务层在出站边界按当前界面语言本地化。
+func (f ImportPathFailure) Err() error { return f.err }
 
 // ImportPathsResult 汇总批量拖入/路径导入的成功书籍列表与失败明细。
 type ImportPathsResult struct {
@@ -232,6 +236,8 @@ type BookCleanDiffSample struct {
 	ChapterID    string `json:"chapterId"`
 	ChapterTitle string `json:"chapterTitle"`
 	RuleID       string `json:"ruleId"`
+	RuleKind     string `json:"ruleKind,omitempty"`
+	RulePattern  string `json:"rulePattern,omitempty"`
 	Line         int    `json:"line"`
 	Before       string `json:"before"`
 	After        string `json:"after"`
