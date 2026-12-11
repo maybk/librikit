@@ -7,25 +7,35 @@ import (
 
 const maxCombinedChapterSpan = 10
 
-// HasPartMarker 判断标题是否包含合法同号分段标记（如 上/中/下/篇/part/(1)/(2)）。
+// HasPartMarker 判断标题是否包含合法同号分段/续章标记（如 （上）/（下）/上篇/part 2/(2) 或紧跟分隔符/章节量词的 上/中/下），
+// 严格要求边界以避免把「天下」「月下」「雨中」「山上」等正常副标题误判为分部续章。
 func HasPartMarker(title string) bool {
 	lower := strings.ToLower(title)
 	for _, tok := range []string{
-		"（上）", "(上)", "（中）", "(中)", "（下）", "(下)",
-		"上篇", "中篇", "下篇", "上集", "下集", "part ", "part-",
+		"（上）", "(上)", "【上】", "[上]",
+		"（中）", "(中)", "【中】", "[中]",
+		"（下）", "(下)", "【下】", "[下]",
+		"（续）", "(续)", "（完）", "(完)", "（补）", "(补)",
+		"上篇", "中篇", "下篇", "续篇", "上集", "下集", "part ", "part-",
 		"(1)", "(2)", "(3)", "（1）", "（2）", "（3）", "（一）", "（二）", "(一)", "(二)",
 	} {
 		if strings.Contains(lower, tok) {
 			return true
 		}
 	}
-	trimmed := strings.TrimSpace(lower)
-	for _, suf := range []string{" 上", " 中", " 下", "上", "中", "下"} {
-		if strings.HasSuffix(trimmed, suf) && len([]rune(trimmed)) > len([]rune(suf))+1 {
-			return true
-		}
+	runes := []rune(strings.TrimSpace(lower))
+	if len(runes) < 3 {
+		return false
 	}
-	return false
+	last := runes[len(runes)-1]
+	if last != '上' && last != '中' && last != '下' {
+		return false
+	}
+	prev := runes[len(runes)-2]
+	if unicode.IsSpace(prev) || isArabicOrFullwidthDigit(prev) {
+		return true
+	}
+	return strings.ContainsRune("章回节话卷篇集:：、.．·-—_/", prev)
 }
 
 // HasDecimalOrdinal 判断标题主序号是否携带小数插章标记（如 "第10.5章"、"Chapter 10.5"）。

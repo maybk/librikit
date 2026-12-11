@@ -9,6 +9,7 @@ import (
 
 	"librikit/libricore"
 	"librikit/libricore/diagnose"
+	"librikit/libricore/outline"
 )
 
 func hasDiagCode(diags []libricore.Diagnostic, code string) bool {
@@ -357,5 +358,120 @@ func TestVolumeContinuousNumberingBareTitleScopeTOCActionAndLowScoreConverge(t *
 		if len(d.Actions) != 0 {
 			t.Fatalf("single-chapter book must sanitize away unsafe delete/attach actions, got %+v", d)
 		}
+	}
+}
+
+func TestIncrementalProbeReuseCustomRuleAndSpecialRelaxedExclusion(t *testing.T) {
+	// 1. 放宽探针必须排除 builtin:special，不能把「维持秩序」「这是尾声」等普通中文短句误判为漏切章节。
+	proseWithSpecialSuffix := strings.Join([]string{
+		strings.Repeat("夜风吹过长街，灯火摇曳。", 20),
+		"维持秩序",
+		strings.Repeat("人群逐渐散去，街道恢复平静。", 20),
+		"一切就序",
+		strings.Repeat("他合上手中的卷宗，缓缓起身。", 20),
+		"这是尾声",
+		"回到前言",
+	}, "\n")
+	specialRep := diagnose.Analyze(context.Background(), diagnose.Input{
+		Entries: []diagnose.Entry{
+			{ID: "c1", Kind: libricore.NodeHeading, Title: "第一章 启程", Ordinal: new(1), Level: libricore.LevelChapter, HasTitleLine: true, Runes: 45000},
+			{ID: "c2", Kind: libricore.NodeHeading, Title: "第二章 归途", Ordinal: new(2), Level: libricore.LevelChapter, HasTitleLine: true, Runes: 3000},
+		},
+		OpenContent: func(_ context.Context, _ diagnose.Entry) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader(proseWithSpecialSuffix)), nil
+		},
+	})
+	oversized := findDiags(specialRep.Diagnostics, libricore.DiagOutlineOversized)
+	if len(oversized) != 1 || len(oversized[0].Candidates) != 0 {
+		t.Fatalf("special#relaxed must not match ordinary prose endings, got %+v", oversized)
+	}
+
+	// 2. 自定义规则通过 ExtraProbeRules 参与正文探针，并验证增量模式下未改动章免磁盘重扫复用快照。
+	customRule, err := outline.CompileCustomProbeRule(libricore.CustomRuleSpec{
+		Syntax:  libricore.RuleSyntaxTemplate,
+		Pattern: "幕*",
+		Level:   libricore.LevelChapter,
+	})
+	if err != nil {
+		t.Fatalf("CompileCustomProbeRule: %v", err)
+	}
+	entries := []diagnose.Entry{
+		{ID: "big-1", Kind: libricore.NodeHeading, Title: "幕1 序幕", Ordinal: new(1), Level: libricore.LevelChapter, HasTitleLine: true, Runes: 45000},
+		{ID: "big-2", Kind: libricore.NodeHeading, Title: "幕3 暗涌", Ordinal: new(3), Level: libricore.LevelChapter, HasTitleLine: true, Runes: 45000},
+		{ID: "normal", Kind: libricore.NodeHeading, Title: "幕4 终局", Ordinal: new(4), Level: libricore.LevelChapter, HasTitleLine: true, Runes: 3000},
+	}
+	bodies := map[string]string{
+		"big-1": "首段正文内容。\n幕2 隐藏章节\n后续正文内容。",
+		"big-2": "另一段正文。\n幕3.5 补充情节\n正文结尾。",
+	}
+	openedIDs := make(map[string]int)
+	opener := func(_ context.Context, e diagnose.Entry) (io.ReadCloser, error) {
+		openedIDs[e.ID]++
+		return io.NopCloser(strings.NewReader(bodies[e.ID])), nil
+	}
+
+	fullRep := diagnose.Analyze(context.Background(), diagnose.Input{
+		Entries:         entries,
+		OpenContent:     opener,
+		ExtraProbeRules: []*outline.CompiledRule{customRule},
+	})
+	if openedIDs["big-1"] != 1 || openedIDs["big-2"] != 1 {
+		t.Fatalf("expected full probe to open both oversized chapters once, got %+v", openedIDs)
+	}
+	preserved := make(map[string]diagnose.PreservedProbe)
+	for _, d := range findDiags(fullRep.Diagnostics, libricore.DiagOutlineOversized) {
+		preserved[d.NodeID] = diagnose.PreservedProbe{Candidates: d.Candidates, Actions: d.Actions}
+	}
+	if len(preserved["big-1"].Candidates) == 0 || preserved["big-1"].Candidates[0].Text != "幕2 隐藏章节" {
+		t.Fatalf("expected custom probe rule to find 幕2 隐藏章节, got %+v", preserved["big-1"])
+	}
+
+	// 增量模式仅重探 normal（正文修改）时，big-1 与 big-2 必须零磁盘读取并完整保留候选与拆章动作。
+	clear(openedIDs)
+	incRep := diagnose.Analyze(context.Background(), diagnose.Input{
+		Entries:         entries,
+		OpenContent:     opener,
+		ExtraProbeRules: []*outline.CompiledRule{customRule},
+		PreservedProbes: preserved,
+		BodyCheckIDs:    map[string]struct{}{"normal": {}},
+	})
+	if openedIDs["big-1"] != 0 || openedIDs["big-2"] != 0 {
+		t.Fatalf("incremental mode must reuse preserved probes without reopening untouched oversized chapters, got %+v", openedIDs)
+	}
+	incBig := findDiags(incRep.Diagnostics, libricore.DiagOutlineOversized)
+	if len(incBig) != 2 || len(incBig[0].Candidates) != 1 || len(incBig[0].Actions) != 1 {
+		t.Fatalf("expected preserved candidates and split actions retained, got %+v", incBig)
+	}
+}
+
+func TestPartMarkerBoundaryAndDuplicateVolumeTitles(t *testing.T) {
+	// 1. 正常副标题词尾（月下/天下/雨中/山上）与上一章（下）不得静默吞掉真实重复序号；
+	// 合法分部续章（第10章上 / 第10章（下） / 第10.5章）保持放行。
+	if outline.HasPartMarker("第10章 月下") || outline.HasPartMarker("第10章 天下") || outline.HasPartMarker("第10章 雨中") {
+		t.Fatal("HasPartMarker must not match ordinary subtitle endings without boundary")
+	}
+	if !outline.HasPartMarker("第10章上") || !outline.HasPartMarker("第10章 下") || !outline.HasPartMarker("第10章（下）") {
+		t.Fatal("HasPartMarker must accept valid chapter part markers")
+	}
+
+	rep := diagnose.Analyze(context.Background(), diagnose.Input{
+		Entries: []diagnose.Entry{
+			{ID: "v1a", Kind: libricore.NodeHeading, Title: "第一卷", Ordinal: new(1), Level: libricore.LevelVolume, HasTitleLine: true, Runes: 10},
+			{ID: "c10a", Kind: libricore.NodeHeading, Title: "第10章 月下", Ordinal: new(10), Level: libricore.LevelChapter, HasTitleLine: true, Runes: 3000, BodyRunes: 2990, HasBodyRunes: true},
+			{ID: "c10dup1", Kind: libricore.NodeHeading, Title: "第10章 决战", Ordinal: new(10), Level: libricore.LevelChapter, HasTitleLine: true, Runes: 3000, BodyRunes: 2990, HasBodyRunes: true},
+			{ID: "c10part", Kind: libricore.NodeHeading, Title: "第10章（下）", Ordinal: new(10), Level: libricore.LevelChapter, HasTitleLine: true, Runes: 3000, BodyRunes: 2990, HasBodyRunes: true},
+			{ID: "c10dup2", Kind: libricore.NodeHeading, Title: "第10章 天下", Ordinal: new(10), Level: libricore.LevelChapter, HasTitleLine: true, Runes: 3000, BodyRunes: 2990, HasBodyRunes: true},
+			{ID: "c10dec", Kind: libricore.NodeHeading, Title: "第10.5章 番外", Ordinal: new(10), Level: libricore.LevelChapter, HasTitleLine: true, Runes: 3000, BodyRunes: 2990, HasBodyRunes: true},
+			{ID: "c11", Kind: libricore.NodeHeading, Title: "第11章 启程", Ordinal: new(11), Level: libricore.LevelChapter, HasTitleLine: true, Runes: 3000, BodyRunes: 2990, HasBodyRunes: true},
+			{ID: "v1b", Kind: libricore.NodeHeading, Title: "第一卷", Ordinal: new(1), Level: libricore.LevelVolume, HasTitleLine: true, Runes: 10},
+		},
+	})
+	dupOrds := findDiags(rep.Diagnostics, libricore.DiagOutlineDuplicateOrdinal)
+	if len(dupOrds) != 2 || dupOrds[0].NodeID != "c10dup1" || dupOrds[1].NodeID != "c10dup2" {
+		t.Fatalf("expected duplicate_ordinal for c10dup1 and c10dup2 only, got %+v", dupOrds)
+	}
+	dupTitles := findDiags(rep.Diagnostics, libricore.DiagOutlineDuplicateTitle)
+	if len(dupTitles) != 1 || dupTitles[0].NodeID != "v1b" {
+		t.Fatalf("expected duplicate bare volume title v1b flagged, got %+v", dupTitles)
 	}
 }

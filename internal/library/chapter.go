@@ -3,6 +3,7 @@ package library
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"librikit/internal/apperr"
 	"librikit/internal/storage"
 	"librikit/libricore"
+	"librikit/libricore/diagnose"
 )
 
 // ReadChapterWindow 按章内行边界流式分页读取单章正文（短句柄打开即关，适配三端特别是 Windows）。
@@ -295,10 +297,12 @@ func (m *Manager) SaveChapterContent(
 	now := m.nowRFC3339()
 	ch.UpdatedAt = now
 
-	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+	if err := refreshBookDiagnostics(context.Background(), dir, &state.Book, state.Outline, diagRefreshOptions{
 		touchedIDs:     idSet(chapterID),
 		bodyCheckedIDs: idSet(chapterID),
-	})
+	}); err != nil {
+		return ChapterMutationResult{}, err
+	}
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
@@ -369,10 +373,16 @@ func (m *Manager) EditChapterMeta(
 	now := m.nowRFC3339()
 	ch.Edited = isChapterModified(*ch)
 	ch.UpdatedAt = now
-	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+	var bodyChecked map[string]struct{}
+	if chapterBodyRunes(*ch) <= diagnose.AuthorNoteMaxBodyRunes {
+		bodyChecked = idSet(chapterID)
+	}
+	if err := refreshBookDiagnostics(context.Background(), dir, &state.Book, state.Outline, diagRefreshOptions{
 		touchedIDs:     idSet(chapterID),
-		bodyCheckedIDs: idSet(chapterID),
-	})
+		bodyCheckedIDs: bodyChecked,
+	}); err != nil {
+		return ChapterMutationResult{}, err
+	}
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified || levelChanged)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now

@@ -23,6 +23,7 @@ const workbenchStore = useWorkbenchStore()
 
 const {
   isSlowBusy,
+  isDiagnosticBusy,
   canExecuteAction,
   activeDiagnostics,
   activeDiagnosticsCount,
@@ -80,7 +81,7 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :ignored-codes="workbenchStore.ignoredDiagnosticCodes"
         :chapters="workbenchStore.chapters"
         :selected-chapter-id="workbenchStore.selectedChapterId"
-        :busy="isSlowBusy"
+        :busy="isDiagnosticBusy"
         @jump-chapter="actions.handleJumpChapter"
         @split-candidate="actions.handleSplitCandidate"
         @attach-chapter="actions.handleAttachSingleChapter"

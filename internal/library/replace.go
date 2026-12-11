@@ -11,7 +11,6 @@ import (
 
 	"librikit/internal/apperr"
 	"librikit/internal/storage"
-	"librikit/libricore/diagnose"
 )
 
 // ReplaceBook 在受管书籍当前活跃章节（含标题与正文，不含回收站）执行全书、单章或单处原子替换，
@@ -70,7 +69,7 @@ func (m *Manager) ReplaceBook(
 	if req.Scope == ReplaceScopeAll {
 		return m.replaceBookAllLocked(ctx, bookID, dir, state, matcher, bodyReplacement, titleReplacement)
 	}
-	return m.replaceSingleChapterLocked(dir, state, req, matcher, bodyReplacement, titleReplacement)
+	return m.replaceSingleChapterLocked(ctx, dir, state, req, matcher, bodyReplacement, titleReplacement)
 }
 
 func (m *Manager) replaceBookAllLocked(
@@ -82,7 +81,7 @@ func (m *Manager) replaceBookAllLocked(
 ) (BookReplaceResult, error) {
 	now := m.nowRFC3339()
 	nextChapters := make([]ChapterEntry, len(state.Outline.Chapters))
-	changedShortIDs := make(map[string]struct{})
+	bodyChangedIDs := make(map[string]struct{})
 	changedIDs := make([]string, 0, 8)
 
 	var stage *bookStage
@@ -210,9 +209,7 @@ func (m *Manager) replaceBookAllLocked(
 					next.Runes += utf8.RuneCountInString(next.Title)
 				}
 				cleanupBaselineIfUnmodified(stage.dir, next)
-				if bodyRunes <= diagnose.AuthorNoteMaxBodyRunes {
-					changedShortIDs[ch.ID] = struct{}{}
-				}
+				bodyChangedIDs[ch.ID] = struct{}{}
 			} else {
 				if err := storage.LinkOrCopyStagedContext(ctx, chPath, dstPath, 0o600); err != nil {
 					return BookReplaceResult{}, mapCopyError(err)
@@ -253,10 +250,12 @@ func (m *Manager) replaceBookAllLocked(
 	}
 	nextBook := state.Book
 	nextBook.Revision++
-	refreshBookDiagnostics(stage.dir, &nextBook, nextOutline, diagRefreshOptions{
+	if err := refreshBookDiagnostics(ctx, stage.dir, &nextBook, nextOutline, diagRefreshOptions{
 		touchedIDs:     idSet(changedIDs...),
-		bodyCheckedIDs: changedShortIDs,
-	})
+		bodyCheckedIDs: bodyChangedIDs,
+	}); err != nil {
+		return BookReplaceResult{}, err
+	}
 	nextBook.Stats = recomputeBookStats(nextOutline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified)
 	nextBook.UpdatedAt = now
 
@@ -277,6 +276,7 @@ func (m *Manager) replaceBookAllLocked(
 }
 
 func (m *Manager) replaceSingleChapterLocked(
+	ctx context.Context,
 	dir string,
 	state BookState,
 	req BookReplaceRequest,
@@ -343,6 +343,9 @@ func (m *Manager) replaceSingleChapterLocked(
 		}, nil
 	}
 
+	if err := ctx.Err(); err != nil {
+		return BookReplaceResult{}, apperr.Wrap(apperr.CodeCanceled, "replace canceled", err)
+	}
 	nextBody := strings.Join(lines, "\n")
 	if bodyReplaced > 0 {
 		if err := ensureBaselineLocked(dir, ch); err != nil {
@@ -366,10 +369,13 @@ func (m *Manager) replaceSingleChapterLocked(
 	if bodyReplaced > 0 {
 		bodyChecked = idSet(ch.ID)
 	}
-	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+	// 正文文件已原子落盘，收尾刷新诊断与元数据不可中途截断以免正文与元数据失步。
+	if err := refreshBookDiagnostics(context.Background(), dir, &state.Book, state.Outline, diagRefreshOptions{
 		touchedIDs:     idSet(ch.ID),
 		bodyCheckedIDs: bodyChecked,
-	})
+	}); err != nil {
+		return BookReplaceResult{}, err
+	}
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now

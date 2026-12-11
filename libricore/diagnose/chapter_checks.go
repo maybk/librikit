@@ -79,7 +79,7 @@ func checkChaptersQuality(
 		}
 		if key := normalizeTitleKey(e.Title); key != "" && !commonRepeatableSpecialTitles[key] {
 			dupScopeKey := key
-			if e.Ordinal != nil && isBareOrdinalTitle(e.Title) {
+			if !isStructuralContainer(e) && e.Ordinal != nil && isBareOrdinalTitle(e.Title) {
 				dupScopeKey = fmt.Sprintf("c%d:%s", containerID, key)
 			}
 			if _, seen := seenTitles[dupScopeKey]; seen {

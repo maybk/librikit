@@ -101,7 +101,9 @@ func (m *Manager) ImportFile(
 		UpdatedAt:    now,
 		LastOpenedAt: now,
 	}
-	refreshBookDiagnostics(stage.dir, &manifest, bookOutline, diagRefreshOptions{probeAllShortBodyNotes: true})
+	if err := refreshBookDiagnostics(ctx, stage.dir, &manifest, bookOutline, diagRefreshOptions{fullBodyProbe: true}); err != nil {
+		return BookState{}, err
+	}
 
 	if err := stage.writeMetadata(manifest, bookOutline); err != nil {
 		return BookState{}, err
@@ -256,7 +258,9 @@ func (m *Manager) ImportMerged(
 		UpdatedAt:    now,
 		LastOpenedAt: now,
 	}
-	refreshBookDiagnostics(stage.dir, &manifest, bookOutline, diagRefreshOptions{probeAllShortBodyNotes: true})
+	if err := refreshBookDiagnostics(ctx, stage.dir, &manifest, bookOutline, diagRefreshOptions{fullBodyProbe: true}); err != nil {
+		return BookState{}, err
+	}
 
 	if err := stage.writeMetadata(manifest, bookOutline); err != nil {
 		return BookState{}, err

@@ -210,7 +210,8 @@ func segmentTailMainOrdinal(nodes []ordinalNode) int {
 }
 
 func finalizeSegment(nodes []ordinalNode, crossed bool, resetFrom int) ordinalSegment {
-	// 对同主号合法分部/小数续章，不让它们竞争破坏严格递增 LIS：先代表主干去重计算 LIS，再将合法续章标为主干。
+	// ComputeLISIndices 在遇到同号重复值时保留首次出现的正主在主干上，
+	// 后续同号续章或重号留在非主干集合，交由 checkSequencesAndLevels 统一分类校验。
 	ords := make([]int, len(nodes))
 	for i, n := range nodes {
 		ords[i] = n.ordinal

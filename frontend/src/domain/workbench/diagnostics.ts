@@ -100,20 +100,6 @@ export function findNextDiagnosticChapterId(
   return ordered[nextIdx]!
 }
 
-export function buildChapterSeverityMap(
-  diagnostics: readonly Diagnostic[],
-): Map<string, DiagnosticSeverity> {
-  const map = new Map<string, DiagnosticSeverity>()
-  for (const diag of diagnostics) {
-    if (!diag.nodeId) continue
-    const prev = map.get(diag.nodeId)
-    if (!prev || SEVERITY_ORDER[diag.severity] < SEVERITY_ORDER[prev]) {
-      map.set(diag.nodeId, diag.severity)
-    }
-  }
-  return map
-}
-
 export function buildChapterDiagnosticBadgeMap(
   diagnostics: readonly Diagnostic[],
 ): Map<string, ChapterDiagnosticBadge> {

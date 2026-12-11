@@ -12,7 +12,7 @@ import { t } from '@/lib/i18n'
 import { formatChapterDiagnosticTooltip } from '@/presentation/diagnostics'
 import { formatChapterTitle, formatCount } from '@/presentation/format'
 import type { HeadingLevel } from '@/types/recipe'
-import type { ChapterEntry, DiagnosticSeverity } from '@/types/workbench'
+import type { ChapterEntry } from '@/types/workbench'
 
 const props = withDefaults(
   defineProps<{
@@ -24,7 +24,6 @@ const props = withDefaults(
     contextActive?: boolean
     batchSelectMode?: boolean
     filteredOut?: boolean
-    diagnosticSeverity?: DiagnosticSeverity | null
     diagnosticBadge?: ChapterDiagnosticBadge | null
     splitBoundary?: SplitBoundaryMarker | null
     editing: boolean
@@ -33,7 +32,6 @@ const props = withDefaults(
     contextActive: false,
     batchSelectMode: false,
     filteredOut: false,
-    diagnosticSeverity: null,
     diagnosticBadge: null,
     splitBoundary: null,
   },
@@ -74,9 +72,7 @@ watch(
 )
 
 const isManualSplit = computed(() => props.chapter.ruleId === MANUAL_SPLIT_RULE_ID)
-const resolvedDiagSeverity = computed(
-  () => props.diagnosticBadge?.severity ?? props.diagnosticSeverity ?? null,
-)
+const resolvedDiagSeverity = computed(() => props.diagnosticBadge?.severity ?? null)
 const diagnosticTooltip = computed(() =>
   props.diagnosticBadge?.codes.length
     ? formatChapterDiagnosticTooltip(props.diagnosticBadge.codes)

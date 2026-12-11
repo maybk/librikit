@@ -96,7 +96,7 @@ func checkSequencesAndLevels(
 				prevNode := seg.nodes[i-1]
 				if node.ordinal == prevNode.ordinal {
 					prevEntry := entries[prevNode.entryIdx]
-					if isLegalSameOrdinalContinuation(prevEntry, curEntry) {
+					if isLegalSameOrdinalContinuation(curEntry) {
 						continue
 					}
 					diags = append(diags, libricore.Diagnostic{
@@ -145,14 +145,11 @@ func checkSequencesAndLevels(
 	return diags, gapTargets, suspiciousFromSeq
 }
 
-func isLegalSameOrdinalContinuation(prev, cur Entry) bool {
+func isLegalSameOrdinalContinuation(cur Entry) bool {
 	if outline.HasDecimalOrdinal(cur.Title) || outline.HasDecimalOrdinal(cur.RawTitle) {
 		return true
 	}
-	if outline.HasPartMarker(cur.Title) || outline.HasPartMarker(prev.Title) {
-		return true
-	}
-	return false
+	return outline.HasPartMarker(cur.Title) || outline.HasPartMarker(cur.RawTitle)
 }
 
 func isSandwichedBetweenConsecutiveMainline(seg ordinalSegment, idx int) bool {

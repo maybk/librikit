@@ -122,13 +122,16 @@ func (s *Session) ApplyManualSplits(splits []libricore.ManualSplit) (libricore.O
 	}
 	doc := s.rawDoc
 	base := s.baseOutline
+	customRule := s.recognition.spec.Custom
 	s.mu.Unlock()
 
 	projected, err := outline.ApplyManualSplits(doc, base, splits)
 	if err != nil {
 		return libricore.Outline{}, err
 	}
-	enrichOutlineDiagnostics(context.Background(), doc, &projected)
+	if err := enrichOutlineDiagnostics(context.Background(), doc, customRule, &projected); err != nil {
+		return libricore.Outline{}, err
+	}
 	canonical := canonicalManualSplits(splits)
 
 	s.mu.Lock()
@@ -213,7 +216,10 @@ func (s *Session) SetEncoding(
 			keptSplits = nil
 		}
 	}
-	enrichOutlineDiagnostics(ctx, stream.Document, &projected)
+	if err := enrichOutlineDiagnostics(ctx, stream.Document, spec.Custom, &projected); err != nil {
+		_ = stream.Document.Close()
+		return libricore.Outline{}, err
+	}
 
 	if err := textio.CheckSourceVersions(versions); err != nil {
 		_ = stream.Document.Close()
@@ -284,7 +290,9 @@ func (s *Session) Recognize(
 			projected = nextOut
 		}
 	}
-	enrichOutlineDiagnostics(ctx, doc, &projected)
+	if err := enrichOutlineDiagnostics(ctx, doc, spec.Custom, &projected); err != nil {
+		return libricore.Outline{}, err
+	}
 	s.mu.Lock()
 	if ctx != nil && ctx.Err() != nil {
 		s.mu.Unlock()

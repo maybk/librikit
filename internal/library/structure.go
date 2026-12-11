@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -150,10 +151,12 @@ func (m *Manager) SplitChapter(
 	nextChapters = append(nextChapters, orig, rightEntry)
 	nextChapters = append(nextChapters, state.Outline.Chapters[idx+1:]...)
 	state.Outline.Chapters = nextChapters
-	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+	if err := refreshBookDiagnostics(context.Background(), dir, &state.Book, state.Outline, diagRefreshOptions{
 		touchedIDs:     idSet(orig.ID, newID),
 		bodyCheckedIDs: idSet(orig.ID, newID),
-	})
+	}); err != nil {
+		return BookState{}, "", err
+	}
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, true)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now
@@ -330,10 +333,12 @@ func (m *Manager) mergeChaptersLocked(bookID string, chapterIDs []string, title 
 	nextChapters = append(nextChapters, state.Outline.Chapters[lastIdx+1:]...)
 
 	state.Outline.Chapters = nextChapters
-	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+	if err := refreshBookDiagnostics(context.Background(), dir, &state.Book, state.Outline, diagRefreshOptions{
 		touchedIDs:     idSet(host.ID),
 		bodyCheckedIDs: idSet(host.ID),
-	})
+	}); err != nil {
+		return BookState{}, "", err
+	}
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, true)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now

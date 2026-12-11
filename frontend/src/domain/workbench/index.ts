@@ -12,7 +12,6 @@ export {
 } from './defaults'
 export {
   buildChapterDiagnosticBadgeMap,
-  buildChapterSeverityMap,
   collectSuspiciousChapterIds,
   filterActiveDiagnostics,
   findNextDiagnosticChapterId,

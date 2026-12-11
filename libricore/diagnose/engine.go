@@ -35,15 +35,23 @@ type Entry struct {
 // ContentOpener 按需打开指定章节的正文流（不含标题行，0-based 起始行对齐章内正文行号）。
 type ContentOpener func(ctx context.Context, entry Entry) (io.ReadCloser, error)
 
+// PreservedProbe 记录上一轮正文探针在未改动章节上产出的候选标题与拆章动作快照，供增量审计免重扫复用。
+type PreservedProbe struct {
+	Candidates []libricore.DiagnosticCandidate
+	Actions    []libricore.DiagnosticAction
+}
+
 // Input 封装诊断引擎的完整输入。
 type Input struct {
 	Entries                  []Entry
 	RuleSummary              libricore.RuleSummary
 	BaseDiagnostics          []libricore.Diagnostic
 	OpenContent              ContentOpener
-	PreservedBodyAuthorNotes map[string]struct{} // 可选：未变更正文的短章复用历史正文感言结论
-	BodyCheckIDs             map[string]struct{} // 可选：非空时仅对指定章节重检短章正文感言
-	MaxProbeChapters         int                 // 可选：定向深扫异常章上限，默认 defaultMaxProbeChapters
+	ExtraProbeRules          []*outline.CompiledRule   // 可选：用户自定义规则，优先于内置规则参与正文探针
+	PreservedBodyAuthorNotes map[string]struct{}       // 可选：未变更正文的短章复用历史正文感言结论
+	PreservedProbes          map[string]PreservedProbe // 可选：未变更正文的异常章复用历史候选标题快照
+	BodyCheckIDs             map[string]struct{}       // 可选：非 nil 时进入增量模式，仅重探正文变动的章节
+	MaxProbeChapters         int                       // 可选：定向深扫异常章上限，默认 defaultMaxProbeChapters
 }
 
 // Report 返回基于当前章节列表计算出的目录风格与完整结构诊断。

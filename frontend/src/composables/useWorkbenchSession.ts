@@ -292,6 +292,7 @@ export function useWorkbenchSession() {
   }
 
   const {
+    isDiagnosticBusy,
     handleJumpChapter,
     handleSplitAtLine,
     handleSplitCandidate,
@@ -349,6 +350,7 @@ export function useWorkbenchSession() {
 
   return {
     isSlowBusy,
+    isDiagnosticBusy,
     canExecuteAction,
     activeDiagnostics,
     activeDiagnosticsCount,

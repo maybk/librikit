@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"librikit/internal/apperr"
 	"librikit/internal/storage"
 	"librikit/libricore"
 )
@@ -347,7 +348,7 @@ func TestOpenBookHealsLegacySourceLinesAndDanglingDiagnostics(t *testing.T) {
 		t.Fatalf("write legacy manifest: %v", err)
 	}
 
-	healed, err := mgr.OpenBook(st.Book.ID)
+	healed, err := mgr.OpenBook(context.Background(), st.Book.ID)
 	if err != nil {
 		t.Fatalf("OpenBook: %v", err)
 	}
@@ -363,5 +364,110 @@ func TestOpenBookHealsLegacySourceLinesAndDanglingDiagnostics(t *testing.T) {
 	}
 	if !hasBookDiag(healed.Book.Diagnostics, libricore.DiagOutlineRecovered) || !hasBookDiag(healed.Book.Diagnostics, libricore.DiagTextIOLowConfidence) {
 		t.Fatalf("valid recovered and global textio diagnostics should be preserved with Line=-1, got %+v", healed.Book.Diagnostics)
+	}
+}
+
+func TestIncrementalOversizedProbeReuseAndLegacyMigration(t *testing.T) {
+	mgr := NewManager(t.TempDir(), "")
+	bigFiller := strings.Repeat("云海翻涌松涛阵阵，少年负剑独行于苍茫古道之中。\n", 950)
+	normalBody := strings.Repeat("普通章节正文内容。", 40)
+	// 手动选中文主规则时，正文内混入的英文标题不会被识别阶段切分，而会由 diagnose 内置探针发现。
+	raw := "第一章 巨章\n" + bigFiller + "Chapter 2 Hidden Title\n" + bigFiller + "第二章 正常\n" + normalBody + "\n"
+	src := writeTempBook(t, "incremental_probe.txt", raw)
+
+	st, err := mgr.ImportFile(context.Background(), src, storage.BookMetadataPatch{}, "UTF-8", libricore.RecognitionSpec{
+		Mode:  libricore.RecognitionModeManual,
+		Rules: []string{"builtin:cn-chapter"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("ImportFile: %v", err)
+	}
+	bigID := st.Outline.Chapters[0].ID
+	normalID := st.Outline.Chapters[1].ID
+
+	findOversized := func(diags []libricore.Diagnostic) *libricore.Diagnostic {
+		for i := range diags {
+			if diags[i].Code == libricore.DiagOutlineOversized && diags[i].NodeID == bigID {
+				return &diags[i]
+			}
+		}
+		return nil
+	}
+	initialOver := findOversized(st.Book.Diagnostics)
+	if initialOver == nil || initialOver.Source != libricore.SourceDiagnose || len(initialOver.Candidates) == 0 {
+		t.Fatalf("expected import to populate diagnose oversized candidates, got %+v", st.Book.Diagnostics)
+	}
+
+	// 1. 编辑另一章正文或仅重命名超大章标题后，超大章探针快照保持完好不丢失。
+	saved, err := mgr.SaveChapterContent(st.Book.ID, normalID, nil, normalBody+"\n补充一行。")
+	if err != nil {
+		t.Fatalf("SaveChapterContent: %v", err)
+	}
+	afterSave := findOversized(saved.Book.Diagnostics)
+	if afterSave == nil || len(afterSave.Candidates) != len(initialOver.Candidates) {
+		t.Fatalf("expected oversized candidates preserved across sibling save, got %+v", afterSave)
+	}
+
+	renamedTitle := "第一章 巨章改名"
+	renamed, err := mgr.EditChapterMeta(st.Book.ID, bigID, &renamedTitle, nil)
+	if err != nil {
+		t.Fatalf("EditChapterMeta: %v", err)
+	}
+	afterRename := findOversized(renamed.Book.Diagnostics)
+	if afterRename == nil || len(afterRename.Candidates) != len(initialOver.Candidates) {
+		t.Fatalf("expected oversized candidates preserved across rename, got %+v", afterRename)
+	}
+
+	// 2. 模拟历史旧书 manifest（DiagOutlineOversized 缺失 Source 与 Candidates），OpenBook 自动迁移补探一次。
+	dir, err := mgr.bookDir(st.Book.ID)
+	if err != nil {
+		t.Fatalf("bookDir: %v", err)
+	}
+	legacy := renamed.Book
+	legacy.Diagnostics = []libricore.Diagnostic{{
+		Code:     libricore.DiagOutlineOversized,
+		Severity: libricore.SeverityWarning,
+		NodeID:   bigID,
+		Line:     -1,
+		Params:   map[string]string{"runes": "45000"},
+	}}
+	if err := writeJSONPrivate(filepath.Join(dir, manifestFileName), legacy); err != nil {
+		t.Fatalf("write legacy manifest: %v", err)
+	}
+	migrated, err := mgr.OpenBook(context.Background(), st.Book.ID)
+	if err != nil {
+		t.Fatalf("OpenBook migrate: %v", err)
+	}
+	migratedOver := findOversized(migrated.Book.Diagnostics)
+	if migratedOver == nil || migratedOver.Source != libricore.SourceDiagnose || len(migratedOver.Candidates) == 0 {
+		t.Fatalf("expected OpenBook to migrate legacy oversized diagnostic with candidates, got %+v", migrated.Book.Diagnostics)
+	}
+
+	// 3. 取消上下文调用 refreshBookDiagnostics / OpenBook 时必须返回 CodeCanceled 且不覆写旧 manifest，
+	// 防止不完整探针结果写入负缓存污染后续开书迁移。
+	if err := writeJSONPrivate(filepath.Join(dir, manifestFileName), legacy); err != nil {
+		t.Fatalf("rewrite legacy manifest: %v", err)
+	}
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	probeManifest := legacy
+	if err := refreshBookDiagnostics(canceledCtx, dir, &probeManifest, migrated.Outline, diagRefreshOptions{}); apperr.CodeOf(err) != apperr.CodeCanceled {
+		t.Fatalf("refreshBookDiagnostics canceled code = %q, want %q (err=%v)", apperr.CodeOf(err), apperr.CodeCanceled, err)
+	}
+	if len(probeManifest.Diagnostics) != 1 || probeManifest.Diagnostics[0].Source != "" {
+		t.Fatalf("canceled refreshBookDiagnostics must not mutate manifest diagnostics, got %+v", probeManifest.Diagnostics)
+	}
+
+	if _, err := mgr.OpenBook(canceledCtx, st.Book.ID); apperr.CodeOf(err) != apperr.CodeCanceled {
+		t.Fatalf("OpenBook canceled code = %q, want %q (err=%v)", apperr.CodeOf(err), apperr.CodeCanceled, err)
+	}
+	afterCanceledOpen, err := mgr.OpenBook(context.Background(), st.Book.ID)
+	if err != nil {
+		t.Fatalf("OpenBook after canceled attempt: %v", err)
+	}
+	reMigrated := findOversized(afterCanceledOpen.Book.Diagnostics)
+	if reMigrated == nil || reMigrated.Source != libricore.SourceDiagnose || len(reMigrated.Candidates) == 0 {
+		t.Fatalf("expected legacy manifest preserved after canceled OpenBook and migrated on next open, got %+v", afterCanceledOpen.Book.Diagnostics)
 	}
 }

@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -333,9 +334,11 @@ func commitChapterBodyLocked(dir string, state *BookState, ch *ChapterEntry, bod
 }
 
 func persistBookMetadataLocked(dir string, state *BookState, chapterID string, now string) error {
-	refreshBookDiagnostics(dir, &state.Book, state.Outline, diagRefreshOptions{
+	if err := refreshBookDiagnostics(context.Background(), dir, &state.Book, state.Outline, diagRefreshOptions{
 		bodyCheckedIDs: idSet(chapterID),
-	})
+	}); err != nil {
+		return err
+	}
 	state.Book.Stats = recomputeBookStats(state.Outline, state.Book.Stats.CleanAppliedCount, state.Book.Stats.StructureModified)
 	state.Book.Revision++
 	state.Book.UpdatedAt = now

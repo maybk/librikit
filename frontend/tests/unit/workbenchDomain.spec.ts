@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
-  buildChapterSeverityMap,
+  buildChapterDiagnosticBadgeMap,
   buildCleanRulesFromDefs,
   buildSplitBoundaryMap,
   checkMergeSelection,
@@ -166,15 +166,18 @@ describe('workbench domain & validation', () => {
     expect(findNextDiagnosticChapterId(sampleChapters, diags, 'ch-2', -1)).toBe('ch-3')
     expect(collectSuspiciousChapterIds(diags)).toEqual(['ch-3'])
 
-    const severityMap = buildChapterSeverityMap([
+    const badgeMap = buildChapterDiagnosticBadgeMap([
       { code: 'outline.info', severity: 'info', nodeId: 'ch-1', line: 0 },
       { code: 'outline.warn', severity: 'warning', nodeId: 'ch-2', line: 0 },
       { code: 'outline.err', severity: 'error', nodeId: 'ch-2', line: 1 },
       { code: 'outline.global', severity: 'error', line: 0 },
     ])
-    expect(severityMap.get('ch-1')).toBe('info')
-    expect(severityMap.get('ch-2')).toBe('error')
-    expect(severityMap.size).toBe(2)
+    expect(badgeMap.get('ch-1')).toEqual({ severity: 'info', codes: ['outline.info'] })
+    expect(badgeMap.get('ch-2')).toEqual({
+      severity: 'error',
+      codes: ['outline.warn', 'outline.err'],
+    })
+    expect(badgeMap.size).toBe(2)
   })
 
   it('validates recipe and preset drafts accurately', () => {

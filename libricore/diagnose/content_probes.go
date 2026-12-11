@@ -118,11 +118,31 @@ func runContentProbes(
 	}
 
 	probeRules := outline.BuiltinProbeRules()
+	if len(in.ExtraProbeRules) > 0 {
+		combined := make([]*outline.CompiledRule, 0, len(in.ExtraProbeRules)+len(probeRules))
+		for _, r := range in.ExtraProbeRules {
+			if r != nil {
+				combined = append(combined, r)
+			}
+		}
+		probeRules = append(combined, probeRules...)
+	}
 	for _, job := range jobs {
 		if ctx.Err() != nil {
 			break
 		}
 		e := in.Entries[job.entryIdx]
+		if in.BodyCheckIDs != nil {
+			if _, dirty := in.BodyCheckIDs[e.ID]; !dirty {
+				if prev, ok := in.PreservedProbes[e.ID]; ok {
+					applyPreservedProbe(&diags, diagByNode, e, profile, prev)
+					continue
+				}
+				if !job.hasDiag {
+					continue
+				}
+			}
+		}
 		cands := probeChapterCandidates(ctx, in.OpenContent, e, probeRules, job.gap)
 		if len(cands) == 0 {
 			continue
@@ -132,16 +152,50 @@ func runContentProbes(
 			continue
 		}
 		// 缺口前驱章或稀疏书大章虽未触发常规字数阈值，但正文探针命中高置信候选标题，自动晋升告警。
-		var promoted libricore.Diagnostic
-		if e.Kind == libricore.NodeFrontMatter {
-			promoted = buildOversizedFrontMatterDiagnostic(e, e.Runes)
-		} else {
-			promoted = buildOversizedDiagnostic(e, profile)
-		}
+		promoted := promoteOversizedDiagnostic(e, profile)
 		attachCandidates(&promoted, cands)
 		diags = append(diags, promoted)
 	}
 	return diags
+}
+
+func promoteOversizedDiagnostic(e Entry, profile bookProfile) libricore.Diagnostic {
+	if e.Kind == libricore.NodeFrontMatter {
+		return buildOversizedFrontMatterDiagnostic(e, e.Runes)
+	}
+	return buildOversizedDiagnostic(e, profile)
+}
+
+func applyPreservedProbe(
+	diags *[]libricore.Diagnostic,
+	diagByNode map[string]int,
+	e Entry,
+	profile bookProfile,
+	prev PreservedProbe,
+) {
+	if len(prev.Candidates) == 0 {
+		return
+	}
+	var target *libricore.Diagnostic
+	if diagIdx, ok := diagByNode[e.ID]; ok {
+		target = &(*diags)[diagIdx]
+	} else {
+		*diags = append(*diags, promoteOversizedDiagnostic(e, profile))
+		target = &(*diags)[len(*diags)-1]
+	}
+	target.Candidates = slices.Clone(prev.Candidates)
+	if target.Line < 0 {
+		target.Line = prev.Candidates[0].Line
+	}
+	if target.Params == nil {
+		target.Params = make(map[string]string, 2)
+	}
+	target.Params["candidateCount"] = strconv.Itoa(len(prev.Candidates))
+	for _, a := range prev.Actions {
+		if a.Kind == libricore.DiagActionSplitAtLine {
+			target.Actions = append(target.Actions, a)
+		}
+	}
 }
 
 func attachCandidates(d *libricore.Diagnostic, hits []scoredCandidate) {
@@ -282,171 +336,4 @@ func probeChapterCandidates(
 		return a.cand.Line - b.cand.Line
 	})
 	return chosen
-}
-
-func scoreCandidateLine(
-	lineNo int,
-	cleaned string,
-	prevBlank bool,
-	rules []*outline.CompiledRule,
-	gap *gapProbeTarget,
-) (hit scoredCandidate, deferred bool, ok bool) {
-	ord, _, hasOrd := outline.ExtractOrdinalRange(cleaned)
-	var ordPtr *int
-	if hasOrd {
-		v := ord
-		ordPtr = &v
-	}
-	inGap := gap != nil && hasOrd && ord >= gap.minOrd && ord <= gap.maxOrd
-	displayTitle := outline.CleanDisplayTitle(cleaned)
-
-	for _, r := range rules {
-		if r.MatchLine(cleaned) {
-			score := 0.88
-			needSeqCheck := false
-			if r.Strong {
-				score = 0.94
-			} else if r.RequiresOrderedSeq {
-				if !prevBlank && !inGap {
-					needSeqCheck = true
-					score = 0.84
-				} else {
-					score = 0.78
-				}
-			}
-			if inGap {
-				score = 0.99
-				needSeqCheck = false
-			}
-			lvl := r.Level
-			if !lvl.Valid() {
-				lvl = libricore.LevelChapter
-			}
-			return scoredCandidate{
-				cand: libricore.DiagnosticCandidate{
-					Line:    lineNo,
-					Text:    truncateRunes(cleaned, maxCandidatePreviewRunes),
-					RuleID:  r.ID,
-					Ordinal: ordPtr,
-				},
-				splitTitle: displayTitle,
-				level:      lvl,
-				score:      score,
-			}, needSeqCheck, true
-		}
-	}
-
-	// 放宽强规则兜底：缺口内全放开；无缺口时对无句末标点、无引号前缀的短标题同样启用，避免无跳号超大章漏查。
-	allowRelaxed := inGap
-	if !allowRelaxed && utf8.RuneCountInString(cleaned) <= 40 && !strings.HasPrefix(cleaned, "“") && !strings.HasPrefix(cleaned, "\"") && !strings.HasPrefix(cleaned, "「") {
-		lastRune, _ := utf8.DecodeLastRuneInString(cleaned)
-		commas := strings.Count(cleaned, "，") + strings.Count(cleaned, ",")
-		allowRelaxed = !outline.IsSentenceEndPunct(lastRune) && commas <= 1
-	}
-	if allowRelaxed {
-		for _, r := range rules {
-			if !r.Strong || (r.Level != libricore.LevelChapter && r.Level != libricore.LevelSection) {
-				continue
-			}
-			if r.MatchRelaxedLine(cleaned) {
-				score := 0.83
-				if inGap {
-					score = 0.95
-				}
-				return scoredCandidate{
-					cand: libricore.DiagnosticCandidate{
-						Line:    lineNo,
-						Text:    truncateRunes(cleaned, maxCandidatePreviewRunes),
-						RuleID:  r.ID + "#relaxed",
-						Ordinal: ordPtr,
-					},
-					splitTitle: displayTitle,
-					level:      r.Level,
-					score:      score,
-				}, false, true
-			}
-		}
-	}
-
-	return scoredCandidate{}, false, false
-}
-
-// extractLocalOrderedSequence 从章内同一序号规则的候选中提取单调递增且有行距保护的有效子序列（有界保护）。
-func extractLocalOrderedSequence(hits []scoredCandidate) []scoredCandidate {
-	if len(hits) < 2 {
-		return nil
-	}
-	if len(hits) > maxLocalSeqCandidates {
-		hits = hits[:maxLocalSeqCandidates]
-	}
-	var best []scoredCandidate
-	for i := range hits {
-		if hits[i].cand.Ordinal == nil {
-			continue
-		}
-		seq := []scoredCandidate{hits[i]}
-		lastOrd := *hits[i].cand.Ordinal
-		lastLine := hits[i].cand.Line
-		for j := i + 1; j < len(hits); j++ {
-			if hits[j].cand.Ordinal == nil {
-				continue
-			}
-			ord := *hits[j].cand.Ordinal
-			if ord <= lastOrd || ord-lastOrd > 5 || hits[j].cand.Line-lastLine < 5 {
-				continue
-			}
-			seq = append(seq, hits[j])
-			lastOrd = ord
-			lastLine = hits[j].cand.Line
-		}
-		if len(seq) > len(best) {
-			best = seq
-		}
-	}
-	if len(best) < 2 {
-		return nil
-	}
-	return best
-}
-
-func looksLikeIsolatedHeading(cleaned string) bool {
-	n := utf8.RuneCountInString(cleaned)
-	if n < 2 || n > 24 {
-		return false
-	}
-	if strings.ContainsAny(cleaned, "，,。！？!?；;“”\"「」『』") {
-		return false
-	}
-	hasWord := false
-	for _, r := range cleaned {
-		if (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || r >= 0x4E00 {
-			hasWord = true
-			break
-		}
-	}
-	return hasWord
-}
-
-func filterSpacedLayoutCandidates(hits []scoredCandidate) []scoredCandidate {
-	var spaced []scoredCandidate
-	lastLine := -100
-	for _, h := range hits {
-		if h.cand.Line-lastLine < 15 {
-			continue
-		}
-		spaced = append(spaced, h)
-		lastLine = h.cand.Line
-	}
-	if len(spaced) < 2 {
-		return nil
-	}
-	return spaced
-}
-
-func truncateRunes(s string, maxRunes int) string {
-	runes := []rune(s)
-	if len(runes) <= maxRunes {
-		return s
-	}
-	return string(runes[:maxRunes]) + "…"
 }

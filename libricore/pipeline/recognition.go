@@ -61,18 +61,37 @@ func applyPlanManualSplits(doc *textio.Document, base libricore.Outline, splits 
 	return outline.ApplyManualSplits(doc, base, splits)
 }
 
-func enrichOutlineDiagnostics(ctx context.Context, doc *textio.Document, out *libricore.Outline) {
+func enrichOutlineDiagnostics(
+	ctx context.Context,
+	doc *textio.Document,
+	customRule *libricore.CustomRuleSpec,
+	out *libricore.Outline,
+) error {
 	if out == nil {
-		return
+		return nil
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return libricore.WrapError(libricore.CodeCanceled, "outline diagnostics canceled", ctx.Err())
+	}
+	var extraProbe []*outline.CompiledRule
+	if customRule != nil {
+		if cr, err := outline.CompileCustomProbeRule(*customRule); err == nil {
+			extraProbe = []*outline.CompiledRule{cr}
+		}
 	}
 	rep := diagnose.Analyze(ctx, diagnose.Input{
 		Entries:         diagnose.EntriesFromOutline(*out),
 		RuleSummary:     out.Rule,
 		BaseDiagnostics: out.Diagnostics,
 		OpenContent:     diagnose.DocumentContentOpener(doc, *out),
+		ExtraProbeRules: extraProbe,
 	})
+	if ctx != nil && ctx.Err() != nil {
+		return libricore.WrapError(libricore.CodeCanceled, "outline diagnostics canceled", ctx.Err())
+	}
 	out.Style = rep.Style
 	out.Diagnostics = rep.Diagnostics
+	return nil
 }
 
 // planSource 应用清洗后重新识别（复用清洗文档与识别缓存），并保留校对使用的原始节点身份。

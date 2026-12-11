@@ -1,6 +1,8 @@
+import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import DiagnosticsPanel from '@/components/workbench/DiagnosticsPanel.vue'
+import { useWorkbenchDiagnosticActions } from '@/composables/useWorkbenchDiagnosticActions'
 import type { ChapterEntry, Diagnostic } from '@/types/workbench'
 
 function makeChapter(index: number, overrides: Partial<ChapterEntry> = {}): ChapterEntry {
@@ -295,5 +297,49 @@ describe('DiagnosticsPanel', () => {
         .find('[data-testid="diagnostic-action-outline.tiny_chapter-0-delete_chapter"]')
         .exists(),
     ).toBe(false)
+  })
+
+  it('serializes diagnostic quick fixes with single-flight mutex and exposes immediate busy state', async () => {
+    const chapters = [makeChapter(1), makeChapter(2), makeChapter(3)]
+    let resolveFirstAttach!: (ok: boolean) => void
+    const attachChapter = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveFirstAttach = resolve
+        }),
+    )
+    const splitChapter = vi.fn(async () => true)
+    const actions = useWorkbenchDiagnosticActions({
+      activeBook: () => null,
+      activeBookId: () => 'book-1',
+      selectedChapterId: () => 'ch-1',
+      chapters: () => chapters,
+      jumpToChapterLine: vi.fn(),
+      splitChapter,
+      attachChapter,
+      deleteChapters: vi.fn(async () => true),
+      requestReRecognize: vi.fn(async () => {}),
+      openRecognitionStep: vi.fn(),
+      isBusy: ref(false),
+    })
+
+    expect(actions.isDiagnosticBusy.value).toBe(false)
+    const firstRun = actions.handleAttachSuspicious(['ch-2', 'ch-3'])
+    expect(actions.isDiagnosticBusy.value).toBe(true)
+    expect(attachChapter).toHaveBeenCalledTimes(1)
+    expect(attachChapter).toHaveBeenCalledWith('ch-3', 'previous')
+
+    // 并发双击或穿插其他诊断修复动作必须被单飞锁拦截，避免竞态修改位移中的章节。
+    await actions.handleAttachSuspicious(['ch-2'])
+    await actions.handleSplitCandidate('ch-1', 5, '第二章', 3)
+    expect(attachChapter).toHaveBeenCalledTimes(1)
+    expect(splitChapter).not.toHaveBeenCalled()
+
+    resolveFirstAttach(false)
+    await firstRun
+    expect(actions.isDiagnosticBusy.value).toBe(false)
+
+    await actions.handleSplitCandidate('ch-1', 5, '第二章', 3)
+    expect(splitChapter).toHaveBeenCalledTimes(1)
   })
 })

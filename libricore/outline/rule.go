@@ -134,6 +134,16 @@ var compiledBuiltinProbeRules = sync.OnceValue(func() []*CompiledRule {
 	return out
 })
 
+// CompileCustomProbeRule 编译自定义规则并预编译放宽版正则，供 diagnose 正文探针无竞态复用。
+func CompileCustomProbeRule(spec libricore.CustomRuleSpec) (*CompiledRule, error) {
+	cr, err := CompileCustomRule(spec)
+	if err != nil {
+		return nil, err
+	}
+	cr.RelaxedRegex = compileRelaxedRegex(cr.RawPattern, cr.Regex)
+	return cr, nil
+}
+
 // BuiltinProbeRules 返回预编译且并发安全的只读内置规则切片（供 diagnose 正文探针复用）。
 func BuiltinProbeRules() []*CompiledRule {
 	return compiledBuiltinProbeRules()
