@@ -77,6 +77,7 @@ func TestLibricoreDependencyDAGAndIsolation(t *testing.T) {
 		"clean":               {"librikit/libricore": true, "librikit/libricore/textio": true, "librikit/libricore/internal/regexguard": true},
 		"outline":             {"librikit/libricore": true, "librikit/libricore/textio": true, "librikit/libricore/internal/regexguard": true, "librikit/libricore/outline/builtin": true},
 		"outline/builtin":     {"librikit/libricore": true},
+		"diagnose":            {"librikit/libricore": true, "librikit/libricore/textio": true, "librikit/libricore/outline": true},
 		"filter":              {"librikit/libricore": true, "librikit/libricore/textio": true, "librikit/libricore/internal/regexguard": true},
 		"split":               {"librikit/libricore": true, "librikit/libricore/textio": true},
 		"merge":               {"librikit/libricore": true, "librikit/libricore/textio": true},
@@ -131,7 +132,9 @@ func TestLibricoreDependencyDAGAndIsolation(t *testing.T) {
 			}
 			if strings.HasPrefix(pkg, "librikit/libricore") {
 				allowed, hasPolicy := allowedCoreImports[pkgDir]
-				if hasPolicy && !allowed[pkg] {
+				if !hasPolicy {
+					t.Errorf("libricore/%s belongs to unregistered subpackage %q; add DAG policy to arch_test.go", relSlash, pkgDir)
+				} else if !allowed[pkg] {
 					t.Errorf("libricore/%s imports disallowed kernel package %q", relSlash, pkg)
 				}
 			}

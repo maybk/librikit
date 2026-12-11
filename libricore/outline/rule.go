@@ -3,6 +3,7 @@ package outline
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/dlclark/regexp2/v2"
@@ -16,17 +17,19 @@ const anyOrdinalExpr = `(?:[0-9０-９]{1,6}|[零〇一二两三四五六七八�
 
 // CompiledRule 表示一条编译完成、可直接用于章节匹配的规则。
 type CompiledRule struct {
-	ID            string
-	Level         libricore.Level
-	IsSpecial     bool
-	Strong        bool
-	MaxTitleRunes int
-	Order         int
-	IsNumberOnly  bool
-	IsDerived     bool
-	RawPattern    string
-	Regex         *regexp2.Regexp
-	RelaxedRegex  *regexp2.Regexp // 跳号回扫时使用的放宽版本（延迟或按需编译）
+	ID                 string
+	Level              libricore.Level
+	IsSpecial          bool
+	Strong             bool
+	MaxTitleRunes      int
+	Order              int
+	IsNumberOnly       bool
+	IsCNNumberOnly     bool
+	RequiresOrderedSeq bool
+	IsDerived          bool
+	RawPattern         string
+	Regex              *regexp2.Regexp
+	RelaxedRegex       *regexp2.Regexp // 跳号回扫与正文探针使用的放宽版本（构造期可预编译）
 }
 
 // CompileRegex 对外提供统一的安全正则编译入口（供 internal/preset 保存/测试自检复用）。
@@ -52,7 +55,7 @@ func CompileTemplate(tmpl string) (string, error) {
 		}
 		sb.WriteString(regexp2.Escape(part))
 	}
-	sb.WriteString(`(?:$|[\s　:：、.．·\-—_（(【\[].*)$`)
+	sb.WriteString(`(?:$|[\s　:：、.．·\-—_（(【\[「『《“].*)$`)
 	return sb.String(), nil
 }
 
@@ -78,16 +81,20 @@ func CompileRuleDef(def builtin.RuleDef) (*CompiledRule, error) {
 	if maxRunes <= 0 {
 		maxRunes = DefaultMaxTitleRunes
 	}
+	isNum := def.ID == "builtin:number-title"
+	isCNNum := def.ID == "builtin:cn-number-title"
 	return &CompiledRule{
-		ID:            def.ID,
-		Level:         lvl,
-		IsSpecial:     def.IsSpecial(),
-		Strong:        def.Strong,
-		MaxTitleRunes: maxRunes,
-		Order:         def.Order,
-		IsNumberOnly:  def.ID == "builtin:number-title",
-		RawPattern:    pattern,
-		Regex:         re,
+		ID:                 def.ID,
+		Level:              lvl,
+		IsSpecial:          def.IsSpecial(),
+		Strong:             def.Strong,
+		MaxTitleRunes:      maxRunes,
+		Order:              def.Order,
+		IsNumberOnly:       isNum,
+		IsCNNumberOnly:     isCNNum,
+		RequiresOrderedSeq: isNum || isCNNum,
+		RawPattern:         pattern,
+		Regex:              re,
 	}, nil
 }
 
@@ -109,6 +116,49 @@ func CompileCustomRule(spec libricore.CustomRuleSpec) (*CompiledRule, error) {
 	return CompileRuleDef(def)
 }
 
+var compiledBuiltinProbeRules = sync.OnceValue(func() []*CompiledRule {
+	defs := builtin.Rules()
+	out := make([]*CompiledRule, 0, len(defs))
+	for _, def := range defs {
+		if !def.Enabled {
+			continue
+		}
+		cr, err := CompileRuleDef(def)
+		if err != nil {
+			continue
+		}
+		// 构造阶段一次性预编译 RelaxedRegex，保证跨 goroutine 只读共享零竞态。
+		cr.RelaxedRegex = compileRelaxedRegex(cr.RawPattern, cr.Regex)
+		out = append(out, cr)
+	}
+	return out
+})
+
+// BuiltinProbeRules 返回预编译且并发安全的只读内置规则切片（供 diagnose 正文探针复用）。
+func BuiltinProbeRules() []*CompiledRule {
+	return compiledBuiltinProbeRules()
+}
+
+// MatchLine 对已筛选后的单行文本执行当前规则匹配（供 diagnose 复用，不修改 CompiledRule 状态）。
+func (r *CompiledRule) MatchLine(raw string) bool {
+	c, ok := inspectCandidateLine(0, raw, r.MaxTitleRunes)
+	if !ok {
+		return false
+	}
+	matched, err := r.matchCandidate(c)
+	return err == nil && matched
+}
+
+// MatchRelaxedLine 使用放宽版正则匹配清理后的单行文本（供 diagnose 正文探针复用）。
+func (r *CompiledRule) MatchRelaxedLine(cleaned string) bool {
+	re := r.RelaxedRegex
+	if re == nil {
+		re = r.Regex
+	}
+	matched, err := regexguard.MatchLine(re, cleaned)
+	return err == nil && matched
+}
+
 func (r *CompiledRule) matchCandidate(c candidateLine) (bool, error) {
 	if c.RuneLen > r.MaxTitleRunes {
 		return false, nil
@@ -119,6 +169,9 @@ func (r *CompiledRule) matchCandidate(c candidateLine) (bool, error) {
 		}
 	}
 	if r.IsNumberOnly && isPureNumberNoise(c.Cleaned) {
+		return false, nil
+	}
+	if r.IsCNNumberOnly && isPureCNNumberNoise(c.Cleaned) {
 		return false, nil
 	}
 	ok, err := regexguard.MatchLine(r.Regex, c.Cleaned)
@@ -133,7 +186,7 @@ func (r *CompiledRule) matchCandidate(c candidateLine) (bool, error) {
 }
 
 func hasUnseparatedCNTitleUnit(cleaned string) bool {
-	runes := []rune(cleaned)
+	runes := []rune(stripMarkdownHeadingPrefix(cleaned))
 	for i := range runes {
 		if runes[i] != '第' {
 			continue
@@ -160,7 +213,7 @@ func hasUnseparatedCNTitleUnit(cleaned string) bool {
 			return false
 		}
 		next := runes[u+1]
-		if unicode.IsSpace(next) || strings.ContainsRune(":：、.．·-—_（(【[~～/&,", next) {
+		if unicode.IsSpace(next) || strings.ContainsRune(":：、.．·-—_（(【[「『《“~～/&,", next) {
 			return false
 		}
 		return true
@@ -168,27 +221,31 @@ func hasUnseparatedCNTitleUnit(cleaned string) bool {
 	return false
 }
 
+func compileRelaxedRegex(rawPattern string, fallback *regexp2.Regexp) *regexp2.Regexp {
+	pat := strings.TrimPrefix(rawPattern, "^")
+	relaxedPat := fmt.Sprintf(`^.{0,4}%s`, pat)
+	re, err := regexguard.Compile(relaxedPat, regexguard.Options{IgnoreCase: true})
+	if err != nil {
+		return fallback
+	}
+	return re
+}
+
 // matchRelaxed 供跳号回扫使用：放宽行首最多 4 个任意装饰字符与句末标点限制。
 func (r *CompiledRule) matchRelaxed(cleaned string) (bool, error) {
 	if r.RelaxedRegex == nil {
-		pat := strings.TrimPrefix(r.RawPattern, "^")
-		relaxedPat := fmt.Sprintf(`^.{0,4}%s`, pat)
-		re, err := regexguard.Compile(relaxedPat, regexguard.Options{IgnoreCase: true})
-		if err != nil {
-			re = r.Regex
-		}
-		r.RelaxedRegex = re
+		r.RelaxedRegex = compileRelaxedRegex(r.RawPattern, r.Regex)
 	}
 	return regexguard.MatchLine(r.RelaxedRegex, cleaned)
 }
 
-// CleanDisplayTitle 清理标题首尾装饰符与多余空白，规范化展示标题。
+// CleanDisplayTitle 清理标题首尾装饰符、行首 Markdown 井号与多余空白，规范化展示标题。
 func CleanDisplayTitle(raw string) string {
 	s := strings.TrimSpace(StripInvisible(raw))
 	if s == "" {
 		return ""
 	}
-	// 去除成对对称外层装饰符号（如 "=== 第三章 ==="、"【第一章】"、"~第二章~"）。
+	s = stripMarkdownHeadingPrefix(s)
 	for range 3 {
 		next := stripOuterDecorators(s)
 		if next == s {
@@ -196,7 +253,6 @@ func CleanDisplayTitle(raw string) string {
 		}
 		s = strings.TrimSpace(next)
 	}
-	// 合并连续空格与全角空格为单个半角空格，保持整洁。
 	var sb strings.Builder
 	sb.Grow(len(s))
 	lastSpace := false
@@ -214,23 +270,39 @@ func CleanDisplayTitle(raw string) string {
 	return strings.TrimSpace(sb.String())
 }
 
+func stripMarkdownHeadingPrefix(s string) string {
+	trimmed := strings.TrimSpace(s)
+	if !strings.HasPrefix(trimmed, "#") {
+		return trimmed
+	}
+	i := 0
+	for i < len(trimmed) && i < 6 && trimmed[i] == '#' {
+		i++
+	}
+	if i == 0 || i >= len(trimmed) {
+		return trimmed
+	}
+	rest := trimmed[i:]
+	if strings.HasPrefix(rest, " ") || strings.HasPrefix(rest, "\t") || strings.HasPrefix(rest, "\u3000") {
+		return strings.TrimSpace(rest)
+	}
+	return trimmed
+}
+
 func stripOuterDecorators(s string) string {
 	runes := []rune(s)
 	if len(runes) < 2 {
 		return s
 	}
-	// 对称括号剥离（仅剥离包裹整行的外壳，保留局部如 "第一章 启程（上）"）。
 	pairs := [][2]rune{{'【', '】'}, {'[', ']'}, {'《', '》'}}
 	for _, p := range pairs {
 		if runes[0] == p[0] && runes[len(runes)-1] == p[1] {
-			// 确保中间没有提前闭合。
 			inner := runes[1 : len(runes)-1]
 			if !strings.ContainsRune(string(inner), p[1]) {
 				return string(inner)
 			}
 		}
 	}
-	// 首尾重复符号装饰（如 "=== 标题 ===" / "*** 标题 ***" / "~~~ 标题 ~~~"）。
 	trimmed := strings.Trim(s, "=*~─━═★☆")
 	if len(trimmed) > 0 && len(trimmed) < len(s) {
 		return trimmed

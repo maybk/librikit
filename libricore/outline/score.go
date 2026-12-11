@@ -3,13 +3,11 @@ package outline
 import (
 	"math"
 	"slices"
-	"strings"
 
 	"librikit/libricore"
-	"librikit/libricore/internal/regexguard"
 )
 
-// 五维结构评分权重。
+// 五维结构评分权重与健康阈值。
 const (
 	weightContinuity = 0.35
 	weightUniformity = 0.20
@@ -18,7 +16,105 @@ const (
 	weightCoverage   = 0.15
 
 	lowStructureScoreThreshold = 0.5
+	healthyChapterCapRunes     = 25000
+	oversizedExcessWeight      = 0.20
+	smallSampleDocRunes        = 20000
+
+	// 稳健超大章节共享阈值（outline 超长回扫与 diagnose 审计共用单一事实源）。
+	HardOutlierRunes        = 40000
+	MinOutlierRunes         = 8000
+	SmallSampleOutlierRunes = 12000
+	LargeChapterRunes       = 15000
+	ShortChapterRunes       = 300
 )
+
+// RobustSizeProfile 封装叶级章节字数分布的稳健统计画像（基于 50% 崩溃点 MAD，免疫多章污染掩蔽）。
+type RobustSizeProfile struct {
+	Count       int
+	Avg         float64
+	Median      float64
+	MAD         float64
+	RobustSigma float64
+	RobustUpper float64
+	SmallSample bool
+	LargeCount  int // > LargeChapterRunes 的叶级章数
+	ShortCount  int // < ShortChapterRunes 的叶级章数
+}
+
+// ComputeRobustSizeProfile 计算叶级章节字数的稳健统计分布画像（供 outline 回扫与 diagnose 复用）。
+func ComputeRobustSizeProfile(sizes []int) RobustSizeProfile {
+	n := len(sizes)
+	if n == 0 {
+		return RobustSizeProfile{}
+	}
+	p := RobustSizeProfile{
+		Count:       n,
+		SmallSample: n < 4,
+	}
+	var sum int
+	for _, sz := range sizes {
+		sum += sz
+		if sz > LargeChapterRunes {
+			p.LargeCount++
+		}
+		if sz < ShortChapterRunes {
+			p.ShortCount++
+		}
+	}
+	p.Avg = float64(sum) / float64(n)
+
+	sorted := slices.Clone(sizes)
+	slices.Sort(sorted)
+	p.Median = medianIntSorted(sorted)
+
+	devs := make([]float64, n)
+	for i, v := range sorted {
+		devs[i] = math.Abs(float64(v) - p.Median)
+	}
+	slices.Sort(devs)
+	p.MAD = medianFloatSorted(devs)
+	// 采用 MAD（50% 崩溃点）与 0.25*median 下限，避免 IQR（25% 崩溃点）在多章漏切时产生掩蔽效应。
+	p.RobustSigma = math.Max(1.4826*p.MAD, 0.25*p.Median)
+	p.RobustUpper = math.Max(2.2*p.Median, p.Median+3.0*p.RobustSigma)
+	return p
+}
+
+// IsOversized 判断给定字数在当前书籍分布下是否构成显著超大章节。
+// forceSmallSample 允许稀疏漏切书（中位数自身已被大章污染）按小样本绝对阈值兜底。
+func (p RobustSizeProfile) IsOversized(runes int, forceSmallSample bool) bool {
+	if runes > HardOutlierRunes {
+		return true
+	}
+	if p.Count == 0 {
+		return false
+	}
+	if p.SmallSample || forceSmallSample {
+		return runes > SmallSampleOutlierRunes
+	}
+	return runes > MinOutlierRunes && float64(runes) > p.RobustUpper && float64(runes) > 2.2*p.Median
+}
+
+func medianIntSorted(sorted []int) float64 {
+	n := len(sorted)
+	if n == 0 {
+		return 0
+	}
+	if n%2 == 1 {
+		return float64(sorted[n/2])
+	}
+	return 0.5 * float64(sorted[n/2-1]+sorted[n/2])
+}
+
+func medianFloatSorted(sorted []float64) float64 {
+	n := len(sorted)
+	if n == 0 {
+		return 0
+	}
+	if n%2 == 1 {
+		return sorted[n/2]
+	}
+	return 0.5 * (sorted[n/2-1] + sorted[n/2])
+}
 
 type matchedHeading struct {
 	Line       int
@@ -52,9 +148,8 @@ func scoreRuleCandidate(ruleID string, hits []matchedHeading, docTotalRunes int,
 		return libricore.RuleScore{RuleID: ruleID}
 	}
 
-	// 计算每章正文字数与覆盖字数。
 	sizes := make([]int, n)
-	assigned := 0
+	effectiveAssigned := 0.0
 	for i, h := range hits {
 		endLine := totalLines
 		if i+1 < n {
@@ -62,82 +157,22 @@ func scoreRuleCandidate(ruleID string, hits []matchedHeading, docTotalRunes int,
 		}
 		sz := rangeRunes(lineRunesPrefix, h.Line, endLine)
 		sizes[i] = sz
-		assigned += sz
-	}
-
-	// 1. 序号连续性（0.35）：合章区间 [start..end] 展开计入覆盖槽位，避免合章拉低连续分。
-	seqsRaw := make([]int, 0, n)
-	hasOrdCount := 0
-	for _, h := range hits {
-		if h.Ordinal != nil {
-			hasOrdCount++
-			start := *h.Ordinal
-			end := headingEndOrdinal(h.Ordinal, h.OrdinalEnd)
-			if end > start && end-start <= maxCombinedChapterSpan {
-				for v := start; v <= end; v++ {
-					seqsRaw = append(seqsRaw, v)
-				}
-			} else {
-				seqsRaw = append(seqsRaw, start)
-			}
+		if sz <= healthyChapterCapRunes {
+			effectiveAssigned += float64(sz)
+		} else {
+			effectiveAssigned += float64(healthyChapterCapRunes) + float64(sz-healthyChapterCapRunes)*oversizedExcessWeight
 		}
 	}
-	seqs := seqsRaw
-	if len(seqsRaw) >= 20 {
-		tmp := slices.Clone(seqsRaw)
-		slices.Sort(tmp)
-		p99 := tmp[int(float64(len(tmp))*0.99)]
-		capVal := max(p99*2, len(seqsRaw)*2)
-		filtered := make([]int, 0, len(seqsRaw))
-		for _, v := range seqsRaw {
-			if v <= capVal {
-				filtered = append(filtered, v)
-			}
-		}
-		seqs = filtered
-	}
 
-	var continuity float64
-	if len(seqs) < 2 {
-		continuity = 0.3
-	} else {
-		ss := slices.Clone(seqs)
-		slices.Sort(ss)
-		span := ss[len(ss)-1] - ss[0] + 1
-		uniq := countUniqueSorted(ss)
-		covRatio := 0.0
-		if span > 0 {
-			covRatio = float64(uniq) / float64(span)
-		}
-		haveRatio := float64(hasOrdCount) / float64(n)
-		continuity = clamp01(covRatio * (0.5 + 0.5*haveRatio))
-	}
+	continuity := scoreContinuity(hits, docTotalRunes)
+	uniformity := scoreUniformity(sizes)
 
-	// 2. 长度均匀度（0.20）：1 - min(cv, 1)
-	var sum float64
-	for _, sz := range sizes {
-		sum += float64(sz)
-	}
-	mean := sum / float64(n)
-	var uniformity float64
-	if mean > 0 {
-		var variance float64
-		for _, sz := range sizes {
-			diff := float64(sz) - mean
-			variance += diff * diff
-		}
-		cv := math.Sqrt(variance/float64(n)) / mean
-		uniformity = math.Max(0, 1.0-math.Min(cv, 1.0))
-	}
-
-	// 3. 数量合理性（0.15）：[total/8000, total/1500] 区间内记 1
-	lo := float64(docTotalRunes) / 8000.0
-	hi := float64(docTotalRunes) / 1500.0
+	lo := float64(docTotalRunes) / 10000.0
+	hi := float64(docTotalRunes) / 1000.0
 	nf := float64(n)
 	var countSanity float64
 	switch {
 	case hi < 1:
-		// 极短文本（< 1500 字）只要识别出 1..N 合理章数给予平滑分值。
 		if n >= 1 && n <= 10 {
 			countSanity = 1.0
 		} else {
@@ -153,7 +188,6 @@ func scoreRuleCandidate(ruleID string, hits []matchedHeading, docTotalRunes int,
 		countSanity = clamp01(hi / nf)
 	}
 
-	// 4. 标记一致性（0.15）：主骨架占比
 	skelCounts := make(map[string]int, 4)
 	maxSkel := 0
 	for _, h := range hits {
@@ -163,15 +197,18 @@ func scoreRuleCandidate(ruleID string, hits []matchedHeading, docTotalRunes int,
 		}
 	}
 	coherence := float64(maxSkel) / float64(n)
-
-	// 5. 覆盖率（0.15）：归入章节的字数 / 正文总字数
-	coverage := clamp01(float64(assigned) / float64(docTotalRunes))
+	coverage := clamp01(effectiveAssigned / float64(docTotalRunes))
 
 	total := weightContinuity*continuity +
 		weightUniformity*uniformity +
 		weightCount*countSanity +
 		weightCoherence*coherence +
 		weightCoverage*coverage
+
+	// 严重稀疏门控：大书仅切出极少巨章时，防止等长/同骨架白嫖虚假高分。
+	if countSanity < 0.25 && coverage < 0.55 {
+		total *= 0.45 + 0.55*coverage
+	}
 
 	return libricore.RuleScore{
 		RuleID:     ruleID,
@@ -184,140 +221,177 @@ func scoreRuleCandidate(ruleID string, hits []matchedHeading, docTotalRunes int,
 	}
 }
 
-// filterNumberSequence 对纯数字标题候选施加从 1 连续递增约束。
-func filterNumberSequence(hits []matchedHeading) []matchedHeading {
-	if len(hits) == 0 {
-		return nil
-	}
-	out := make([]matchedHeading, 0, len(hits))
-	expected := 1
-	last := 0
+func scoreContinuity(hits []matchedHeading, docTotalRunes int) float64 {
+	n := len(hits)
+	seqsRaw := make([]int, 0, n)
+	hasOrdCount := 0
 	for _, h := range hits {
 		if h.Ordinal == nil {
 			continue
 		}
-		num := *h.Ordinal
-		endNum := headingEndOrdinal(h.Ordinal, h.OrdinalEnd)
-		isNext := num == expected
-		isPartSplit := num == last && last > 0 && hasPartMarker(h.Display)
-		if !isNext && !isPartSplit {
-			continue
-		}
-		if isPartSplit {
-			h.Confidence = 0.94
+		hasOrdCount++
+		start := *h.Ordinal
+		end := headingEndOrdinal(h.Ordinal, h.OrdinalEnd)
+		if end > start && end-start <= maxCombinedChapterSpan {
+			for v := start; v <= end; v++ {
+				seqsRaw = append(seqsRaw, v)
+			}
 		} else {
-			h.Confidence = 0.96
-			last = endNum
-			expected = endNum + 1
+			seqsRaw = append(seqsRaw, start)
 		}
-		out = append(out, h)
 	}
-	return out
-}
-
-func hasPartMarker(title string) bool {
-	lower := strings.ToLower(title)
-	return strings.Contains(lower, "上") ||
-		strings.Contains(lower, "中") ||
-		strings.Contains(lower, "下") ||
-		strings.Contains(lower, "篇") ||
-		strings.Contains(lower, "part")
-}
-
-// deriveCandidateRule 扫描候选行学习本书最高频且序号最连贯的自推导骨架规则（auto:derived）。
-func deriveCandidateRule(candidates []candidateLine) *CompiledRule {
-	type skelStat struct {
-		prefix string
-		suffix string
-		count  int
-		seqs   []int
-	}
-	stats := make(map[string]*skelStat)
-	for _, c := range candidates {
-		if c.RuneLen > 40 || c.HasSentenceEnd || c.CommaCount > 1 {
-			continue
-		}
-		pref, suf := ExtractSkeleton(c.Cleaned)
-		if pref == "__none__" || (pref == "" && suf == "") {
-			continue
-		}
-		ord, ok := ExtractOrdinal(c.Cleaned)
-		if !ok {
-			continue
-		}
-		key := pref + "\x00" + suf
-		st := stats[key]
-		if st == nil {
-			st = &skelStat{prefix: pref, suffix: suf}
-			stats[key] = st
-		}
-		st.count++
-		st.seqs = append(st.seqs, ord)
-	}
-	if len(stats) == 0 {
-		return nil
+	if len(seqsRaw) < 2 {
+		return 0.3
 	}
 
-	var best *skelStat
-	bestQuality := 0.0
-	for _, st := range stats {
-		if st.count < 3 {
-			continue
-		}
-		ss := slices.Clone(st.seqs)
-		slices.Sort(ss)
-		cont := 0.0
-		if len(ss) >= 2 {
-			span := ss[len(ss)-1] - ss[0] + 1
-			if span > 0 {
-				cont = float64(countUniqueSorted(ss)) / float64(span)
+	seqs := seqsRaw
+	if len(seqsRaw) >= 20 {
+		tmp := slices.Clone(seqsRaw)
+		slices.Sort(tmp)
+		p99 := tmp[int(float64(len(tmp))*0.99)]
+		capVal := max(p99*2, len(seqsRaw)*2)
+		filtered := make([]int, 0, len(seqsRaw))
+		for _, v := range seqsRaw {
+			if v <= capVal {
+				filtered = append(filtered, v)
 			}
 		}
-		quality := float64(st.count) * (0.4 + 0.6*cont)
-		if quality > bestQuality {
-			bestQuality = quality
-			best = st
+		if len(filtered) >= 2 {
+			seqs = filtered
 		}
 	}
-	if best == nil {
-		return nil
-	}
 
-	var sb strings.Builder
-	sb.WriteString(`^[\s　]{0,4}`)
-	sb.WriteString(regexEscapeLiteral(best.prefix))
-	sb.WriteString(anyOrdinalExpr)
-	if best.suffix != "" {
-		sb.WriteString(regexEscapeLiteral(best.suffix))
+	lisTotal := 0
+	segStart := 0
+	for i := 1; i < len(seqs); i++ {
+		if seqs[i] == 1 && seqs[i-1] > 1 && i+1 < len(seqs) && seqs[i+1] > 1 {
+			lisTotal += len(ComputeLISIndices(seqs[segStart:i]))
+			segStart = i
+		}
 	}
-	sb.WriteString(`(?:$|[\s　:：、.．·\-—_（(【\[].*)$`)
+	lisTotal += len(ComputeLISIndices(seqs[segStart:]))
+	monotonicity := clamp01(float64(lisTotal) / float64(len(seqs)))
 
-	re, err := regexguard.Compile(sb.String(), regexguard.Options{})
-	if err != nil {
-		return nil
+	ss := slices.Clone(seqs)
+	slices.Sort(ss)
+	span := ss[len(ss)-1] - ss[0] + 1
+	uniq := countUniqueSorted(ss)
+	covRatio := 0.0
+	if span > 0 {
+		covRatio = float64(uniq) / float64(span)
 	}
-	return &CompiledRule{
-		ID:            "auto:derived",
-		Level:         libricore.LevelChapter,
-		Strong:        false,
-		MaxTitleRunes: 50,
-		Order:         999,
-		IsDerived:     true,
-		RawPattern:    sb.String(),
-		Regex:         re,
+	haveRatio := float64(hasOrdCount) / float64(n)
+	cont := clamp01(covRatio * (0.35 + 0.65*monotonicity) * (0.5 + 0.5*haveRatio))
+	if hasOrdCount <= 2 && docTotalRunes > smallSampleDocRunes && cont > 0.65 {
+		cont = 0.65
 	}
+	return cont
 }
 
-func regexEscapeLiteral(s string) string {
-	const meta = `\.+*?()|[]{}^$`
-	var sb strings.Builder
-	for _, r := range s {
-		if strings.ContainsRune(meta, r) {
-			sb.WriteByte('\\')
-		}
-		sb.WriteRune(r)
+func scoreUniformity(sizes []int) float64 {
+	n := len(sizes)
+	if n == 0 {
+		return 0
 	}
-	return sb.String()
+	var sum float64
+	for _, sz := range sizes {
+		sum += float64(sz)
+	}
+	mean := sum / float64(n)
+	if mean <= 0 {
+		return 0
+	}
+	var variance float64
+	for _, sz := range sizes {
+		diff := float64(sz) - mean
+		variance += diff * diff
+	}
+	cv := math.Sqrt(variance/float64(n)) / mean
+	cvScore := math.Max(0, 1.0-math.Min(cv, 1.0))
+	if n < 4 {
+		return cvScore
+	}
+	sorted := slices.Clone(sizes)
+	slices.Sort(sorted)
+	median := medianIntSorted(sorted)
+	if median <= 0 {
+		return cvScore
+	}
+	q1 := float64(sorted[n/4])
+	q3 := float64(sorted[(3*n)/4])
+	iqrRatio := (q3 - q1) / median
+	robustScore := math.Max(0, 1.0-math.Min(iqrRatio, 1.0))
+	return 0.5*cvScore + 0.5*robustScore
+}
+
+// scoreSubSplit 专用于评估超长块内部子切分质量（避免全书级章数/锚点偏差误拒合法子章）。
+func scoreSubSplit(
+	ruleID string,
+	subHits []matchedHeading,
+	blockRunes int,
+	lineRunesPrefix []int,
+	blockAnchorLine int,
+	blockEndExclusive int,
+) libricore.RuleScore {
+	if len(subHits) == 0 || blockRunes <= 0 {
+		return libricore.RuleScore{RuleID: ruleID}
+	}
+	segStarts := make([]int, 0, len(subHits)+1)
+	segStarts = append(segStarts, blockAnchorLine)
+	for _, h := range subHits {
+		segStarts = append(segStarts, h.Line)
+	}
+	sizes := make([]int, len(segStarts))
+	minSeg := blockRunes
+	for i, st := range segStarts {
+		end := blockEndExclusive
+		if i+1 < len(segStarts) {
+			end = segStarts[i+1]
+		}
+		sz := rangeRunes(lineRunesPrefix, st, end)
+		sizes[i] = sz
+		if sz < minSeg {
+			minSeg = sz
+		}
+	}
+	avgSeg := float64(blockRunes) / float64(len(sizes))
+	if avgSeg < 350 {
+		return libricore.RuleScore{RuleID: ruleID, Total: 0.15}
+	}
+
+	cont := scoreContinuity(subHits, blockRunes)
+	if len(subHits) == 1 && subHits[0].Ordinal != nil {
+		cont = 0.65
+	}
+	unif := scoreUniformity(sizes)
+	skelCounts := make(map[string]int, 2)
+	maxSkel := 0
+	for _, h := range subHits {
+		skelCounts[h.Skeleton]++
+		if skelCounts[h.Skeleton] > maxSkel {
+			maxSkel = skelCounts[h.Skeleton]
+		}
+	}
+	coh := float64(maxSkel) / float64(len(subHits))
+	maxSeg := 0
+	for _, sz := range sizes {
+		if sz > maxSeg {
+			maxSeg = sz
+		}
+	}
+	reduction := clamp01(1.0 - float64(maxSeg)/float64(blockRunes))
+	if minSeg < 80 {
+		reduction *= 0.5
+	}
+	total := 0.35*cont + 0.25*unif + 0.20*coh + 0.20*clamp01(reduction*1.6)
+	return libricore.RuleScore{
+		RuleID:     ruleID,
+		Total:      round4(total),
+		Continuity: round4(cont),
+		Uniformity: round4(unif),
+		Coherence:  round4(coh),
+		Coverage:   1.0,
+	}
 }
 
 func rangeRunes(prefix []int, startLine, endLine int) int {

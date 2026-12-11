@@ -93,6 +93,8 @@ func runStageLineFilters(ctx context.Context, p *activePlan, rows []lineRow) ([]
 					diags = append(diags, libricore.Diagnostic{
 						Code:     libricore.DiagCleanMojibakeLine,
 						Severity: libricore.SeverityWarning,
+						Scope:    libricore.ScopeChapter,
+						Source:   libricore.SourceClean,
 						Line:     r.num,
 						Params:   map[string]string{"score": strconv.Itoa(sc)},
 					})
@@ -111,6 +113,8 @@ func runStageLineFilters(ctx context.Context, p *activePlan, rows []lineRow) ([]
 		diags = append(diags, libricore.Diagnostic{
 			Code:     libricore.DiagTextIOMaybeWrongCharset,
 			Severity: libricore.SeverityWarning,
+			Scope:    libricore.ScopeBook,
+			Source:   libricore.SourceClean,
 			Line:     -1,
 			Params:   map[string]string{"lines": strconv.Itoa(mojibakeLines)},
 		})

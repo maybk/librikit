@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useFocusReadingSession } from '@/composables/useFocusReadingSession'
+import { useWorkbenchDiagnosticActions } from '@/composables/useWorkbenchDiagnosticActions'
 import { useWorkbenchReadingShortcuts } from '@/composables/useWorkbenchReadingShortcuts'
 import { useWorkbenchSearchShortcuts } from '@/composables/useWorkbenchSearchShortcuts'
 import { filterActiveDiagnostics } from '@/domain/workbench'
@@ -10,7 +11,7 @@ import { usePresetsStore } from '@/stores/usePresetsStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useSystemStore } from '@/stores/useSystemStore'
 import { useWorkbenchStore } from '@/stores/useWorkbenchStore'
-import type { HeadingLevel, RecognitionSpec } from '@/types/recipe'
+import type { RecognitionSpec } from '@/types/recipe'
 import type { BookSearchViewState, ChapterFindViewState } from '@/types/search'
 import type {
   ChapterDiffViewState,
@@ -290,35 +291,31 @@ export function useWorkbenchSession() {
     reRecognizeImpact.value = null
   }
 
-  const handleJumpChapter = (id: string, line: number | null) => {
-    if (id) workbenchStore.jumpToChapterLine(id, line)
-  }
-
-  const handleSplitAtLine = async (payload: {
-    line: number
-    title: string
-    level: HeadingLevel
-  }): Promise<boolean> => {
-    const chapterId = workbenchStore.selectedChapterId
-    if (!chapterId) return false
-    return workbenchStore.splitChapter(chapterId, payload.line, payload.title, payload.level)
-  }
-
-  const handleAttachSuspicious = async (chapterIds: string[]) => {
-    const bookId = workbenchStore.activeBookId
-    if (!bookId) return
-    const indexMap = new Map(workbenchStore.chapters.map((ch, idx) => [ch.id, idx]))
-    const orderedDesc = [...chapterIds].sort(
-      (a, b) => (indexMap.get(b) ?? -1) - (indexMap.get(a) ?? -1),
-    )
-    for (const id of orderedDesc) {
-      if (workbenchStore.activeBookId !== bookId) break
-      const currentIdx = workbenchStore.chapters.findIndex((ch) => ch.id === id)
-      if (currentIdx <= 0) continue
-      const ok = await workbenchStore.attachChapter(id, 'previous')
-      if (!ok) break
-    }
-  }
+  const {
+    handleJumpChapter,
+    handleSplitAtLine,
+    handleSplitCandidate,
+    handleAttachSingleChapter,
+    handleDeleteChapters,
+    handleAttachSuspicious,
+    handleSwitchDiagnosticRule,
+    handleOpenRecognitionStep,
+  } = useWorkbenchDiagnosticActions({
+    activeBook: () => workbenchStore.activeBook,
+    activeBookId: () => workbenchStore.activeBookId,
+    selectedChapterId: () => workbenchStore.selectedChapterId,
+    chapters: () => workbenchStore.chapters,
+    jumpToChapterLine: (id, line) => workbenchStore.jumpToChapterLine(id, line),
+    splitChapter: (id, line, title, level) => workbenchStore.splitChapter(id, line, title, level),
+    attachChapter: (id, dir) => workbenchStore.attachChapter(id, dir),
+    deleteChapters: (ids) => workbenchStore.deleteChapters(ids),
+    requestReRecognize,
+    openRecognitionStep: () => {
+      workbenchStore.stepPanelCollapsed = false
+      workbenchStore.setActiveStep('recognition')
+    },
+    isBusy: computed(() => workbenchStore.isBusy),
+  })
 
   const handlePickOutputDir = async () => {
     const picked = await systemStore.pickDirectory()
@@ -380,7 +377,12 @@ export function useWorkbenchSession() {
     handleCancelReRecognize,
     handleJumpChapter,
     handleSplitAtLine,
+    handleSplitCandidate,
+    handleAttachSingleChapter,
+    handleDeleteChapters,
     handleAttachSuspicious,
+    handleSwitchDiagnosticRule,
+    handleOpenRecognitionStep,
     handlePickOutputDir,
     handleRecipePlanChange,
     handleCleanChange,

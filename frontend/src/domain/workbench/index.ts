@@ -11,11 +11,14 @@ export {
   type PresetDraftSources,
 } from './defaults'
 export {
+  buildChapterDiagnosticBadgeMap,
   buildChapterSeverityMap,
   collectSuspiciousChapterIds,
   filterActiveDiagnostics,
   findNextDiagnosticChapterId,
   groupDiagnostics,
+  resolveDiagnosticScope,
+  type ChapterDiagnosticBadge,
   type DiagnosticGroup,
 } from './diagnostics'
 export {

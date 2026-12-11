@@ -3,8 +3,13 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { AlertTriangle, Check, FileText } from '@lucide/vue'
 import ChapterActionMenu from '@/components/workbench/ChapterActionMenu.vue'
 import { OUTLINE_SELECT_ATTR } from '@/components/workbench/outlineFocus'
-import { MANUAL_SPLIT_RULE_ID, type SplitBoundaryMarker } from '@/domain/workbench'
+import {
+  MANUAL_SPLIT_RULE_ID,
+  type ChapterDiagnosticBadge,
+  type SplitBoundaryMarker,
+} from '@/domain/workbench'
 import { t } from '@/lib/i18n'
+import { formatChapterDiagnosticTooltip } from '@/presentation/diagnostics'
 import { formatChapterTitle, formatCount } from '@/presentation/format'
 import type { HeadingLevel } from '@/types/recipe'
 import type { ChapterEntry, DiagnosticSeverity } from '@/types/workbench'
@@ -20,6 +25,7 @@ const props = withDefaults(
     batchSelectMode?: boolean
     filteredOut?: boolean
     diagnosticSeverity?: DiagnosticSeverity | null
+    diagnosticBadge?: ChapterDiagnosticBadge | null
     splitBoundary?: SplitBoundaryMarker | null
     editing: boolean
   }>(),
@@ -28,6 +34,7 @@ const props = withDefaults(
     batchSelectMode: false,
     filteredOut: false,
     diagnosticSeverity: null,
+    diagnosticBadge: null,
     splitBoundary: null,
   },
 )
@@ -67,6 +74,14 @@ watch(
 )
 
 const isManualSplit = computed(() => props.chapter.ruleId === MANUAL_SPLIT_RULE_ID)
+const resolvedDiagSeverity = computed(
+  () => props.diagnosticBadge?.severity ?? props.diagnosticSeverity ?? null,
+)
+const diagnosticTooltip = computed(() =>
+  props.diagnosticBadge?.codes.length
+    ? formatChapterDiagnosticTooltip(props.diagnosticBadge.codes)
+    : undefined,
+)
 
 const indentPadding = computed(() => {
   if (props.chapter.kind === 'front_matter' || props.chapter.kind === 'full_text') return 'pl-2'
@@ -218,18 +233,24 @@ const handleEditEnter = (ev: KeyboardEvent) => {
       {{ t('workbench.outline.manualSplitTag') }}
     </span>
 
-    <AlertTriangle
-      v-if="diagnosticSeverity"
-      :class="[
-        'size-3.5 shrink-0',
-        diagnosticSeverity === 'error'
-          ? 'text-tone-danger-fg'
-          : diagnosticSeverity === 'warning'
-            ? 'text-tone-warning-fg'
-            : 'text-tone-info-fg',
-      ]"
-      aria-hidden="true"
-    />
+    <span
+      v-if="resolvedDiagSeverity"
+      :title="diagnosticTooltip"
+      data-testid="outline-diagnostic-icon"
+      class="inline-flex shrink-0 items-center"
+    >
+      <AlertTriangle
+        :class="[
+          'size-3.5 shrink-0',
+          resolvedDiagSeverity === 'error'
+            ? 'text-tone-danger-fg'
+            : resolvedDiagSeverity === 'warning'
+              ? 'text-tone-warning-fg'
+              : 'text-tone-info-fg',
+        ]"
+        aria-hidden="true"
+      />
+    </span>
 
     <span class="shrink-0 text-right font-mono text-micro text-muted-foreground tabular-nums">
       {{ formatCount(chapter.runes) }}

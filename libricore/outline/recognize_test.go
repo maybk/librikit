@@ -57,14 +57,15 @@ func TestRecognizeGapHuntAndMissingOrdinalDiagnostics(t *testing.T) {
 	}
 	libritest.AssertOutlineInvariants(t, doc, out)
 
-	if !hasDiag(out.Diagnostics, libricore.DiagOutlineOrdinalGap) {
-		t.Fatalf("expected ordinal_gap diagnostic for skipped chapter 4, got %+v", out.Diagnostics)
-	}
 	if !hasDiag(out.Diagnostics, libricore.DiagOutlineRecovered) {
 		t.Fatalf("expected recovered diagnostic for corrupted chapter 7, got %+v", out.Diagnostics)
 	}
+	foundCh4 := false
 	foundCh7 := false
 	for _, n := range out.Nodes {
+		if n.Title.Ordinal != nil && *n.Title.Ordinal == 4 {
+			foundCh4 = true
+		}
 		if n.Title.Ordinal != nil && *n.Title.Ordinal == 7 {
 			foundCh7 = true
 			if !strings.HasSuffix(n.RuleID, "#hunt") || n.Confidence != 0.7 {
@@ -72,12 +73,15 @@ func TestRecognizeGapHuntAndMissingOrdinalDiagnostics(t *testing.T) {
 			}
 		}
 	}
+	if foundCh4 {
+		t.Fatal("skipped chapter 4 should remain absent from outline nodes")
+	}
 	if !foundCh7 {
 		t.Fatal("chapter 7 was not recovered by gap hunt")
 	}
 }
 
-func TestRecognizeDenoiseDiagnosticsAndNoHeading(t *testing.T) {
+func TestRecognizeNoHeadingAndRegressionGuards(t *testing.T) {
 	// 1. 无标题文档 -> full_text + outline.no_heading
 	plain := openDocFromString(t, "这是一段完全没有章节标题的纯散文。\n山川湖海，日落月升，静谧安宁。\n")
 	plainOut, err := outline.Recognize(context.Background(), plain, libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, outline.RecognizeOptions{})
@@ -89,32 +93,74 @@ func TestRecognizeDenoiseDiagnosticsAndNoHeading(t *testing.T) {
 		t.Fatalf("expected single full_text with no_heading, got nodes=%d diags=%+v", len(plainOut.Nodes), plainOut.Diagnostics)
 	}
 
-	// 2. 重复标题 + 过短正文 + 作者感言
-	rich := strings.Join([]string{
-		"第1章 启程",
-		strings.Repeat("正文内容展开故事剧情，人物陆续登场并推进主线。", 6),
-		"第2章 启程",
-		"短。",
-		"第2章 启程",
-		strings.Repeat("正文继续推进，山风呼啸而过，众人穿过峡谷抵达古镇。", 6),
-		"第3章 请假感言",
-		"各位读者大家好，我今天有点发烧，明天一定恢复更新，谢谢大家的月票订阅支持！",
-		"第4章 归途",
-		strings.Repeat("夜色降临，篝火燃起，长夜漫谈之后众人整装待发。", 6),
+	// 2. 副标题包含"第"字（如"第一次相遇""世界第一"）不得被噪声表误杀；混排缺号由备选规则召回。
+	body := strings.Repeat("山风掠过古道，夜色渐深，一行人策马前行探寻线索。", 8)
+	mixed := strings.Join([]string{
+		"第01章 启程",
+		body,
+		"第02章 第一次相遇",
+		body,
+		"第03章 世界第一",
+		body,
+		"04章 混排格式也能被缺号回扫召回",
+		body,
+		"第05章 归途",
+		body,
 	}, "\n")
-	doc := openDocFromString(t, rich)
-	out, err := outline.Recognize(context.Background(), doc, libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, outline.RecognizeOptions{})
+	mixedDoc := openDocFromString(t, mixed)
+	mixedOut, err := outline.Recognize(context.Background(), mixedDoc, libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, outline.RecognizeOptions{})
 	if err != nil {
-		t.Fatalf("Recognize rich failed: %v", err)
+		t.Fatalf("Recognize mixed failed: %v", err)
 	}
-	libritest.AssertOutlineInvariants(t, doc, out)
-	for _, wantCode := range []string{
-		libricore.DiagOutlineDuplicateTitle,
-		libricore.DiagOutlineTinyChapter,
-		libricore.DiagOutlineAuthorNote,
-	} {
-		if !hasDiag(out.Diagnostics, wantCode) {
-			t.Errorf("missing expected diagnostic %s in %+v", wantCode, out.Diagnostics)
+	libritest.AssertOutlineInvariants(t, mixedDoc, mixedOut)
+	if len(mixedOut.Nodes) != 5 {
+		t.Fatalf("expected all 5 chapters recognized (including '第一次'/'世界第一' and mixed 04章), got %d nodes: %+v", len(mixedOut.Nodes), mixedOut.Nodes)
+	}
+
+	// 3. 极大文档仅命中 2 章时不得因 Coverage/Continuity 漏洞拿到 >= 0.5 的虚假高分。
+	hugeBody := strings.Repeat("长篇正文段落持续推进人物关系与主线冲突发展，环境描写细腻完整。\n", 4000)
+	sparse := "第01章 开端\n" + hugeBody + "第02章 终局\n" + hugeBody
+	sparseDoc := openDocFromString(t, sparse)
+	sparseOut, err := outline.Recognize(context.Background(), sparseDoc, libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, outline.RecognizeOptions{})
+	if err != nil {
+		t.Fatalf("Recognize sparse failed: %v", err)
+	}
+	if sparseOut.Rule.Winner.Total >= 0.5 {
+		t.Fatalf("expected sparse 2-chapter huge book score < 0.5, got %+v", sparseOut.Rule.Winner)
+	}
+	if !hasDiag(sparseOut.Diagnostics, libricore.DiagOutlineLowStructureScore) {
+		t.Fatalf("expected low_structure_score for sparse huge book, got %+v", sparseOut.Diagnostics)
+	}
+
+	// 4. 超长章内嵌从非 1 起始的纯数字子章节（如第 10 章后嵌入 11 / 12 / 13）应能被局部回扫拆出。
+	medBody := strings.Repeat("故事中段节奏紧凑，主角在暗巷与对手周旋并揭开真相。\n", 220)
+	var b strings.Builder
+	for i := 1; i <= 10; i++ {
+		b.WriteString("第" + string(rune('0'+i/10)) + string(rune('0'+i%10)) + "章 正常章\n")
+		if i == 10 {
+			b.WriteString(medBody)
+			b.WriteString("\n11 暗夜伏兵\n" + medBody)
+			b.WriteString("\n12 破局突围\n" + medBody)
+			b.WriteString("\n13 黎明将至\n" + medBody)
+		} else {
+			b.WriteString(strings.Repeat("标准正文段落描写人物行动与对话。\n", 180))
+		}
+	}
+	b.WriteString("第14章 后续\n" + strings.Repeat("标准正文段落描写人物行动与对话。\n", 180))
+	subDoc := openDocFromString(t, b.String())
+	subOut, err := outline.Recognize(context.Background(), subDoc, libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, outline.RecognizeOptions{})
+	if err != nil {
+		t.Fatalf("Recognize oversized sub-number failed: %v", err)
+	}
+	gotOrds := make(map[int]bool)
+	for _, n := range subOut.Nodes {
+		if n.Title.Ordinal != nil {
+			gotOrds[*n.Title.Ordinal] = true
+		}
+	}
+	for _, wantOrd := range []int{11, 12, 13} {
+		if !gotOrds[wantOrd] {
+			t.Errorf("expected oversized local resplit to recover chapter %d, got ordinals=%v", wantOrd, gotOrds)
 		}
 	}
 }
@@ -333,5 +379,42 @@ func TestRecognitionHonorsDisabledBuiltinOverrides(t *testing.T) {
 	}
 	if len(out.Nodes) != 1 || out.Nodes[0].Kind != libricore.NodeFullText {
 		t.Fatalf("disabled builtin rules still found headings: %+v", out.Nodes)
+	}
+}
+
+func TestRecognizePartDelimiterAndAttachedEnglishChapter(t *testing.T) {
+	body := strings.Repeat("The story advances steadily through clear narrative paragraphs. ", 6)
+	enText := strings.Join([]string{
+		"Chapter01 Dawn",
+		body,
+		"Chapter02 Storm",
+		body,
+		"Chapter03 Horizon",
+		body,
+	}, "\n") + "\n"
+	enDoc := openDocFromString(t, enText)
+	enOut, err := outline.Recognize(context.Background(), enDoc, libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, outline.RecognizeOptions{})
+	if err != nil {
+		t.Fatalf("Recognize attached English chapters: %v", err)
+	}
+	if len(enOut.Nodes) != 3 || enOut.Nodes[0].Title.Ordinal == nil || *enOut.Nodes[0].Title.Ordinal != 1 || *enOut.Nodes[2].Title.Ordinal != 3 {
+		t.Fatalf("expected 3 chapters with ordinals 1..3 for Chapter01..03, got %+v", enOut.Nodes)
+	}
+
+	cnBody := strings.Repeat("这是足够长的一段正常故事正文内容，包含人物行动与冲突推进。", 8)
+	cnText := strings.Join([]string{
+		"第一部：部落之战",
+		"第一章 启程",
+		cnBody,
+		"第二章 伏兵",
+		cnBody,
+	}, "\n") + "\n"
+	cnDoc := openDocFromString(t, cnText)
+	cnOut, err := outline.Recognize(context.Background(), cnDoc, libricore.RecognitionSpec{Mode: libricore.RecognitionModeAuto}, outline.RecognizeOptions{})
+	if err != nil {
+		t.Fatalf("Recognize part with delimiter: %v", err)
+	}
+	if len(cnOut.Nodes) != 3 || cnOut.Nodes[0].Level != libricore.LevelPart {
+		t.Fatalf("expected part heading '第一部：部落之战' preserved without quantifier false kill, got %+v", cnOut.Nodes)
 	}
 }

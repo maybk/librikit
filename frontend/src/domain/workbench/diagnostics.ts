@@ -1,15 +1,42 @@
-import type { ChapterEntry, Diagnostic, DiagnosticSeverity } from '@/types/workbench'
+import type {
+  ChapterEntry,
+  Diagnostic,
+  DiagnosticScope,
+  DiagnosticSeverity,
+} from '@/types/workbench'
 
 export interface DiagnosticGroup {
   code: string
+  scope: DiagnosticScope
   severity: DiagnosticSeverity
   items: Diagnostic[]
+}
+
+export interface ChapterDiagnosticBadge {
+  severity: DiagnosticSeverity
+  codes: string[]
 }
 
 const SEVERITY_ORDER: Record<DiagnosticSeverity, number> = {
   error: 0,
   warning: 1,
   info: 2,
+}
+
+const BOOK_LEVEL_CODES = new Set([
+  'textio.low_confidence',
+  'textio.maybe_wrong_charset',
+  'outline.no_heading',
+  'outline.low_structure_score',
+  'outline.sparse_headings',
+  'outline.dense_headings',
+  'outline.oversized_front_matter',
+])
+
+export function resolveDiagnosticScope(diag: Diagnostic): DiagnosticScope {
+  if (diag.scope === 'book' || diag.scope === 'chapter') return diag.scope
+  if (BOOK_LEVEL_CODES.has(diag.code) || !diag.nodeId) return 'book'
+  return 'chapter'
 }
 
 export function filterActiveDiagnostics(
@@ -27,21 +54,28 @@ export function groupDiagnostics(
   const map = new Map<string, DiagnosticGroup>()
   for (const diag of diagnostics) {
     if (ignoredCodes?.has(diag.code)) continue
+    const scope = resolveDiagnosticScope(diag)
     const existing = map.get(diag.code)
     if (existing) {
       existing.items.push(diag)
       if (SEVERITY_ORDER[diag.severity] < SEVERITY_ORDER[existing.severity]) {
         existing.severity = diag.severity
       }
+      if (scope === 'book') {
+        existing.scope = 'book'
+      }
     } else {
       map.set(diag.code, {
         code: diag.code,
+        scope,
         severity: diag.severity,
         items: [diag],
       })
     }
   }
   return Array.from(map.values()).sort((a, b) => {
+    const scopeDiff = (a.scope === 'book' ? 0 : 1) - (b.scope === 'book' ? 0 : 1)
+    if (scopeDiff !== 0) return scopeDiff
     const sevDiff = SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]
     if (sevDiff !== 0) return sevDiff
     return b.items.length - a.items.length
@@ -80,11 +114,41 @@ export function buildChapterSeverityMap(
   return map
 }
 
-export function collectSuspiciousChapterIds(diagnostics: readonly Diagnostic[]): string[] {
+export function buildChapterDiagnosticBadgeMap(
+  diagnostics: readonly Diagnostic[],
+): Map<string, ChapterDiagnosticBadge> {
+  const map = new Map<string, ChapterDiagnosticBadge>()
+  for (const diag of diagnostics) {
+    if (!diag.nodeId) continue
+    const cur = map.get(diag.nodeId)
+    if (!cur) {
+      map.set(diag.nodeId, { severity: diag.severity, codes: [diag.code] })
+      continue
+    }
+    if (SEVERITY_ORDER[diag.severity] < SEVERITY_ORDER[cur.severity]) {
+      cur.severity = diag.severity
+    }
+    if (cur.codes.length < 4 && !cur.codes.includes(diag.code)) {
+      cur.codes.push(diag.code)
+    }
+  }
+  return map
+}
+
+export function collectSuspiciousChapterIds(
+  diagnostics: readonly Diagnostic[],
+  chapters?: readonly ChapterEntry[],
+): string[] {
+  const firstChapterId = chapters && chapters.length > 0 ? chapters[0]!.id : null
   const seen = new Set<string>()
   const ids: string[] = []
   for (const diag of diagnostics) {
-    if (diag.code === 'outline.suspicious_title' && diag.nodeId && !seen.has(diag.nodeId)) {
+    if (
+      diag.code === 'outline.suspicious_title' &&
+      diag.nodeId &&
+      diag.nodeId !== firstChapterId &&
+      !seen.has(diag.nodeId)
+    ) {
       seen.add(diag.nodeId)
       ids.push(diag.nodeId)
     }

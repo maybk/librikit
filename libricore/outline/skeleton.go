@@ -7,12 +7,11 @@ import (
 
 // ExtractSkeleton 提取标题序号前后的固定骨架（用于五维标记一致性打分与一致性去噪）。
 func ExtractSkeleton(title string) (prefix, suffix string) {
-	clean := strings.TrimSpace(StripInvisible(title))
+	clean := stripMarkdownHeadingPrefix(strings.TrimSpace(StripInvisible(title)))
 	runes := []rune(clean)
 	if len(runes) == 0 {
 		return "__none__", ""
 	}
-	// 英文标题按引导词归类骨架。
 	lower := strings.ToLower(clean)
 	for _, kw := range []string{"chapters ", "chapter ", "chap. ", "part ", "book ", "volume ", "vol. "} {
 		if strings.HasPrefix(lower, kw) {
@@ -22,7 +21,6 @@ func ExtractSkeleton(title string) (prefix, suffix string) {
 			return strings.TrimSpace(kw), ""
 		}
 	}
-	// 查找行首 12 字符内出现的首个数字串（支持跨过小数点与合章区间以保持骨架一致）。
 	limit := min(len(runes), 12)
 	for i := range limit {
 		if !isArabicOrFullwidthDigit(runes[i]) && !isChineseNumeralRune(runes[i]) {

@@ -24,7 +24,6 @@ func collectCandidatesAndRunes(
 	prefix := make([]int, totalLines+1)
 	candidates := make([]candidateLine, 0, min(totalLines/10+16, 4096))
 
-	// 复用行字节缓冲，避免对数十万正文行逐行堆分配 string。
 	buf := make([]byte, 0, 1024)
 	maxCandBytes := int64(DefaultMaxTitleRunes*4 + 64)
 
@@ -89,7 +88,6 @@ func countNonSpaceRunesBytes(b []byte) int {
 
 func buildFromHints(
 	doc *textio.Document,
-	reader io.ReaderAt,
 	contentRange libricore.Range,
 	lineRunesPrefix []int,
 	hints []HeadingHint,
@@ -137,8 +135,7 @@ func buildFromHints(
 	if emptyDiag != nil {
 		diags = append(diags, *emptyDiag)
 	}
-	diags = append(diags, detectLevelJumps(hits)...)
-	diags = append(diags, denoiseAndDiagnose(doc, reader, nodes, skeletons, "source:markdown")...)
+	denoiseNodeConfidences(nodes, skeletons)
 	attachNodeIDsToDiagnostics(diags, nodes)
 
 	out := libricore.Outline{
@@ -176,8 +173,11 @@ func buildNodes(
 		diag := &libricore.Diagnostic{
 			Code:     libricore.DiagOutlineNoHeading,
 			Severity: libricore.SeverityInfo,
+			Scope:    libricore.ScopeBook,
+			Source:   libricore.SourceOutline,
 			NodeID:   full.ID,
 			Line:     -1,
+			Actions:  []libricore.DiagnosticAction{{Kind: libricore.DiagActionOpenRecognition}},
 		}
 		return []libricore.Node{full}, map[string]string{}, diag
 	}

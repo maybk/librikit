@@ -2,9 +2,7 @@ package outline
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,35 +12,126 @@ import (
 )
 
 const (
-	maxGapSpan        = 5000
-	hardOutlierRunes  = 50000
-	minOutlierRunes   = 12000
-	subSplitMinScore  = 0.5
-	maxExpandedGapMsg = 20
+	maxGapSpan       = 5000
+	subSplitMinScore = 0.50
 )
 
-// huntMissingOrdinals 在主规则递增序号子序列中定向回扫缺号，并记录跳号与异常倒退诊断。
+type chapterAnchor struct {
+	headingIdx int
+	ordinal    int
+	endOrdinal int
+}
+
+// huntMissingOrdinals 基于分段 LIS 主干定位真实序号缺口，先以放宽主规则再以高置信备选规则定向补抓缺章。
+// 仅产出过程事实诊断（outline.recovered）；跳号与乱序诊断统一交由 libricore/diagnose 审计。
 func huntMissingOrdinals(
 	ctx context.Context,
 	doc *textio.Document,
 	reader io.ReaderAt,
 	winner *CompiledRule,
+	allRules []*CompiledRule,
 	headings []matchedHeading,
 ) ([]matchedHeading, []libricore.Diagnostic, error) {
 	if winner == nil || len(headings) < 2 {
 		return headings, nil, nil
 	}
 
+	fallbackRules := selectGapFallbackRules(winner, allRules)
+	segments := splitOrdinalSegments(headings)
+
 	var recovered []matchedHeading
 	var diags []libricore.Diagnostic
+	seenRecLines := make(map[int]struct{})
 
-	lastIdx := -1
-	var lastStart, lastEnd int
-	crossedContainer := false
+	for _, seg := range segments {
+		if len(seg) < 2 {
+			continue
+		}
+		ords := make([]int, len(seg))
+		for i, a := range seg {
+			ords[i] = a.ordinal
+		}
+		lisIdx := ComputeLISIndices(ords)
+		if len(lisIdx) < 2 {
+			continue
+		}
+		for k := 1; k < len(lisIdx); k++ {
+			prev := seg[lisIdx[k-1]]
+			cur := seg[lisIdx[k]]
+			gap := cur.ordinal - prev.endOrdinal - 1
+			if gap <= 0 || gap > maxGapSpan {
+				continue
+			}
+			startLine := headings[prev.headingIdx].Line + 1
+			endLine := headings[cur.headingIdx].Line - 1
+			foundMap, err := scanGapRange(ctx, doc, reader, winner, fallbackRules, startLine, endLine, prev.endOrdinal+1, cur.ordinal-1)
+			if err != nil {
+				return nil, nil, err
+			}
+			for target := prev.endOrdinal + 1; target < cur.ordinal; target++ {
+				rec, ok := foundMap[target]
+				if !ok {
+					continue
+				}
+				if _, dup := seenRecLines[rec.Line]; dup {
+					continue
+				}
+				seenRecLines[rec.Line] = struct{}{}
+				recovered = append(recovered, rec)
+				diags = append(diags, libricore.Diagnostic{
+					Code:     libricore.DiagOutlineRecovered,
+					Severity: libricore.SeverityInfo,
+					Scope:    libricore.ScopeChapter,
+					Source:   libricore.SourceOutline,
+					Line:     rec.Line,
+					Params: map[string]string{
+						"ordinal": strconv.Itoa(target),
+					},
+				})
+			}
+		}
+	}
+
+	if len(recovered) == 0 {
+		return headings, diags, nil
+	}
+	return mergeUniqueByLine(headings, recovered), diags, nil
+}
+
+func selectGapFallbackRules(winner *CompiledRule, allRules []*CompiledRule) []*CompiledRule {
+	out := make([]*CompiledRule, 0, len(allRules))
+	for _, r := range allRules {
+		if r == nil || r.ID == winner.ID {
+			continue
+		}
+		if r.Level != libricore.LevelChapter || r.IsSpecial || r.RequiresOrderedSeq {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func splitOrdinalSegments(headings []matchedHeading) [][]chapterAnchor {
+	var segments [][]chapterAnchor
+	var cur []chapterAnchor
+	flush := func() {
+		if len(cur) > 0 {
+			segments = append(segments, cur)
+			cur = nil
+		}
+	}
 
 	for i, h := range headings {
 		if h.Kind == libricore.NodeHeading && (h.Level == libricore.LevelPart || h.Level == libricore.LevelVolume) {
-			crossedContainer = true
+			// 若跨卷后章节延续顺编号（如 第一卷 1..50 -> 第二卷 52..100），保持连续段以便补抓跨卷缺章。
+			if len(cur) > 0 {
+				nextOrd := nextChapterOrdinal(headings, i, true)
+				if nextOrd > anchorSegmentTailOrdinal(cur) {
+					continue
+				}
+			}
+			flush()
 			continue
 		}
 		if h.Kind != libricore.NodeHeading || h.Level != libricore.LevelChapter || h.Ordinal == nil {
@@ -50,103 +139,50 @@ func huntMissingOrdinals(
 		}
 		ord := *h.Ordinal
 		endOrd := headingEndOrdinal(h.Ordinal, h.OrdinalEnd)
-		if lastIdx < 0 {
-			lastIdx = i
-			lastStart = ord
-			lastEnd = endOrd
-			crossedContainer = false
-			continue
+		// 仅在后续紧跟递增序号（如 1 -> 2）时才视作合法重编号分段，避免正文误切孤立"第一章"截断主干。
+		if len(cur) > 0 && ord == 1 && cur[len(cur)-1].endOrdinal > 1 && nextChapterOrdinal(headings, i, false) == 2 {
+			flush()
 		}
-
-		// 卷/部重置或从 1 重新编号时开启新子序列。
-		if ord == 1 && (crossedContainer || lastEnd > 1) {
-			lastIdx = i
-			lastStart = ord
-			lastEnd = endOrd
-			crossedContainer = false
-			continue
-		}
-
-		// 同主号插章/分段（如 第10章 -> 第10.5章 或 第10章（上）-> 第10章（下））视作续章，不报倒退或跳号。
-		if ord == lastStart {
-			lastIdx = i
-			if endOrd > lastEnd {
-				lastEnd = endOrd
-			}
-			crossedContainer = false
-			continue
-		}
-
-		if ord < lastStart {
-			if !crossedContainer {
-				diags = append(diags, libricore.Diagnostic{
-					Code:     libricore.DiagOutlineOrdinalReorder,
-					Severity: libricore.SeverityWarning,
-					Line:     h.Line,
-					Params: map[string]string{
-						"from": strconv.Itoa(lastEnd),
-						"to":   strconv.Itoa(ord),
-					},
-				})
-			}
-			lastIdx = i
-			lastStart = ord
-			lastEnd = endOrd
-			crossedContainer = false
-			continue
-		}
-
-		gap := ord - lastEnd - 1
-		if gap > 0 && gap <= maxGapSpan {
-			startLine := headings[lastIdx].Line + 1
-			endLine := h.Line - 1
-			foundMap, err := scanRelaxedRange(ctx, doc, reader, winner, startLine, endLine, lastEnd+1, ord-1)
-			if err != nil {
-				return nil, nil, err
-			}
-			missingList := make([]int, 0, gap)
-			seenRecLines := make(map[int]struct{})
-			for target := lastEnd + 1; target < ord; target++ {
-				if rec, ok := foundMap[target]; ok {
-					if _, dup := seenRecLines[rec.Line]; !dup {
-						seenRecLines[rec.Line] = struct{}{}
-						recovered = append(recovered, rec)
-						diags = append(diags, libricore.Diagnostic{
-							Code:     libricore.DiagOutlineRecovered,
-							Severity: libricore.SeverityInfo,
-							Line:     rec.Line,
-							Params: map[string]string{
-								"ordinal": strconv.Itoa(target),
-							},
-						})
-					}
-				} else {
-					missingList = append(missingList, target)
-				}
-			}
-			if len(missingList) > 0 {
-				emitOrdinalGapDiagnostics(&diags, missingList, headings[lastIdx], h)
-			}
-		}
-
-		lastIdx = i
-		lastStart = ord
-		lastEnd = endOrd
-		crossedContainer = false
+		cur = append(cur, chapterAnchor{headingIdx: i, ordinal: ord, endOrdinal: endOrd})
 	}
-
-	if len(recovered) == 0 {
-		return headings, diags, nil
-	}
-	merged := mergeUniqueByLine(headings, recovered)
-	return merged, diags, nil
+	flush()
+	return segments
 }
 
-func scanRelaxedRange(
+func anchorSegmentTailOrdinal(seg []chapterAnchor) int {
+	ords := make([]int, len(seg))
+	for i, a := range seg {
+		ords[i] = a.ordinal
+	}
+	lis := ComputeLISIndices(ords)
+	if len(lis) == 0 {
+		return seg[len(seg)-1].endOrdinal
+	}
+	return seg[lis[len(lis)-1]].endOrdinal
+}
+
+func nextChapterOrdinal(headings []matchedHeading, from int, skipContainers bool) int {
+	for i := from + 1; i < len(headings); i++ {
+		h := headings[i]
+		if h.Kind == libricore.NodeHeading && (h.Level == libricore.LevelPart || h.Level == libricore.LevelVolume) {
+			if skipContainers {
+				continue
+			}
+			return -1
+		}
+		if h.Kind == libricore.NodeHeading && h.Level == libricore.LevelChapter && h.Ordinal != nil {
+			return *h.Ordinal
+		}
+	}
+	return -1
+}
+
+func scanGapRange(
 	ctx context.Context,
 	doc *textio.Document,
 	reader io.ReaderAt,
 	winner *CompiledRule,
+	fallbackRules []*CompiledRule,
 	startLine, endLine, minOrd, maxOrd int,
 ) (map[int]matchedHeading, error) {
 	found := make(map[int]matchedHeading)
@@ -181,13 +217,23 @@ func scanRelaxedRange(
 		if _, already := found[ord]; already {
 			continue
 		}
+
+		matchedRuleID := ""
 		matched, err := winner.matchRelaxed(cleaned)
-		if err != nil {
+		if err == nil && matched {
+			matchedRuleID = winner.ID + "#hunt"
+		} else if cand, okCand := inspectCandidateLine(lineNo, raw, DefaultMaxTitleRunes); okCand {
+			for _, fb := range fallbackRules {
+				if fbOK, fbErr := fb.matchCandidate(cand); fbErr == nil && fbOK {
+					matchedRuleID = fb.ID + "#hunt"
+					break
+				}
+			}
+		}
+		if matchedRuleID == "" {
 			continue
 		}
-		if !matched {
-			continue
-		}
+
 		ordVal := ord
 		pref, suf := ExtractSkeleton(cleaned)
 		rec := matchedHeading{
@@ -199,7 +245,7 @@ func scanRelaxedRange(
 			OrdinalEnd: ordEnd,
 			Level:      winner.Level,
 			Kind:       libricore.NodeHeading,
-			RuleID:     winner.ID + "#hunt",
+			RuleID:     matchedRuleID,
 			Confidence: 0.7,
 			Skeleton:   pref + "\x00" + suf,
 			Recovered:  true,
@@ -216,35 +262,8 @@ func scanRelaxedRange(
 	return found, nil
 }
 
-func emitOrdinalGapDiagnostics(diags *[]libricore.Diagnostic, missing []int, after, before matchedHeading) {
-	if len(missing) <= maxExpandedGapMsg {
-		for _, m := range missing {
-			*diags = append(*diags, libricore.Diagnostic{
-				Code:     libricore.DiagOutlineOrdinalGap,
-				Severity: libricore.SeverityWarning,
-				Line:     before.Line,
-				Params: map[string]string{
-					"missing": strconv.Itoa(m),
-					"after":   after.Display,
-					"before":  before.Display,
-				},
-			})
-		}
-		return
-	}
-	*diags = append(*diags, libricore.Diagnostic{
-		Code:     libricore.DiagOutlineOrdinalGap,
-		Severity: libricore.SeverityWarning,
-		Line:     before.Line,
-		Params: map[string]string{
-			"missing": fmt.Sprintf("%d..%d", missing[0], missing[len(missing)-1]),
-			"after":   after.Display,
-			"before":  before.Display,
-		},
-	})
-}
-
-// huntOversizedChapters 对超长章节块使用全部候选规则二次回扫，仅子切分结构分 ≥ 0.5 时采纳。
+// huntOversizedChapters 使用稳健离群统计筛选超长章，尝试全部规则与局部自推导规则二次切分。
+// 仅产出补回章节的 outline.recovered；未拆开的超长章由 libricore/diagnose 统一审计并探查线索。
 func huntOversizedChapters(
 	ctx context.Context,
 	doc *textio.Document,
@@ -260,6 +279,7 @@ func huntOversizedChapters(
 
 	sizes := make([]int, len(headings))
 	chapterSizes := make([]int, 0, len(headings))
+	sectionSizes := make([]int, 0, len(headings))
 	for i, h := range headings {
 		end := contentEndLine + 1
 		if i+1 < len(headings) {
@@ -267,16 +287,25 @@ func huntOversizedChapters(
 		}
 		sz := rangeRunes(lineRunesPrefix, h.Line, end)
 		sizes[i] = sz
-		if h.Kind == libricore.NodeHeading && h.Level == libricore.LevelChapter {
-			chapterSizes = append(chapterSizes, sz)
+		if h.Kind == libricore.NodeHeading {
+			switch h.Level {
+			case libricore.LevelChapter:
+				chapterSizes = append(chapterSizes, sz)
+			case libricore.LevelSection:
+				sectionSizes = append(sectionSizes, sz)
+			}
 		}
 	}
-	if len(chapterSizes) == 0 {
+	leafSizes := chapterSizes
+	if len(leafSizes) == 0 {
+		leafSizes = sectionSizes
+	}
+	if len(leafSizes) == 0 {
 		return headings, nil, nil
 	}
 
-	mean, std, median := statsOfInts(chapterSizes)
-	statThresh := mean + 2*std
+	sizeProfile := ComputeRobustSizeProfile(leafSizes)
+	sparseBook := sizeProfile.LargeCount >= 2 && float64(sizeProfile.LargeCount)/float64(sizeProfile.Count) >= 0.35
 	var recovered []matchedHeading
 	var diags []libricore.Diagnostic
 
@@ -288,7 +317,7 @@ func huntOversizedChapters(
 			continue
 		}
 		sz := sizes[i]
-		if !isOversizedChapter(sz, statThresh, median) {
+		if !sizeProfile.IsOversized(sz, sparseBook) {
 			continue
 		}
 
@@ -297,8 +326,12 @@ func huntOversizedChapters(
 		if i+1 < len(headings) {
 			blockEnd = headings[i+1].Line - 1
 		}
+		expectedStart := 0
+		if h.Ordinal != nil {
+			expectedStart = headingEndOrdinal(h.Ordinal, h.OrdinalEnd) + 1
+		}
 		subCands := sliceCandidatesInRange(candidates, blockStart, blockEnd)
-		bestSub, bestScore := tryResplitBlock(doc, subCands, lineRunesPrefix, rules, h.Line, blockEnd+1, sz)
+		bestSub, bestScore := tryResplitBlock(doc, subCands, lineRunesPrefix, rules, h.Line, blockEnd+1, sz, expectedStart)
 		if len(bestSub) > 0 && bestScore >= subSplitMinScore {
 			for _, sub := range bestSub {
 				sub.Confidence = 0.75
@@ -307,21 +340,14 @@ func huntOversizedChapters(
 				diags = append(diags, libricore.Diagnostic{
 					Code:     libricore.DiagOutlineRecovered,
 					Severity: libricore.SeverityInfo,
+					Scope:    libricore.ScopeChapter,
+					Source:   libricore.SourceOutline,
 					Line:     sub.Line,
 					Params: map[string]string{
 						"ordinal": ordinalString(sub.Ordinal),
 					},
 				})
 			}
-		} else {
-			diags = append(diags, libricore.Diagnostic{
-				Code:     libricore.DiagOutlineOversized,
-				Severity: libricore.SeverityWarning,
-				Line:     h.Line,
-				Params: map[string]string{
-					"runes": strconv.Itoa(sz),
-				},
-			})
 		}
 	}
 
@@ -339,31 +365,37 @@ func tryResplitBlock(
 	blockAnchorLine int,
 	blockEndExclusive int,
 	blockRunes int,
+	expectedStart int,
 ) ([]matchedHeading, float64) {
 	if len(subCands) == 0 {
 		return nil, 0
 	}
-	var bestHits []matchedHeading
-	bestScore := 0.0
+	evalRules := make([]*CompiledRule, 0, len(rules)+1)
 	for _, r := range rules {
 		if r.Level == libricore.LevelPart || r.Level == libricore.LevelVolume || r.IsSpecial {
 			continue
 		}
+		evalRules = append(evalRules, r)
+	}
+	if derived := deriveCandidateRule(subCands); derived != nil {
+		evalRules = append(evalRules, derived)
+	}
+
+	var bestHits []matchedHeading
+	bestScore := 0.0
+	for _, r := range evalRules {
 		hits := runRuleOnCandidates(doc, r, subCands)
-		if r.IsNumberOnly {
-			hits = filterNumberSequence(hits)
+		if r.RequiresOrderedSeq {
+			seqHits := filterOrderedSequence(hits, expectedStart)
+			if len(seqHits) == 0 && expectedStart > 1 {
+				seqHits = filterOrderedSequence(hits, 0)
+			}
+			hits = seqHits
 		}
 		if len(hits) == 0 {
 			continue
 		}
-		// 把当前块首部作为第 0 段纳入打分，确保与整个超长块长度对比准确。
-		evalHits := make([]matchedHeading, 0, len(hits)+1)
-		evalHits = append(evalHits, matchedHeading{
-			Line:     blockAnchorLine,
-			Skeleton: hits[0].Skeleton,
-		})
-		evalHits = append(evalHits, hits...)
-		sc := scoreRuleCandidate(r.ID, evalHits, blockRunes, lineRunesPrefix, blockEndExclusive)
+		sc := scoreSubSplit(r.ID, hits, blockRunes, lineRunesPrefix, blockAnchorLine, blockEndExclusive)
 		if sc.Total > bestScore {
 			bestScore = sc.Total
 			bestHits = hits
@@ -383,27 +415,6 @@ func sliceCandidatesInRange(candidates []candidateLine, startLine, endLine int) 
 		return nil
 	}
 	return candidates[lo:hi]
-}
-
-func statsOfInts(vals []int) (mean, std, median float64) {
-	if len(vals) == 0 {
-		return 0, 0, 0
-	}
-	sorted := slices.Clone(vals)
-	slices.Sort(sorted)
-	median = float64(sorted[len(sorted)/2])
-	var sum float64
-	for _, v := range vals {
-		sum += float64(v)
-	}
-	mean = sum / float64(len(vals))
-	var variance float64
-	for _, v := range vals {
-		diff := float64(v) - mean
-		variance += diff * diff
-	}
-	std = math.Sqrt(variance / float64(len(vals)))
-	return mean, std, median
 }
 
 func mergeUniqueByLine(base, extra []matchedHeading) []matchedHeading {

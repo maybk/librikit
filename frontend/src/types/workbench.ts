@@ -1,9 +1,26 @@
+import type {
+  Diagnostic,
+  DiagnosticAction,
+  DiagnosticActionKind,
+  DiagnosticCandidate,
+  DiagnosticScope,
+  DiagnosticSeverity,
+  DiagnosticSource,
+} from './diagnostics'
 import type { DocumentFormat, HeadingLevel, Recipe, RecognitionSpec } from './recipe'
 
+export type {
+  Diagnostic,
+  DiagnosticAction,
+  DiagnosticActionKind,
+  DiagnosticCandidate,
+  DiagnosticScope,
+  DiagnosticSeverity,
+  DiagnosticSource,
+}
 export type EncodingMethod = 'bom' | 'utf8' | 'detect' | 'manual'
 export type NodeKind = 'front_matter' | 'heading' | 'special' | 'full_text'
 export type OutlineStyle = 'flat' | 'volume_chapter' | 'part_volume_chapter'
-export type DiagnosticSeverity = 'info' | 'warning' | 'error'
 
 export interface Encoding {
   charset: string
@@ -25,14 +42,6 @@ export interface RuleScore {
 export interface RuleSummary {
   winner: RuleScore
   runnerUp?: RuleScore | null
-}
-
-export interface Diagnostic {
-  code: string
-  severity: DiagnosticSeverity
-  nodeId?: string
-  line: number
-  params?: Record<string, string>
 }
 
 export interface BookSourceInfo {

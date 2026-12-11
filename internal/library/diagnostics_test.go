@@ -22,17 +22,33 @@ func hasBookDiag(diags []libricore.Diagnostic, code string) bool {
 
 func assertNoDanglingOrSourceLines(t *testing.T, state BookState) {
 	t.Helper()
-	valid := make(map[string]struct{}, len(state.Outline.Chapters))
+	valid := make(map[string]ChapterEntry, len(state.Outline.Chapters))
 	for _, ch := range state.Outline.Chapters {
-		valid[ch.ID] = struct{}{}
+		valid[ch.ID] = ch
 	}
 	for _, d := range state.Book.Diagnostics {
-		if d.Line != -1 {
-			t.Fatalf("managed diagnostic must normalize Line=-1, got %+v", d)
-		}
+		var ch ChapterEntry
+		hasNode := false
 		if d.NodeID != "" {
-			if _, ok := valid[d.NodeID]; !ok {
+			var ok bool
+			ch, ok = valid[d.NodeID]
+			if !ok {
 				t.Fatalf("dangling diagnostic nodeId %q not in active outline: %+v", d.NodeID, d)
+			}
+			hasNode = true
+		}
+		if len(d.Candidates) == 0 {
+			if d.Line != -1 {
+				t.Fatalf("managed diagnostic without chapter candidates must normalize Line=-1, got %+v", d)
+			}
+			continue
+		}
+		if !hasNode || d.Line < 0 || d.Line >= ch.Lines {
+			t.Fatalf("managed diagnostic candidate anchor line out of chapter range [0,%d): %+v", ch.Lines, d)
+		}
+		for _, c := range d.Candidates {
+			if c.Line < 0 || c.Line >= ch.Lines {
+				t.Fatalf("candidate line %d out of chapter range [0,%d): %+v", c.Line, ch.Lines, d)
 			}
 		}
 	}
@@ -149,10 +165,10 @@ func TestDiagnosticsRefreshOnSplitRenameLevelBodyCleanAndRevert(t *testing.T) {
 		t.Fatalf("expected first node to downgrade to front_matter, got %s", splitPlain.Outline.Chapters[0].Kind)
 	}
 
-	// 2. 超大章(>50000字) + 缺号(1 -> 3) -> 行内拆出第二章后，oversized 与 ordinal_gap 同步消失。
+	// 2. 超大章(>12000字，内藏未识别第二章，含 Markdown 井号前缀与多余空格) + 缺号(1 -> 3) -> 探针定位后以清理标题拆出第二章，且不重复残留在正文首行。
 	normalBody := strings.Repeat("这是正常章节的故事正文内容与对话描述。", 10)
-	hugeHalf := strings.Repeat("长篇叙述段落不断推进情节发展与人物命运。\n", 1500) // ~31,500 runes per half, > 60,000 total
-	gapOversizedRaw := "第一章 开始\n" + hugeHalf + "第二章 隐藏章节\n" + hugeHalf + "第三章 结局\n" + normalBody
+	hugeHalf := strings.Repeat("长篇叙述段落不断推进情节发展与人物命运。\n", 350) // ~7,000 runes per half, ~14,000 total
+	gapOversizedRaw := "第一章 开始\n" + hugeHalf + "### 第二章  隐藏章节\n" + hugeHalf + "第三章 结局\n" + normalBody
 	gapOversizedSrc := writeTempBook(t, "gap_oversized.txt", gapOversizedRaw)
 	customGapSpec := libricore.RecognitionSpec{
 		Mode: libricore.RecognitionModeManual,
@@ -171,9 +187,27 @@ func TestDiagnosticsRefreshOnSplitRenameLevelBodyCleanAndRevert(t *testing.T) {
 		!hasBookDiag(goState.Book.Diagnostics, libricore.DiagOutlineOrdinalGap) {
 		t.Fatalf("expected oversized + ordinal_gap before split, got %+v", goState.Book.Diagnostics)
 	}
-	splitOversized, _, err := mgr.SplitChapter(goState.Book.ID, goState.Outline.Chapters[0].ID, 1500, "", libricore.LevelChapter)
+	// 验证正文探针精准定位隐藏的「### 第二章  隐藏章节」（0-based 行号 350），并以清理后标题直接驱动 SplitChapter 收敛告警且不重复残留标题行。
+	var splitAction libricore.DiagnosticAction
+	for _, d := range goState.Book.Diagnostics {
+		if d.Code == libricore.DiagOutlineOversized && len(d.Actions) > 0 && d.Actions[0].Kind == libricore.DiagActionSplitAtLine {
+			splitAction = d.Actions[0]
+			break
+		}
+	}
+	if splitAction.Line != 350 || splitAction.Title != "第二章 隐藏章节" || splitAction.Level != libricore.LevelChapter {
+		t.Fatalf("unexpected content probe split action: %+v in %+v", splitAction, goState.Book.Diagnostics)
+	}
+	splitOversized, newChID, err := mgr.SplitChapter(goState.Book.ID, goState.Outline.Chapters[0].ID, splitAction.Line, splitAction.Title, splitAction.Level)
 	if err != nil {
 		t.Fatalf("SplitChapter oversized: %v", err)
+	}
+	newWin, err := mgr.ReadChapterWindow(goState.Book.ID, newChID, 0, 5, 4096)
+	if err != nil {
+		t.Fatalf("ReadChapterWindow split chapter: %v", err)
+	}
+	if len(newWin.Lines) > 0 && strings.Contains(newWin.Lines[0], "隐藏章节") {
+		t.Fatalf("split chapter body should consume decorated anchor heading line, got first line %q", newWin.Lines[0])
 	}
 	assertNoDanglingOrSourceLines(t, splitOversized)
 	if hasBookDiag(splitOversized.Book.Diagnostics, libricore.DiagOutlineOversized) {

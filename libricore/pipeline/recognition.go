@@ -8,6 +8,7 @@ import (
 	"librikit/libricore"
 	"librikit/libricore/clean"
 	"librikit/libricore/codec/md"
+	"librikit/libricore/diagnose"
 	"librikit/libricore/outline"
 	"librikit/libricore/outline/builtin"
 	"librikit/libricore/textio"
@@ -58,6 +59,20 @@ func applyPlanManualSplits(doc *textio.Document, base libricore.Outline, splits 
 		}
 	}
 	return outline.ApplyManualSplits(doc, base, splits)
+}
+
+func enrichOutlineDiagnostics(ctx context.Context, doc *textio.Document, out *libricore.Outline) {
+	if out == nil {
+		return
+	}
+	rep := diagnose.Analyze(ctx, diagnose.Input{
+		Entries:         diagnose.EntriesFromOutline(*out),
+		RuleSummary:     out.Rule,
+		BaseDiagnostics: out.Diagnostics,
+		OpenContent:     diagnose.DocumentContentOpener(doc, *out),
+	})
+	out.Style = rep.Style
+	out.Diagnostics = rep.Diagnostics
 }
 
 // planSource 应用清洗后重新识别（复用清洗文档与识别缓存），并保留校对使用的原始节点身份。

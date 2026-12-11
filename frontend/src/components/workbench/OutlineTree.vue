@@ -12,7 +12,7 @@ import { useOutlineContextMenu } from '@/components/workbench/outlineContextMenu
 import { useOutlineDialogs } from '@/components/workbench/outlineDialogs'
 import { createOutlineKeydownHandler, useOutlineFocus } from '@/components/workbench/outlineFocus'
 import {
-  buildChapterSeverityMap,
+  buildChapterDiagnosticBadgeMap,
   buildSplitBoundaryMap,
   checkMergeSelection,
   computeOutlineSummary,
@@ -74,7 +74,7 @@ const query = ref('')
 const editingChapterId = ref<string | null>(null)
 const scrollRef = useTemplateRef<HTMLElement>('scrollRef')
 
-const severityByChapter = computed(() => buildChapterSeverityMap(props.diagnostics))
+const diagBadgeByChapter = computed(() => buildChapterDiagnosticBadgeMap(props.diagnostics))
 const indexById = computed(() => new Map(props.chapters.map((ch, idx) => [ch.id, idx])))
 const filteredChapters = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -230,7 +230,7 @@ const handleKeydown = createOutlineKeydownHandler({
                 "
                 :batch-select-mode="batchSelectMode"
                 :filtered-out="Boolean(matchedNodeIds && !matchedNodeIds.has(chapter.id))"
-                :diagnostic-severity="severityByChapter.get(chapter.id) ?? null"
+                :diagnostic-badge="diagBadgeByChapter.get(chapter.id) ?? null"
                 :split-boundary="splitBoundaryMap.get(chapter.id) ?? null"
                 :editing="editingChapterId === chapter.id"
                 @select="emit('select', chapter.id)"

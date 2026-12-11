@@ -1,6 +1,7 @@
 import type { Tone } from '@/constants/tone'
 import { t } from '@/lib/i18n'
-import type { Diagnostic, DiagnosticSeverity } from '@/types/workbench'
+import { getRuleDisplayName } from '@/presentation/task'
+import type { Diagnostic, DiagnosticAction, DiagnosticSeverity } from '@/types/workbench'
 
 export function diagnosticSeverityTone(severity: DiagnosticSeverity): Tone {
   switch (severity) {
@@ -19,8 +20,14 @@ const DIAG_KEY_MAP: Record<string, string> = {
   'clean.mojibake_line': 'diagnostics.codes.cleanMojibakeLine',
   'outline.no_heading': 'diagnostics.codes.outlineNoHeading',
   'outline.low_structure_score': 'diagnostics.codes.outlineLowStructureScore',
+  'outline.sparse_headings': 'diagnostics.codes.outlineSparseHeadings',
+  'outline.dense_headings': 'diagnostics.codes.outlineDenseHeadings',
+  'outline.oversized_front_matter': 'diagnostics.codes.outlineOversizedFrontMatter',
+  'outline.toc_cluster': 'diagnostics.codes.outlineTocCluster',
   'outline.ordinal_gap': 'diagnostics.codes.outlineOrdinalGap',
   'outline.ordinal_reorder': 'diagnostics.codes.outlineOrdinalReorder',
+  'outline.duplicate_ordinal': 'diagnostics.codes.outlineDuplicateOrdinal',
+  'outline.ordinal_reset': 'diagnostics.codes.outlineOrdinalReset',
   'outline.duplicate_title': 'diagnostics.codes.outlineDuplicateTitle',
   'outline.level_jump': 'diagnostics.codes.outlineLevelJump',
   'outline.oversized': 'diagnostics.codes.outlineOversized',
@@ -38,5 +45,40 @@ export function formatDiagnosticCodeTitle(code: string): string {
 export function formatDiagnosticDetail(diag: Diagnostic): string {
   const key = DIAG_KEY_MAP[diag.code]
   if (!key) return diag.code
-  return t(`${key}.detail`, diag.params ?? {})
+  const params: Record<string, string> = { ...diag.params }
+  if (diag.code === 'outline.low_structure_score' && params.rule) {
+    params.rule = getRuleDisplayName(params.rule)
+  }
+  if (diag.code === 'outline.oversized' && params.ratio && Number(params.ratio) >= 1.5) {
+    return t('diagnostics.codes.outlineOversized.detailWithRatio', params)
+  }
+  return t(`${key}.detail`, params)
+}
+
+export function formatDiagnosticActionLabel(action: DiagnosticAction): string {
+  switch (action.kind) {
+    case 'split_at_line':
+      return t('diagnostics.actions.splitHere')
+    case 'attach_previous':
+      return t('diagnostics.actions.attachPrevious')
+    case 'delete_chapter':
+      if (action.chapterIds && action.chapterIds.length > 1) {
+        return t('diagnostics.actions.deleteChaptersCount', {
+          count: String(action.chapterIds.length),
+        })
+      }
+      return t('diagnostics.actions.deleteChapter')
+    case 'switch_rule':
+      return t('diagnostics.actions.switchRule', {
+        rule: getRuleDisplayName(action.ruleId),
+      })
+    case 'open_recognition':
+      return t('diagnostics.actions.openRecognition')
+    default:
+      return action.kind
+  }
+}
+
+export function formatChapterDiagnosticTooltip(codes: readonly string[]): string {
+  return codes.map((code) => formatDiagnosticCodeTitle(code)).join(' · ')
 }

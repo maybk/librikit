@@ -1,4 +1,4 @@
-// Package outline 负责章节标题识别、多规则竞争打分、层级判定、漏章回扫、一致性去噪与处置编译。
+// Package outline 负责章节标题识别、多规则竞争打分、层级判定、漏章回扫、置信度去噪与处置编译。
 package outline
 
 import (
@@ -27,6 +27,8 @@ type RecognizeOptions struct {
 }
 
 // Recognize 对规范化文档执行完整章节识别流程并返回通过不变量校验的 Outline。
+// Diagnostics 仅记录识别过程事实（no_heading / low_structure_score / recovered）；
+// 完整结构与质量审计由独立包 libricore/diagnose 统一产出。
 func Recognize(
 	ctx context.Context,
 	doc *textio.Document,
@@ -54,16 +56,14 @@ func Recognize(
 	}
 	defer func() { _ = reader.Close() }()
 
-	// 单遍扫描：同时统计每行字数前缀和并筛选标题候选行。
 	candidates, lineRunesPrefix, err := collectCandidatesAndRunes(ctx, doc, reader, contentRange)
 	if err != nil {
 		return libricore.Outline{}, err
 	}
 	contentRunes := rangeRunes(lineRunesPrefix, contentRange.StartLine, contentRange.EndLine+1)
 
-	// 若输入自带原生标题提示且策略为 use_source（如 Markdown），直接构建目录树。
 	if len(opts.HeadingHints) > 0 && spec.MarkdownHeadings != libricore.MarkdownHeadingsRedetect {
-		return buildFromHints(doc, reader, contentRange, lineRunesPrefix, opts.HeadingHints)
+		return buildFromHints(doc, contentRange, lineRunesPrefix, opts.HeadingHints)
 	}
 
 	allRules, auxRules, err := resolveRulePool(spec, opts.ExtraRules)
@@ -83,12 +83,11 @@ func Recognize(
 		auxHits = append(auxHits, runRuleOnCandidates(doc, r, candidates)...)
 	}
 
-	merged, style, levelDiags := mergeHierarchyHeadings(primary, auxHits)
-	diags = append(diags, levelDiags...)
+	merged, style := mergeHierarchyHeadings(primary, auxHits)
 
 	if len(merged) > 0 && winnerRule != nil {
 		var gapDiags []libricore.Diagnostic
-		merged, gapDiags, err = huntMissingOrdinals(ctx, doc, reader, winnerRule, merged)
+		merged, gapDiags, err = huntMissingOrdinals(ctx, doc, reader, winnerRule, allRules, merged)
 		if err != nil {
 			return libricore.Outline{}, err
 		}
@@ -110,11 +109,7 @@ func Recognize(
 		diags = append(diags, *emptyDiag)
 	}
 
-	winnerID := ""
-	if winnerRule != nil {
-		winnerID = winnerRule.ID
-	}
-	diags = append(diags, denoiseAndDiagnose(doc, reader, nodes, skeletons, winnerID)...)
+	denoiseNodeConfidences(nodes, skeletons)
 	attachNodeIDsToDiagnostics(diags, nodes)
 
 	out := libricore.Outline{
@@ -151,13 +146,16 @@ func selectPrimaryHeadings(
 		}
 		winner := allRules[0]
 		hits := runRuleOnCandidates(doc, winner, candidates)
-		if winner.IsNumberOnly {
-			hits = filterNumberSequence(hits)
+		if winner.RequiresOrderedSeq {
+			hits = filterOrderedSequence(hits, 1)
 		}
-		summary := libricore.RuleSummary{
-			Winner: scoreRuleCandidate(winner.ID, hits, contentRunes, lineRunesPrefix, endLineExclusive),
+		sc := scoreRuleCandidate(winner.ID, hits, contentRunes, lineRunesPrefix, endLineExclusive)
+		summary := libricore.RuleSummary{Winner: sc}
+		var diags []libricore.Diagnostic
+		if len(hits) > 0 && sc.Total < lowStructureScoreThreshold {
+			diags = append(diags, buildLowScoreDiagnostic(winner.ID, sc.Total, nil))
 		}
-		return winner, hits, summary, nil, nil
+		return winner, hits, summary, diags, nil
 	}
 
 	competeRules := make([]*CompiledRule, 0, len(allRules)+1)
@@ -182,8 +180,8 @@ func selectPrimaryHeadings(
 			return nil, nil, libricore.RuleSummary{}, nil, libricore.WrapError(libricore.CodeCanceled, "recognition canceled", err)
 		}
 		hits := runRuleOnCandidates(doc, r, candidates)
-		if r.IsNumberOnly {
-			hits = filterNumberSequence(hits)
+		if r.RequiresOrderedSeq {
+			hits = filterOrderedSequence(hits, 1)
 		}
 		if len(hits) == 0 {
 			continue
@@ -220,17 +218,31 @@ func selectPrimaryHeadings(
 	}
 	var diags []libricore.Diagnostic
 	if best.score.Total < lowStructureScoreThreshold {
-		diags = append(diags, libricore.Diagnostic{
-			Code:     libricore.DiagOutlineLowStructureScore,
-			Severity: libricore.SeverityWarning,
-			Line:     -1,
-			Params: map[string]string{
-				"rule":  best.rule.ID,
-				"score": fmt.Sprintf("%.2f", best.score.Total),
-			},
-		})
+		diags = append(diags, buildLowScoreDiagnostic(best.rule.ID, best.score.Total, summary.RunnerUp))
 	}
 	return best.rule, best.hits, summary, diags, nil
+}
+
+func buildLowScoreDiagnostic(ruleID string, score float64, runnerUp *libricore.RuleScore) libricore.Diagnostic {
+	actions := []libricore.DiagnosticAction{{Kind: libricore.DiagActionOpenRecognition}}
+	if runnerUp != nil && runnerUp.RuleID != "" && runnerUp.RuleID != "auto:derived" {
+		actions = append([]libricore.DiagnosticAction{{
+			Kind:   libricore.DiagActionSwitchRule,
+			RuleID: runnerUp.RuleID,
+		}}, actions...)
+	}
+	return libricore.Diagnostic{
+		Code:     libricore.DiagOutlineLowStructureScore,
+		Severity: libricore.SeverityWarning,
+		Scope:    libricore.ScopeBook,
+		Source:   libricore.SourceOutline,
+		Line:     -1,
+		Params: map[string]string{
+			"rule":  ruleID,
+			"score": fmt.Sprintf("%.2f", score),
+		},
+		Actions: actions,
+	}
 }
 
 func resolveRulePool(spec libricore.RecognitionSpec, extra []builtin.RuleDef) (primary []*CompiledRule, aux []*CompiledRule, err error) {

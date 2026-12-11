@@ -188,6 +188,8 @@ export const rules: MessageSchema['rules'] = {
     cnEpisode: 'Chinese Talk (第X话)',
     special: 'Prologue / Epilogue / Extra',
     numberTitle: 'Numbered Title (12. Title)',
+    cnNumberTitle: 'Chinese Numeral Title (一、Title)',
+    cnShortChapter: 'Short Chinese Chapter (01章 / 章一)',
     enChapter: 'English Chapter (Chapter / Chap.)',
     enPart: 'English Part / Book / Vol.',
     decorated: 'Decorated Heading (【Ch 1】)',

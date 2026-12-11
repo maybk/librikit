@@ -6,11 +6,11 @@ import (
 	"librikit/libricore"
 )
 
-// mergeHierarchyHeadings 叠加主规则与辅助层级规则（part / volume / special / section），判定结构风格并检测层级跳跃。
+// mergeHierarchyHeadings 叠加主规则与辅助层级规则（part / volume / special / section）并判定结构风格。
 func mergeHierarchyHeadings(
 	primary []matchedHeading,
 	aux []matchedHeading,
-) ([]matchedHeading, libricore.Style, []libricore.Diagnostic) {
+) ([]matchedHeading, libricore.Style) {
 	byLine := make(map[int]matchedHeading, len(primary)+len(aux))
 	hasChapter := false
 	for _, h := range primary {
@@ -20,8 +20,7 @@ func mergeHierarchyHeadings(
 		}
 	}
 
-	// 辅助规则（部/卷/特殊章/节）叠加：主规则已命中的行保持主规则（例如 "第一卷 第一章" 归章），
-	// 且 "节" 仅在全书已存在 "章" 级标题时才作为下级挂载。
+	// 辅助规则叠加：主规则已命中的行保持主规则，"节" 仅在全书已存在 "章" 级标题时才作为下级挂载。
 	for _, h := range aux {
 		if _, exists := byLine[h.Line]; exists {
 			continue
@@ -42,8 +41,7 @@ func mergeHierarchyHeadings(
 
 	style := detectStyle(merged)
 	assignSpecialLevels(merged, style)
-	diags := detectLevelJumps(merged)
-	return merged, style, diags
+	return merged, style
 }
 
 func detectStyle(headings []matchedHeading) libricore.Style {
@@ -104,37 +102,4 @@ func assignSpecialLevels(headings []matchedHeading, style libricore.Style) {
 			headings[i].Level = libricore.LevelChapter
 		}
 	}
-}
-
-func detectLevelJumps(headings []matchedHeading) []libricore.Diagnostic {
-	hasVol := hasAnyVolume(headings)
-	var diags []libricore.Diagnostic
-	var prevLevel libricore.Level
-	for _, h := range headings {
-		if h.Kind != libricore.NodeHeading {
-			continue
-		}
-		if isIllegalLevelJump(prevLevel, h.Level, hasVol) {
-			diags = append(diags, libricore.Diagnostic{
-				Code:     libricore.DiagOutlineLevelJump,
-				Severity: libricore.SeverityInfo,
-				Line:     h.Line,
-				Params: map[string]string{
-					"from": prevLevel.String(),
-					"to":   h.Level.String(),
-				},
-			})
-		}
-		prevLevel = h.Level
-	}
-	return diags
-}
-
-func hasAnyVolume(headings []matchedHeading) bool {
-	for _, h := range headings {
-		if h.Kind == libricore.NodeHeading && h.Level == libricore.LevelVolume {
-			return true
-		}
-	}
-	return false
 }

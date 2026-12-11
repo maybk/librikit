@@ -26,6 +26,8 @@ func TestOrdinalParsingAndMutualExclusion(t *testing.T) {
 		{"IV", 4, true},
 		{"XLII", 42, true},
 		{"Twelve", 12, true},
+		{"Twenty-One", 21, true},
+		{"Ninety-Nine", 99, true},
 		// 严格罗马数字反演校验，拒绝非法组合与普通英文单词。
 		{"IIX", 0, false},
 		{"VV", 0, false},
@@ -117,10 +119,18 @@ func TestAllBuiltinRulesPositiveAndNegativeExamples(t *testing.T) {
 				"第10.5章 幕间",
 				"第一章初入江湖",
 				"第10章之一",
+				"第02章 第一次相遇",
+				"第15章 世界第一",
+				"第88章 第三只眼",
+				"第02章「夜袭」",
+				"第02章从零开始",
+				"## 第03章 归途",
+				"第12章 赏赐与打赏",
 			},
 			negatives: []string{
 				"这不是第三章说的吗",
 				"第一章到第五章的内容",
+				"第一到第五章的内容",
 				"他在第一章出场了。",
 				"第一章里他就已经出发了。",
 				"第一章太阳升起来了。",
@@ -154,8 +164,16 @@ func TestAllBuiltinRulesPositiveAndNegativeExamples(t *testing.T) {
 			positives: []string{"1 初见", "12. 归途", "47 风起（上）", "10-11 合并章节"},
 			negatives: []string{"3.14 圆周率", "1：请问你喜欢吗", "2026-11-27"},
 		},
+		"builtin:cn-number-title": {
+			positives: []string{"一、初遇", "二、暗流", "十二 归途", "二十三. 风暴"},
+			negatives: []string{"一 个人走过街角", "一：问题清单", "一天过去了。"},
+		},
+		"builtin:cn-short-chapter": {
+			positives: []string{"01章 归途", "12章：夜色", "章一 启程", "章12 暗流"},
+			negatives: []string{"第一章 启程", "他说了好多章的事情。", "12"},
+		},
 		"builtin:en-chapter": {
-			positives: []string{"Chapter 3", "CHAPTER IV. The Storm", "Chap. 12: Return", "Chapter 10-11: Battle", "Chapters 10-11", "Chapter 10.5 Interlude"},
+			positives: []string{"Chapter 3", "CHAPTER IV. The Storm", "Chap. 12: Return", "Chapter 10-11: Battle", "Chapters 10-11", "Chapter 10.5 Interlude", "Chapter Twenty-One: Dawn"},
 			negatives: []string{"Part One", "In chapter 3 we saw that.", "Hello world."},
 		},
 		"builtin:en-part": {

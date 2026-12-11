@@ -10,6 +10,7 @@ import (
 	"librikit/internal/apperr"
 	"librikit/internal/storage"
 	"librikit/libricore"
+	"librikit/libricore/outline"
 )
 
 // SplitChapter 在章内 0-based 行号 splitLine 处将指定章节拆分为相邻两章。
@@ -71,7 +72,7 @@ func (m *Manager) SplitChapter(
 		rightTitle = trimmedAnchor
 		rightRawTitle = anchorLine
 		rightLines = lines[splitLine+1:]
-	} else if trimmedNew == trimmedAnchor {
+	} else if trimmedNew == trimmedAnchor || trimmedNew == outline.CleanDisplayTitle(anchorLine) {
 		rightTitle = trimmedNew
 		rightRawTitle = anchorLine
 		rightLines = lines[splitLine+1:]

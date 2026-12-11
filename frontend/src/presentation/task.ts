@@ -50,6 +50,8 @@ const BUILTIN_RULE_KEYS: Record<string, string> = {
   'builtin:cn-episode': 'rules.builtin.cnEpisode',
   'builtin:special': 'rules.builtin.special',
   'builtin:number-title': 'rules.builtin.numberTitle',
+  'builtin:cn-number-title': 'rules.builtin.cnNumberTitle',
+  'builtin:cn-short-chapter': 'rules.builtin.cnShortChapter',
   'builtin:en-chapter': 'rules.builtin.enChapter',
   'builtin:en-part': 'rules.builtin.enPart',
   'builtin:decorated': 'rules.builtin.decorated',

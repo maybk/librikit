@@ -62,6 +62,10 @@ type Item struct {
 
 // ToRuleDef 将识别规则预设转换为内核 outline 可用的 RuleDef。
 func (i Item) ToRuleDef() builtin.RuleDef {
+	strong := true
+	if def, ok := builtin.ByID(i.ID); ok {
+		strong = def.Strong
+	}
 	return builtin.RuleDef{
 		ID:            i.ID,
 		NameKey:       i.NameKey,
@@ -70,7 +74,7 @@ func (i Item) ToRuleDef() builtin.RuleDef {
 		Pattern:       i.Pattern,
 		Example:       i.Example,
 		MaxTitleRunes: i.MaxTitleRunes,
-		Strong:        i.ID != "builtin:number-title" && i.ID != "builtin:decorated",
+		Strong:        strong,
 		Enabled:       i.Enabled,
 		Order:         i.Order,
 		IgnoreCase:    i.IgnoreCase,

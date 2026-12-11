@@ -13,6 +13,7 @@ import (
 	"librikit/internal/storage"
 	"librikit/libricore"
 	"librikit/libricore/clean"
+	"librikit/libricore/diagnose"
 	"librikit/libricore/outline"
 	"librikit/libricore/outline/builtin"
 )
@@ -126,7 +127,7 @@ func (m *Manager) ReRecognize(
 	nextBook.RuleSummary = extracted.ruleSummary
 	nextBook.OutlineStyle = extracted.outlineStyle
 	nextBook.Diagnostics = extracted.diagnostics
-	refreshBookDiagnostics("", &nextBook, nextOutline, diagRefreshOptions{})
+	refreshBookDiagnostics(stage.dir, &nextBook, nextOutline, diagRefreshOptions{probeAllShortBodyNotes: true})
 	nextBook.Stats = recomputeBookStats(nextOutline, 0, false)
 	nextBook.UpdatedAt = now
 
@@ -294,7 +295,7 @@ func (m *Manager) ApplyClean(ctx context.Context, bookID string, spec libricore.
 			next.ContentSHA256 = shaHex
 			next.Cleaned = true
 			next.UpdatedAt = now
-			if bodyRunes <= outline.AuthorNoteMaxBodyRunes {
+			if bodyRunes <= diagnose.AuthorNoteMaxBodyRunes {
 				changedShortIDs[ch.ID] = struct{}{}
 			}
 		} else if stage != nil {

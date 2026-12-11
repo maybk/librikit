@@ -50,14 +50,68 @@ export interface CustomRuleSpec {
 export interface Diagnostic {
     "code": string;
     "severity": Severity;
+    "scope"?: DiagnosticScope;
+    "source"?: DiagnosticSource;
     "nodeId"?: string;
 
     /**
-     * 无关联行号时为 -1
+     * 0-based 正文行号；无关联行时为 -1
      */
     "line": number;
     "params"?: { [_ in string]?: string } | null;
+    "candidates"?: DiagnosticCandidate[] | null;
+    "actions"?: DiagnosticAction[] | null;
 }
+
+/**
+ * DiagnosticAction 描述可由工作台直接执行的声明式建议处置动作。
+ */
+export interface DiagnosticAction {
+    "kind": string;
+    "line"?: number;
+    "title"?: string;
+    "level"?: Level;
+    "ruleId"?: string;
+    "chapterIds"?: string[] | null;
+}
+
+/**
+ * DiagnosticCandidate 描述正文探针在章节正文中定位到的疑似未识别标题线索（0-based 章内正文行号）。
+ */
+export interface DiagnosticCandidate {
+    "line": number;
+    "text": string;
+    "ruleId"?: string;
+    "ordinal"?: number | null;
+}
+
+/**
+ * DiagnosticScope 区分书级综合诊断与章节级明细诊断。
+ */
+export enum DiagnosticScope {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ScopeBook = "book",
+    ScopeChapter = "chapter",
+};
+
+/**
+ * DiagnosticSource 标识诊断产出的来源阶段（预留扩展空间，如未来外层 AI 复核）。
+ */
+export enum DiagnosticSource {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    SourceTextIO = "textio",
+    SourceClean = "clean",
+    SourceOutline = "outline",
+    SourceDiagnose = "diagnose",
+};
 
 /**
  * Disposition 描述用户在工作台对单个节点的校对处置方式。

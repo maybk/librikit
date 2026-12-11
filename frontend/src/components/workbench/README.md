@@ -11,7 +11,8 @@
 - `AddBookDialog.vue`：添加书籍弹窗，支持选择本地文件后自动清洗书名并提取作者，导入受管书库并停留在首页。
 - `BookEditDialog.vue`：编辑单本受管书籍书名、作者与题材分类的弹窗。
 - `EncodingPicker.vue`：编码置信度徽标与手动切换编码弹层。
-- `DiagnosticsPanel.vue`：按类别分组的结构诊断面板，支持章节定位、展开收起、跳转、忽略/恢复及批量并入上一章。
+- `DiagnosticsPanel.vue`：按全书/章节作用域与类别分组的结构诊断面板，支持展开收起、定位跳转、忽略/恢复与批量并入上一章。
+- `DiagnosticItemRow.vue`：单条结构诊断展示行，承载作用域标记、章内可疑标题候选跳转及声明式快捷修复动作。
 - `OutlineHeaderBar.vue`：目录树顶栏，承载标题、批量勾选切换、章节搜索框与多选操作条。
 - `OutlineBatchActions.vue`：目录多选状态条，提供取消多选、相邻章合并与受保护批量删章操作。
 - `OutlineFooterBar.vue`：目录树底栏，展示章节/均字数统计与本书回收站入口按钮。
@@ -19,7 +20,7 @@
 - `OutlineTree.vue`：虚拟滚动目录树，统筹单实例右键菜单、键盘导航、多选与框选、相邻章合并、批量删章/章节还原确认与回收站管理。
 - `OutlineDialogs.vue`：目录树复用的批量删章与整章还原确认弹窗。
 - `outlineDialogs.ts`：`OutlineDialogs` 配套的批量删章与整章还原确认状态组合辅助。
-- `OutlineRow.vue`：章节行，支持层级缩进、已修改蓝点、手动拆章与切分首章标、双击改名、右键触发与行尾操作菜单。
+- `OutlineRow.vue`：章节行，支持层级缩进、已修改蓝点、诊断警告悬浮摘要、手动拆章与切分首章标、双击改名、右键触发与行尾操作菜单。
 - `OutlineContextMenu.vue`：基于 `AppContextMenu*` 的目录树单实例右键菜单（重命名、查看改动、还原本章、并入上下章、调级、多选合并与删章）。
 - `ChapterActionMenu.vue`：章节行尾 `...` 下拉菜单，与右键菜单共享单章操作与末章删除保护。
 - `outlineContextMenu.ts`：`OutlineTree` 专用的目录右键菜单状态与动作派发组合辅助。

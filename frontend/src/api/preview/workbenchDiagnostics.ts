@@ -2,7 +2,8 @@ import type { ChapterEntry, Diagnostic, OutlineStyle } from '@/types/workbench'
 import { countRunes, type PreviewBookRecord } from './fixtures/bookFixture'
 
 const TINY_CHAPTER_RUNES = 50
-const HARD_OVERSIZED_RUNES = 50_000
+const HARD_OVERSIZED_RUNES = 40_000
+const SMALL_SAMPLE_OVERSIZED_RUNES = 12_000
 const AUTHOR_NOTE_MAX_BODY_RUNES = 400
 const MAX_GAP_SPAN = 5000
 const MAX_EXPANDED_GAP = 20
@@ -208,15 +209,26 @@ export function refreshPreviewDiagnostics(
       computed.push({
         code: 'outline.tiny_chapter',
         severity: 'info',
+        scope: 'chapter',
+        source: 'diagnose',
         nodeId: ch.id,
         line: -1,
         params: { runes: String(bodyRunes) },
+        actions:
+          idx > 0
+            ? [{ kind: 'attach_previous' }, { kind: 'delete_chapter' }]
+            : [{ kind: 'delete_chapter' }],
       })
     }
-    if (ch.runes > HARD_OVERSIZED_RUNES) {
+    if (
+      ch.runes > HARD_OVERSIZED_RUNES ||
+      (chapters.length < 4 && ch.runes > SMALL_SAMPLE_OVERSIZED_RUNES)
+    ) {
       computed.push({
         code: 'outline.oversized',
         severity: 'warning',
+        scope: 'chapter',
+        source: 'diagnose',
         nodeId: ch.id,
         line: -1,
         params: { runes: String(ch.runes) },

@@ -64,6 +64,7 @@ func Inspect(
 		_ = stream.Document.Close()
 		return nil, err
 	}
+	enrichOutlineDiagnostics(ctx, stream.Document, &out)
 	if err := textio.CheckSourceVersions(versions); err != nil {
 		_ = stream.Document.Close()
 		return nil, err
@@ -123,6 +124,7 @@ func InspectMerge(
 		_ = doc.Close()
 		return nil, err
 	}
+	enrichOutlineDiagnostics(ctx, doc, &out)
 	if err := textio.CheckSourceVersions(versions); err != nil {
 		_ = doc.Close()
 		return nil, err

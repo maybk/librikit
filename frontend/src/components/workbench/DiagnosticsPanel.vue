@@ -3,6 +3,9 @@ import { computed, ref } from 'vue'
 import { ChevronDown, ChevronUp, CornerLeftUp, EyeOff, RotateCcw, X } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
+import DiagnosticItemRow, {
+  type DisplayDiagnosticItem,
+} from '@/components/workbench/DiagnosticItemRow.vue'
 import {
   collectSuspiciousChapterIds,
   filterActiveDiagnostics,
@@ -15,24 +18,19 @@ import {
   formatDiagnosticDetail,
 } from '@/presentation/diagnostics'
 import { formatChapterTitle } from '@/presentation/format'
-import type { ChapterEntry, Diagnostic, DiagnosticSeverity } from '@/types/workbench'
+import type { HeadingLevel } from '@/types/recipe'
+import type {
+  ChapterEntry,
+  Diagnostic,
+  DiagnosticScope,
+  DiagnosticSeverity,
+} from '@/types/workbench'
 
 const DEFAULT_VISIBLE_ITEMS = 8
 
-interface DisplayDiagnosticItem {
-  key: string
-  code: string
-  nodeId: string | null
-  chapterIndex: number | null
-  chapterLabel: string | null
-  showChapterLabel: boolean
-  detail: string
-  line: number | null
-  isActive: boolean
-}
-
 interface DisplayDiagnosticGroup {
   code: string
+  scope: DiagnosticScope
   severity: DiagnosticSeverity
   totalCount: number
   hiddenCount: number
@@ -46,15 +44,22 @@ const props = withDefaults(
     ignoredCodes: readonly string[]
     chapters?: readonly ChapterEntry[]
     selectedChapterId?: string | null
+    busy?: boolean
   }>(),
   {
     chapters: () => [],
     selectedChapterId: null,
+    busy: false,
   },
 )
 
 const emit = defineEmits<{
   'jump-chapter': [chapterId: string, line: number | null]
+  'split-candidate': [chapterId: string, line: number, title: string, level: HeadingLevel]
+  'attach-chapter': [chapterId: string]
+  'delete-chapters': [chapterIds: string[]]
+  'switch-rule': [ruleId: string]
+  'open-recognition': []
   'ignore-code': [code: string]
   'restore-ignored': []
   'attach-all-suspicious': [chapterIds: string[]]
@@ -67,7 +72,9 @@ const ignoredSet = computed(() => new Set(props.ignoredCodes))
 const activeDiagnostics = computed(() =>
   filterActiveDiagnostics(props.diagnostics, ignoredSet.value),
 )
-const suspiciousIds = computed(() => collectSuspiciousChapterIds(activeDiagnostics.value))
+const suspiciousIds = computed(() =>
+  collectSuspiciousChapterIds(activeDiagnostics.value, props.chapters),
+)
 
 const chapterMetaById = computed(() => {
   const map = new Map<string, { index: number; label: string }>()
@@ -94,10 +101,13 @@ const displayGroups = computed<DisplayDiagnosticGroup[]>(() =>
         detail,
         line: item.line >= 0 ? item.line : null,
         isActive: Boolean(meta && item.nodeId === props.selectedChapterId),
+        candidates: item.candidates ?? [],
+        actions: item.actions ?? [],
       }
     })
     return {
       code: group.code,
+      scope: group.scope,
       severity: group.severity,
       totalCount: group.items.length,
       hiddenCount: Math.max(0, group.items.length - DEFAULT_VISIBLE_ITEMS),
@@ -121,7 +131,7 @@ const toggleExpand = (code: string) => {
 <template>
   <section
     data-testid="workbench-diagnostics-panel"
-    class="max-h-64 shrink-0 overflow-y-auto border-b border-border bg-surface-0 px-4 py-3"
+    class="max-h-72 shrink-0 overflow-y-auto border-b border-border bg-surface-0 px-4 py-3"
   >
     <div class="mb-2.5 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
@@ -174,6 +184,9 @@ const toggleExpand = (code: string) => {
             <StatusBadge :tone="diagnosticSeverityTone(group.severity)" dot>
               {{ formatDiagnosticCodeTitle(group.code) }}
             </StatusBadge>
+            <StatusBadge v-if="group.scope === 'book'" tone="neutral" variant="outline">
+              {{ t('diagnostics.bookScopeTag') }}
+            </StatusBadge>
             <span
               :data-testid="`diagnostic-group-count-${group.code}`"
               class="text-micro text-muted-foreground tabular-nums"
@@ -187,6 +200,7 @@ const toggleExpand = (code: string) => {
               v-if="group.code === 'outline.suspicious_title' && suspiciousIds.length > 0"
               size="xs"
               variant="outline"
+              :disabled="busy"
               data-testid="diagnostics-attach-all-suspicious"
               @click="emit('attach-all-suspicious', suspiciousIds)"
             >
@@ -200,56 +214,23 @@ const toggleExpand = (code: string) => {
           </div>
         </div>
 
-        <div class="space-y-1">
-          <template v-for="(item, idx) in group.items" :key="item.key">
-            <button
-              v-if="item.nodeId && item.chapterIndex !== null"
-              type="button"
-              :data-testid="`diagnostic-item-${item.code}-${idx}`"
-              :class="[
-                'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-caption transition-colors',
-                item.isActive
-                  ? 'bg-tone-brand-soft/65 text-foreground ring-1 ring-tone-brand-border/50'
-                  : 'text-foreground hover:bg-muted/70',
-              ]"
-              @click="emit('jump-chapter', item.nodeId, item.line)"
-            >
-              <span class="flex min-w-0 flex-1 items-center gap-1.5">
-                <span
-                  v-if="item.showChapterLabel && item.chapterLabel"
-                  class="max-w-44 shrink-0 truncate font-medium text-foreground"
-                >
-                  {{ item.chapterLabel }}
-                </span>
-                <span
-                  :class="[
-                    'min-w-0 flex-1 truncate',
-                    item.showChapterLabel ? 'text-muted-foreground' : 'text-foreground',
-                  ]"
-                >
-                  {{ item.detail }}
-                </span>
-              </span>
-              <span
-                class="flex shrink-0 items-center gap-1.5 font-mono text-micro text-muted-foreground tabular-nums"
-              >
-                <span v-if="item.line !== null">
-                  {{ t('diagnostics.lineTag', { line: String(item.line + 1) }) }}
-                </span>
-                <span>
-                  {{ t('diagnostics.chapterPosition', { index: String(item.chapterIndex) }) }}
-                </span>
-              </span>
-            </button>
-
-            <div
-              v-else
-              :data-testid="`diagnostic-static-${item.code}-${idx}`"
-              class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-caption text-muted-foreground"
-            >
-              <span class="min-w-0 flex-1 truncate">{{ item.detail }}</span>
-            </div>
-          </template>
+        <div class="space-y-1.5">
+          <DiagnosticItemRow
+            v-for="(item, idx) in group.items"
+            :key="item.key"
+            :item="item"
+            :index="idx"
+            :total-chapters="chapters.length"
+            :busy="busy"
+            @jump-chapter="(id, line) => emit('jump-chapter', id, line)"
+            @split-candidate="
+              (id, line, title, level) => emit('split-candidate', id, line, title, level)
+            "
+            @attach-chapter="(id) => emit('attach-chapter', id)"
+            @delete-chapters="(ids) => emit('delete-chapters', ids)"
+            @switch-rule="(ruleId) => emit('switch-rule', ruleId)"
+            @open-recognition="emit('open-recognition')"
+          />
 
           <button
             v-if="group.hiddenCount > 0"

@@ -122,6 +122,8 @@ func detectNonUTF8Sampling(ctx context.Context, r io.ReaderAt, fileSize int64) (
 		diags = append(diags, libricore.Diagnostic{
 			Code:     libricore.DiagTextIOLowConfidence,
 			Severity: libricore.SeverityWarning,
+			Scope:    libricore.ScopeBook,
+			Source:   libricore.SourceTextIO,
 			Line:     -1,
 			Params: map[string]string{
 				"charset":    enc.Charset,

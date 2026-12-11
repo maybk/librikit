@@ -184,6 +184,8 @@ export const rules = {
     cnEpisode: '中文话数（第X话）',
     special: '序言 / 楔子 / 番外 / 尾声',
     numberTitle: '纯数字编号（12. 标题）',
+    cnNumberTitle: '纯中文编号（一、标题）',
+    cnShortChapter: '中文短章（01章 / 章一）',
     enChapter: '英文章节（Chapter / Chap.）',
     enPart: '英文部卷（Part / Book / Vol.）',
     decorated: '装饰符号标题（【第一章】）',

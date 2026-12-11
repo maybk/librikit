@@ -51,7 +51,12 @@ const {
   handleCancelReRecognize,
   handleJumpChapter,
   handleSplitAtLine,
+  handleSplitCandidate,
+  handleAttachSingleChapter,
+  handleDeleteChapters,
   handleAttachSuspicious,
+  handleSwitchDiagnosticRule,
+  handleOpenRecognitionStep,
   handlePickOutputDir,
   handleRecipePlanChange,
   handleCleanChange,
@@ -96,7 +101,13 @@ const { dropTargetAttrs, dropTargetClass } = useFileDropTarget({
         :ignored-codes="workbenchStore.ignoredDiagnosticCodes"
         :chapters="workbenchStore.chapters"
         :selected-chapter-id="workbenchStore.selectedChapterId"
+        :busy="isSlowBusy"
         @jump-chapter="handleJumpChapter"
+        @split-candidate="handleSplitCandidate"
+        @attach-chapter="handleAttachSingleChapter"
+        @delete-chapters="handleDeleteChapters"
+        @switch-rule="handleSwitchDiagnosticRule"
+        @open-recognition="handleOpenRecognitionStep"
         @ignore-code="workbenchStore.ignoreDiagnosticCode($event)"
         @restore-ignored="workbenchStore.restoreIgnoredDiagnostics()"
         @attach-all-suspicious="handleAttachSuspicious"

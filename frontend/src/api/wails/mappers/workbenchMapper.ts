@@ -16,6 +16,9 @@ import type {
   ChapterEntry,
   ChapterWindow,
   Diagnostic,
+  DiagnosticAction,
+  DiagnosticCandidate,
+  DiagnosticScope,
   DiagnosticSeverity,
   Encoding,
   EncodingMethod,
@@ -46,6 +49,7 @@ const ENCODING_METHODS: readonly EncodingMethod[] = ['bom', 'utf8', 'detect', 'm
 const NODE_KINDS: readonly NodeKind[] = ['front_matter', 'heading', 'special', 'full_text']
 const OUTLINE_STYLES: readonly OutlineStyle[] = ['flat', 'volume_chapter', 'part_volume_chapter']
 const SEVERITIES: readonly DiagnosticSeverity[] = ['info', 'warning', 'error']
+const DIAG_SCOPES: readonly DiagnosticScope[] = ['book', 'chapter']
 const RECOGNITION_MODES: readonly RecognitionMode[] = ['auto', 'manual']
 const RULE_SYNTAXES: readonly RuleSyntax[] = ['template', 'regex']
 const MD_HEADING_MODES: readonly MarkdownHeadingMode[] = ['use_source', 'redetect']
@@ -59,13 +63,60 @@ export function normalizeEncoding(src?: Partial<libricoreModels.Encoding> | null
   }
 }
 
+function normalizeCandidates(
+  src?: (libricoreModels.DiagnosticCandidate | null)[] | null,
+): DiagnosticCandidate[] | undefined {
+  if (!Array.isArray(src) || src.length === 0) return undefined
+  const out: DiagnosticCandidate[] = []
+  for (const item of src) {
+    if (!item || typeof item.line !== 'number' || !item.text) continue
+    out.push({
+      line: item.line,
+      text: item.text,
+      ruleId: item.ruleId || undefined,
+      ordinal: item.ordinal ?? null,
+    })
+  }
+  return out.length > 0 ? out : undefined
+}
+
+function normalizeActions(
+  src?: (libricoreModels.DiagnosticAction | null)[] | null,
+): DiagnosticAction[] | undefined {
+  if (!Array.isArray(src) || src.length === 0) return undefined
+  const out: DiagnosticAction[] = []
+  for (const item of src) {
+    if (!item || !item.kind) continue
+    const chapterIds = Array.isArray(item.chapterIds)
+      ? item.chapterIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : []
+    out.push({
+      kind: item.kind,
+      line: typeof item.line === 'number' ? item.line : undefined,
+      title: item.title || undefined,
+      level:
+        typeof item.level === 'number' && item.level > 0
+          ? toHeadingLevel(item.level, 3)
+          : undefined,
+      ruleId: item.ruleId || undefined,
+      chapterIds: chapterIds.length > 0 ? chapterIds : undefined,
+    })
+  }
+  return out.length > 0 ? out : undefined
+}
+
 export function normalizeDiagnostic(src: libricoreModels.Diagnostic): Diagnostic {
+  const scope = src.scope ? responseValue(DIAG_SCOPES, src.scope, 'chapter') : undefined
   return {
     code: src.code,
     severity: responseValue(SEVERITIES, src.severity, 'info'),
+    scope,
+    source: src.source || undefined,
     nodeId: src.nodeId || undefined,
     line: src.line,
     params: normalizeParams(src.params),
+    candidates: normalizeCandidates(src.candidates),
+    actions: normalizeActions(src.actions),
   }
 }
 
