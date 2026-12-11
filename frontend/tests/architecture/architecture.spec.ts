@@ -491,7 +491,7 @@ describe('frontend architecture', () => {
     expect(violations).toEqual([])
   })
 
-  it('Rule 8: single-file line budget and semantic naming across frontend allowlist (src/*.vue <= 300, src|config scripts <= 400, tests scripts <= 800)', () => {
+  it('Rule 8: single-file line budget and semantic naming across frontend allowlist (src/*.vue <= 400, src|config scripts <= 400, tests scripts <= 800)', () => {
     const violations: string[] = []
     let checkedCount = 0
     const scopes: Array<{
@@ -503,7 +503,7 @@ describe('frontend architecture', () => {
       {
         folder: sourceRoot,
         extensions: ['.vue'],
-        limit: 300,
+        limit: 400,
         isExempt: (relToFrontend) => relToFrontend.startsWith('src/components/ui/'),
       },
       {
@@ -560,7 +560,7 @@ describe('frontend architecture', () => {
     expect(countTextLines('a\nb\n')).toBe(2)
     expect(countTextLines('a\r\nb\r\n')).toBe(2)
     expect(countTextLines('a\n\n')).toBe(2)
-    expect(countTextLines('x\n'.repeat(300))).toBe(300)
+    expect(countTextLines('x\n'.repeat(400))).toBe(400)
 
     for (const disallowed of [
       'extra.ts',

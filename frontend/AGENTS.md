@@ -18,7 +18,7 @@
 
 - **文件与导出命名**：页面视图 `*View.vue`，弹窗 `*Dialog.vue`，抽屉 `*Sheet.vue`，列表行 `*Row.vue`；Pinia Store 为 `use*Store.ts`（Setup 写法，ID 使用 `kebab-case`）；组合式函数为 `use*.ts`；API 单例为 `*Api`，DTO 映射函数为 `normalize*` / `toNative*`；校验 Schema 为 `*Schema` 与 `validate*` / `parse*`；静态常量使用 `UPPER_SNAKE_CASE`。
 - **Vue 与类型约束**：组件统一使用 `<script setup lang="ts">`、`defineModel()` 与 `useTemplateRef()`；严禁使用 `createGlobalState`、`as unknown as`、手写 `Raw*` 接口、`get label()` 访问器或预拼 `badgeClass`/`textClass`/`pillClass` 字段。
-- **文件行数与拆分边界**：仅对下列文件设行数上限：`src/` 下 `.vue` `<= 300` 行，`src/` 与 `config/` 下 `.ts`/`.js`/`.mjs`/`.cjs` `<= 400` 行，`tests/` 下同类脚本 `<= 800` 行（豁免 `src/components/ui/`、`src/locales/`、`src/api/preview/fixtures/`、`tests/fixtures/` 与 `*.d.ts`；其余目录与后缀不限）。超限时 `.vue` 优先抽 Composable 或领域子组件（高频列表行不拆多层空壳），测试按场景拆分并将大夹具迁入 `tests/fixtures/`；禁止删注释、压行或使用无语义命名（如 `extra.spec.ts`、`*-2.ts`）。
+- **文件行数与拆分边界**：仅对下列文件设行数上限：`src/` 下 `.vue` `<= 400` 行，`src/` 与 `config/` 下 `.ts`/`.js`/`.mjs`/`.cjs` `<= 400` 行，`tests/` 下同类脚本 `<= 800` 行（豁免 `src/components/ui/`、`src/locales/`、`src/api/preview/fixtures/`、`tests/fixtures/` 与 `*.d.ts`；其余目录与后缀不限）。超限时 `.vue` 优先抽 Composable 或领域子组件（高频列表行不拆多层空壳），测试按场景拆分并将大夹具迁入 `tests/fixtures/`；禁止删注释、压行或使用无语义命名（如 `extra.spec.ts`、`*-2.ts`）。
 - **多语言与枚举元数据**：业务源码（除 `locales/` 与预览夹具外）禁止硬编码中文字符；静态元数据仅保存 `tone` 与 `labelKey`，校验失败统一返回词条 key。
 
 ## 状态与交互

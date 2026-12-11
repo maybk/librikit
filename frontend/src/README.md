@@ -28,4 +28,4 @@
 ## 开发规范
 
 - **单向依赖**：视图与组件通过 `composables/` 与 `stores/` 访问数据，仅 `api/wails/` 允许调用 `@bindings` 与 `@wailsio/runtime`；组件严格遵循 `ui -> base -> common -> <domain>` 分层边界（由 `tests/architecture/architecture.spec.ts` 门禁守护）。
-- **代码与多语言约束**：`.vue` 文件 `<= 300` 行，`.ts`/`.js`/`.mjs`/`.cjs` 源码 `<= 400` 行（豁免 `components/ui/`、`locales/`、`api/preview/fixtures/` 与 `*.d.ts`）；除 `locales/` 与预览夹具外禁止硬编码中文文案。
+- **代码与多语言约束**：`.vue` 文件 `<= 400` 行，`.ts`/`.js`/`.mjs`/`.cjs` 源码 `<= 400` 行（豁免 `components/ui/`、`locales/`、`api/preview/fixtures/` 与 `*.d.ts`）；除 `locales/` 与预览夹具外禁止硬编码中文文案。

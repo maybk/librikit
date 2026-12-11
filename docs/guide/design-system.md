@@ -84,4 +84,4 @@ LibriKit 采用 **Kit Instrument** 原生桌面设计语言：克制、清晰、
 
 - `components/base/` 零业务、零词典耦合，独占封装 `reka-ui` 原语；`components/common/` 仅沉淀跨业务域模式组件，严禁向上依赖 `views/`、`layouts/` 或领域组件。
 - 业务与基础组件一律复用 `--layout-*` Token 及标准控件，禁止 `type="number"`、`rounded-[...]` 与 `border-border/<n>` / `divide-border/<n>`。
-- 单文件行数（`.vue <= 300`、脚本 `<= 400`）、分层边界与设计系统约束由 `frontend/tests/architecture/architecture.spec.ts` 自动守护。
+- 单文件行数（`.vue <= 400`、脚本 `<= 400`）、分层边界与设计系统约束由 `frontend/tests/architecture/architecture.spec.ts` 自动守护。

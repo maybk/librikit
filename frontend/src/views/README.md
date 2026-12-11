@@ -17,5 +17,5 @@
 ## 开发规范
 
 - **命名约定**：页面组件统一以 `*View.vue` 命名。
-- **职责与行数**：页面只负责组合 Store、Composable 与业务子组件，单文件不超过 300 行（建议控制在 200 行以内）；复杂表单草稿下沉至 `composables/`，独立展示或弹窗区块拆分至 `components/<domain>/`。
+- **职责与行数**：页面只负责组合 Store、Composable 与业务子组件，单文件不超过 400 行；复杂表单草稿下沉至 `composables/`，独立展示或弹窗区块拆分至 `components/<domain>/`。
 - **依赖约束**：页面导航统一使用 Vue Router，严禁直接导入 `@/api/*`、`@runtime/*`、`@bindings/*` 或 `@wailsio/runtime`。
