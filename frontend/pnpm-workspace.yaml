@@ -1,6 +1,8 @@
+# 7 天（10080 分钟）依赖发布冷却期
+# minimumReleaseAge: 10080
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vite-plus: 1.8.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite-plus: 1.10.0
 overrides:
   vite@*: 'catalog:'
 peerDependencyRules:

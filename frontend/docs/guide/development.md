@@ -2,7 +2,7 @@
 
 ## 环境与安装
 
-- Node.js `>= 26.5.0`、pnpm `^12.25.1`、Vite+（`vp`）以及与 `@wailsio/runtime` 版本一致的 Wails v3 CLI。
+- Node.js `>= 26.5.0`、pnpm `^12.29.0`、Vite+（`vp`）以及与 `@wailsio/runtime` 版本一致的 Wails v3 CLI。
 
 ```bash
 pnpm install --frozen-lockfile
