@@ -27,6 +27,7 @@ export const common = {
   clearFilter: '清空筛选',
   copied: '已复制',
   copyFailed: '复制失败，请检查系统剪贴板权限',
+  pasteFailed: '粘贴失败，请检查系统剪贴板权限',
   decrease: '减少',
   increase: '增加',
   dragToReorder: '拖拽排序',

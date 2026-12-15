@@ -21,15 +21,17 @@
 - `OutlineDialogs.vue`：目录树复用的批量删章与整章还原确认弹窗。
 - `outlineDialogs.ts`：`OutlineDialogs` 配套的批量删章与整章还原确认状态组合辅助。
 - `OutlineRow.vue`：章节行，支持层级缩进、已修改蓝点、诊断警告悬浮摘要、手动拆章与切分首章标、双击改名、右键触发与行尾操作菜单。
-- `OutlineContextMenu.vue`：基于 `AppContextMenu*` 的目录树单实例右键菜单（重命名、查看改动、还原本章、并入上下章、调级、多选合并与删章）。
-- `ChapterActionMenu.vue`：章节行尾 `...` 下拉菜单，与右键菜单共享单章操作与末章删除保护。
-- `outlineContextMenu.ts`：`OutlineTree` 专用的目录右键菜单状态与动作派发组合辅助。
+- `chapterMenuEntries.ts`：目录右键单/多选菜单与行尾 `...` 下拉菜单共用的章节菜单项构造器。
+- `ChapterActionMenu.vue`：章节行尾 `...` 下拉菜单，基于 `chapterMenuEntries.ts` 渲染单章操作与末章删除保护。
 - `outlineFocus.ts`：`OutlineTree` 专用的虚拟目录键盘解析、动作分发、滚动定位与焦点恢复辅助。
 - `SourcePreview.vue`：中央内容区容器，统筹顶栏、阅读/文本查看器、按需懒加载章节编辑器、章节改动对比、清洗对比、输出预览与拆章弹窗。
 - `SourcePreviewToolbar.vue`：基于容器查询的内容顶栏（上下章翻页、章节标题、编辑保存状态徽标、改动对比入口、阅读/文本/编辑与正文/清洗对比/输出预览切换）。
-- `ChapterEditor.vue`：基于 CodeMirror 6 的章节正文与标题编辑器，支持自动保存、统一悬浮章内查找替换、跨章撤销历史保留与超大章节保护提示。
-- `chapterEditorEngine.ts`：CodeMirror 6 核心编辑器封装（主题绑定、Headless 搜索替换、按章撤销历史缓存、按书回收与 IME 安全同步）。
+- `ChapterEditor.vue`：基于 CodeMirror 6 的章节编辑器，支持自动保存、章内查找替换、自定义右键菜单、按行拆章与超大章节保护。
+- `chapterEditorActions.ts`：CodeMirror 6 右键坐标定位、活动行读取与编辑命令辅助。
+- `chapterEditorContextMenu.ts`：`ChapterEditor` 专用的右键菜单采样与桌面右键服务派发辅助。
+- `chapterEditorEngine.ts`：CodeMirror 6 核心编辑器封装（搜索替换、编辑命令桥接、按章撤销缓存与 IME 安全同步）。
 - `chapterEditorSearch.ts`：CodeMirror 6 Headless 搜索查询构造、替换计算、离屏占位面板与视口匹配扫描辅助。
+- `chapterEditorTheme.ts`：CodeMirror 6 章节编辑器主题样式定义。
 - `ChapterDiffView.vue`：章节改动对比视图，展示标题与正文行级/字级差异，支持按差异块撤回与整章确认还原。
 - `WorkbenchLeftPane.vue`：工作台左侧双标签容器（目录 / 搜索）。
 - `BookSearchPanel.vue`：全书搜索与可折叠替换输入、匹配选项、确认弹窗及结果状态面板。
@@ -50,8 +52,6 @@
 - `SourceWindowBanner.vue`：正文查看器前后窗口分页加载提示横幅。
 - `SourceTextLine.vue`：单行正文渲染单元，负责自适应行号槽原位拆章与阅读/文本双模式排版。
 - `lineGutter.ts`：正文与输出预览共用的行号槽宽度与折行初始行高估算辅助。
-- `SourceLineContextMenu.vue`：基于 `AppContextMenu*` 的正文行单实例共享右键菜单内容（在此拆章与复制此行/选中内容）。
-- `sourceLineContextMenu.ts`：`SourceTextViewer` 专用的行右键菜单状态、选区读取与操作派发组合辅助。
 - `ChapterBreakDialog.vue`：正文行内手动拆章的标题与层级弹窗。
 - `ReRecognizeImpactDialog.vue`：编码切换、重新识别或恢复原书前展示受影响编辑、回收站与清洗数量的破坏性确认弹窗。
 - `OutputFilePreview.vue`：渲染输出文件与独立目录（TOC）的虚拟滚动内容预览视图。

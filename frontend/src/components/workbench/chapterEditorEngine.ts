@@ -12,6 +12,18 @@ import {
 import { EditorSelection, EditorState, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, panels, placeholder } from '@codemirror/view'
 import {
+  deleteEditorSelectionForCut,
+  type EditorActiveLine,
+  type EditorContextSnapshot,
+  getActiveEditorLine,
+  getEditorSelectedText,
+  insertEditorPastedText,
+  prepareEditorContextAtCoords,
+  runEditorRedo,
+  runEditorSelectAll,
+  runEditorUndo,
+} from '@/components/workbench/chapterEditorActions'
+import {
   buildEditorSearchQuery,
   collectEditorReplaceAllChanges,
   computeEditorReplacement,
@@ -19,6 +31,7 @@ import {
   EMPTY_EDITOR_SEARCH_METRICS,
   scanEditorSearchMatches,
 } from '@/components/workbench/chapterEditorSearch'
+import { chapterEditorTheme } from '@/components/workbench/chapterEditorTheme'
 import { t } from '@/lib/i18n'
 import type {
   EditorSearchController,
@@ -84,69 +97,6 @@ function writeCachedState(key: string, state: EditorState, epoch: number): void 
   })
 }
 
-const chapterEditorTheme = EditorView.theme({
-  '&': {
-    height: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-    fontSize: 'var(--reading-body-size, 15px)',
-    fontFamily: 'var(--app-font-sans)',
-    backgroundColor: 'var(--card)',
-    color: 'var(--foreground)',
-    borderRadius: 'var(--radius-md)',
-    border: '1px solid var(--border)',
-    overflow: 'hidden',
-    transition: 'border-color 150ms ease, box-shadow 150ms ease',
-  },
-  '&.cm-focused': {
-    outline: 'none',
-    borderColor: 'var(--ring)',
-    boxShadow: '0 0 0 2px color-mix(in oklab, var(--ring) 25%, transparent)',
-  },
-  '.cm-scroller': {
-    flex: '1 1 auto',
-    minHeight: '0',
-    overflow: 'auto',
-    fontFamily: 'inherit',
-    lineHeight: 'var(--reading-body-leading, 1.72)',
-  },
-  '.cm-content': {
-    padding: '14px 18px',
-    caretColor: 'var(--tone-brand-solid)',
-    minHeight: '100%',
-  },
-  '.cm-line': {
-    padding: '1px 0',
-  },
-  '.cm-cursor, .cm-dropCursor': {
-    borderLeftColor: 'var(--tone-brand-solid)',
-    borderLeftWidth: '2px',
-  },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-    backgroundColor: 'var(--selection-bg)',
-  },
-  '.cm-selectionMatch': {
-    backgroundColor: 'color-mix(in oklab, var(--tone-warning-solid) 14%, transparent)',
-    borderRadius: '2px',
-    paddingBlock: '1.5px 2.5px',
-    boxDecorationBreak: 'clone',
-    '-webkit-box-decoration-break': 'clone',
-  },
-  '.cm-searchMatch': {
-    backgroundColor: 'var(--search-match-bg)',
-    borderRadius: '2px',
-    paddingBlock: '1.5px 2.5px',
-    boxDecorationBreak: 'clone',
-    '-webkit-box-decoration-break': 'clone',
-  },
-  '.cm-searchMatch.cm-searchMatch-selected': {
-    backgroundColor: 'var(--search-match-active-bg)',
-  },
-  '.cm-placeholder': {
-    color: 'var(--muted-foreground)',
-  },
-})
-
 export interface ChapterEditorEngineOptions {
   parent: HTMLElement
   chapterKey: string
@@ -157,12 +107,22 @@ export interface ChapterEditorEngineOptions {
   onBlur: () => void
   onCloseSearch?: () => void
   onSearchMetrics?: (metrics: EditorSearchMetrics) => void
+  onCursorLineChange?: (line: number) => void
 }
 
 export interface ChapterEditorEngine extends EditorSearchController {
   switchChapter: (chapterKey: string, doc: string) => void
   syncExternalDoc: (doc: string) => void
   setCacheEpoch: (epoch: number) => void
+  prepareContextMenuAt: (clientX: number, clientY: number) => EditorContextSnapshot
+  getActiveLine: () => EditorActiveLine
+  getSelectedText: () => string
+  deleteSelectionForCut: () => boolean
+  pasteText: (text: string) => boolean
+  undo: () => boolean
+  redo: () => boolean
+  selectAll: () => boolean
+  focus: () => void
   destroy: () => void
 }
 
@@ -170,6 +130,7 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
   let activeKey = opts.chapterKey
   let activeEpoch = opts.cacheEpoch ?? 0
   let isSyncing = false
+  let lastCursorLine = -1
   pruneStaleCacheEntries(activeEpoch)
   // 离屏容器托管 @codemirror/search 的 Headless 占位面板，避免 .cm-panels-bottom 进入可见 DOM
   // 或在 display:none 时让 CM6 coveredMargins 返回 bottom=0 导致拖选自动向下滚。
@@ -194,6 +155,13 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
     const { metrics } = scanEditorSearchMatches(targetView.state, activeSearch)
     opts.onSearchMetrics?.(metrics)
     return metrics
+  }
+
+  const emitCursorLine = (targetView: EditorView) => {
+    const nextLine = targetView.state.doc.lineAt(targetView.state.selection.main.head).number - 1
+    if (nextLine === lastCursorLine) return
+    lastCursorLine = nextLine
+    opts.onCursorLineChange?.(nextLine)
   }
 
   const runFindStep = (step: typeof findNext) => (targetView: EditorView) => {
@@ -245,6 +213,9 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
       if (update.docChanged && !isSyncing) {
         opts.onDocChange(update.state.doc.toString())
       }
+      if (update.docChanged || update.selectionSet) {
+        emitCursorLine(update.view)
+      }
       if (activeSearch.open && (update.docChanged || update.selectionSet)) {
         emitMetrics(update.view)
       }
@@ -266,6 +237,7 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
     state: resolveState(activeKey, opts.initialDoc),
     parent: opts.parent,
   })
+  emitCursorLine(view)
 
   const setSearchState = (params: EditorSearchParams, snapToMatch = false): EditorSearchMetrics => {
     activeSearch = { ...params }
@@ -304,6 +276,7 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
       isSyncing = false
     }
     if (activeSearch.open) setSearchState(activeSearch, false)
+    emitCursorLine(view)
   }
 
   const setCacheEpoch = (epoch: number) => {
@@ -324,6 +297,7 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
     }
     view.scrollDOM.scrollTop = prevScrollTop
     if (activeSearch.open) setSearchState(activeSearch, false)
+    emitCursorLine(view)
   }
 
   return {
@@ -387,6 +361,16 @@ export function createChapterEditorEngine(opts: ChapterEditorEngineOptions): Cha
       if (restoreFocus) view.focus()
     },
     getSelectedSingleLine: () => readSingleLineSelection(view),
+    prepareContextMenuAt: (clientX, clientY) =>
+      prepareEditorContextAtCoords(view, clientX, clientY),
+    getActiveLine: () => getActiveEditorLine(view),
+    getSelectedText: () => getEditorSelectedText(view),
+    deleteSelectionForCut: () => deleteEditorSelectionForCut(view),
+    pasteText: (text) => insertEditorPastedText(view, text),
+    undo: () => runEditorUndo(view),
+    redo: () => runEditorRedo(view),
+    selectAll: () => runEditorSelectAll(view),
+    focus: () => view.focus(),
     destroy: () => {
       if (activeKey) writeCachedState(activeKey, view.state, activeEpoch)
       view.destroy()

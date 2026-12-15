@@ -4,6 +4,7 @@ import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { AppContextMenuHost } from '@/components/base/context-menu'
 import { clearChapterEditorCache } from '@/components/workbench/chapterEditorEngine'
 import SourcePreview from '@/components/workbench/SourcePreview.vue'
 import {
@@ -120,6 +121,7 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
 
   it('supports split-line rules for headed vs unheaded chapters and line context menu', async () => {
     stubViewport(480, 400)
+    const menuHost = mount(AppContextMenuHost, { attachTo: document.body })
     const wrapper = mount(SourcePreview, {
       attachTo: document.body,
       props: {
@@ -195,6 +197,7 @@ describe('SourcePreview 3-mode viewer, virtualization, and ChapterEditor', () =>
     expect(wrapper.find('[data-testid="output-file-preview"]').exists()).toBe(true)
 
     wrapper.unmount()
+    menuHost.unmount()
   })
 
   it('switches across Reading, Raw Text, and Edit modes, handles Cmd+S save, and displays oversize guard', async () => {

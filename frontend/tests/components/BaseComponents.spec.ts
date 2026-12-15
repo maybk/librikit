@@ -18,6 +18,11 @@ import AppTabsTrigger from '@/components/base/AppTabsTrigger.vue'
 import AppTextarea from '@/components/base/AppTextarea.vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import AppCard from '@/components/base/card/AppCard.vue'
+import {
+  AppContextMenuHost,
+  closeContextMenu,
+  useContextMenu,
+} from '@/components/base/context-menu'
 import NoticeToast from '@/components/common/NoticeToast.vue'
 import SelectField from '@/components/common/SelectField.vue'
 import { Dialog } from '@/components/ui/dialog'
@@ -404,5 +409,274 @@ describe('base & common design system components', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="notice-toast-item"]').exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  it('useContextMenu synchronously prevents native menu, isolates window listeners, and cleans up on unmount', async () => {
+    const onSelect = vi.fn()
+    const wailsWindowHandler = vi.fn((event: MouseEvent) => {
+      event.preventDefault()
+    })
+    window.addEventListener('contextmenu', wailsWindowHandler)
+
+    const Host = defineComponent({
+      components: { AppContextMenuHost },
+      setup() {
+        const menu = useContextMenu()
+        const handleOpen = (event: MouseEvent) => {
+          menu.open(
+            event,
+            [
+              { type: 'label', key: 'header', label: 'Line 1', mono: true },
+              { type: 'separator', key: 'sep' },
+              {
+                type: 'item',
+                key: 'split',
+                label: 'Split',
+                testId: 'ctx-item-split',
+                onSelect: () => onSelect('split'),
+              },
+            ],
+            { testId: 'ctx-menu' },
+          )
+        }
+        return { handleOpen, isOpen: menu.isOpen }
+      },
+      template: `
+        <div>
+          <div data-testid="ctx-area" @contextmenu="handleOpen">Target</div>
+          <AppContextMenuHost />
+        </div>
+      `,
+    })
+
+    const wrapper = mount(Host, { attachTo: document.body })
+    try {
+      const openEvent = new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 84,
+        clientY: 142,
+      })
+      wrapper.get('[data-testid="ctx-area"]').element.dispatchEvent(openEvent)
+      expect(openEvent.defaultPrevented).toBe(true)
+      expect(wailsWindowHandler).not.toHaveBeenCalled()
+
+      await flushPromises()
+      const menu = document.body.querySelector('[data-testid="ctx-menu"]') as HTMLElement | null
+      expect(menu).not.toBeNull()
+      expect(menu?.style.left).toBe('86px')
+      expect(menu?.style.top).toBe('144px')
+      expect(document.body.style.pointerEvents).toBe('')
+
+      // Right-clicking inside open menu itself never leaks to window listener.
+      const insideMenuCtx = new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 90,
+        clientY: 150,
+      })
+      menu!.dispatchEvent(insideMenuCtx)
+      expect(insideMenuCtx.defaultPrevented).toBe(true)
+      expect(wailsWindowHandler).not.toHaveBeenCalled()
+
+      const item = document.body.querySelector('[data-testid="ctx-item-split"]') as HTMLElement
+      item.click()
+      await flushPromises()
+      expect(onSelect).toHaveBeenCalledWith('split')
+      expect(document.body.querySelector('[data-testid="ctx-menu"]')).toBeNull()
+
+      // Keyboard-triggered contextmenu (0, 0) opens cleanly and unmounting closes active menu automatically.
+      const kbdEvent = new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 0,
+        clientY: 0,
+      })
+      wrapper.get('[data-testid="ctx-area"]').element.dispatchEvent(kbdEvent)
+      expect(kbdEvent.defaultPrevented).toBe(true)
+      expect(wailsWindowHandler).not.toHaveBeenCalled()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="ctx-menu"]')).not.toBeNull()
+    } finally {
+      window.removeEventListener('contextmenu', wailsWindowHandler)
+      wrapper.unmount()
+      closeContextMenu()
+    }
+    expect(document.body.querySelector('[data-testid="ctx-menu"]')).toBeNull()
+  })
+
+  it('useContextMenu repositions in place, enforces cross-owner exclusivity, handles keyboard nav, and restores focus on Escape', async () => {
+    const onSelect = vi.fn()
+    const onCloseA = vi.fn()
+    const onKeepOpen = vi.fn((event: Event) => event.preventDefault())
+    const windowKeydownListener = vi.fn()
+    window.addEventListener('keydown', windowKeydownListener)
+
+    const AreaA = defineComponent({
+      setup() {
+        const menu = useContextMenu()
+        const open = (event: MouseEvent) => {
+          menu.open(
+            event,
+            [
+              {
+                type: 'item',
+                key: 'disabled',
+                label: 'Disabled',
+                disabled: true,
+                testId: 'item-disabled',
+                onSelect: () => onSelect('disabled'),
+              },
+              {
+                type: 'item',
+                key: 'keep',
+                label: 'Keep',
+                testId: 'item-keep',
+                onSelect: onKeepOpen,
+              },
+              {
+                type: 'item',
+                key: 'run',
+                label: 'Run',
+                danger: true,
+                testId: 'item-run',
+                onSelect: () => onSelect('run'),
+              },
+            ],
+            { testId: 'menu-a', onClose: onCloseA },
+          )
+        }
+        return { open }
+      },
+      template: '<div data-testid="trigger-a" @contextmenu="open">Area A</div>',
+    })
+
+    const AreaB = defineComponent({
+      setup() {
+        const menu = useContextMenu()
+        const open = (event: MouseEvent) => {
+          menu.open(
+            event,
+            [
+              {
+                type: 'item',
+                key: 'b',
+                label: 'B',
+                testId: 'item-b',
+                onSelect: () => onSelect('b'),
+              },
+            ],
+            { testId: 'menu-b' },
+          )
+        }
+        return { open }
+      },
+      template: '<div data-testid="trigger-b" @contextmenu="open">Area B</div>',
+    })
+
+    const Host = defineComponent({
+      components: { AreaA, AreaB, AppContextMenuHost },
+      template: `
+        <div>
+          <button type="button" data-testid="outside-btn">Outside</button>
+          <AreaA />
+          <AreaB />
+          <AppContextMenuHost />
+        </div>
+      `,
+    })
+
+    const wrapper = mount(Host, { attachTo: document.body })
+    try {
+      const outsideBtn = wrapper.get('[data-testid="outside-btn"]').element as HTMLButtonElement
+      outsideBtn.focus()
+
+      // First right-click opens and positions immediately without body pointer lock.
+      wrapper.get('[data-testid="trigger-a"]').element.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 120,
+          clientY: 160,
+        }),
+      )
+      await flushPromises()
+      let menuA = document.body.querySelector('[data-testid="menu-a"]') as HTMLElement | null
+      expect(menuA).not.toBeNull()
+      expect(menuA?.dataset.positioned).toBe('true')
+      expect(menuA?.style.opacity).toBe('')
+      expect(menuA?.style.animation).toBe('')
+      expect(menuA?.style.left).toBe('122px')
+      expect(menuA?.style.top).toBe('162px')
+
+      // Second right-click on same owner remounts cleanly at new coordinates without stale-origin flash or firing onCloseA.
+      wrapper.get('[data-testid="trigger-a"]').element.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 210,
+          clientY: 260,
+        }),
+      )
+      await flushPromises()
+      menuA = document.body.querySelector('[data-testid="menu-a"]') as HTMLElement | null
+      expect(menuA?.dataset.positioned).toBe('true')
+      expect(menuA?.style.opacity).toBe('')
+      expect(menuA?.style.animation).toBe('')
+      expect(menuA?.style.left).toBe('212px')
+      expect(menuA?.style.top).toBe('262px')
+      expect(onCloseA).not.toHaveBeenCalled()
+
+      // ArrowDown skips disabled item, Enter triggers keep-open item (preventDefault keeps menu open).
+      menuA!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+      const keepEl = document.body.querySelector('[data-testid="item-keep"]') as HTMLElement
+      expect(document.activeElement).toBe(keepEl)
+      menuA!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await flushPromises()
+      expect(onKeepOpen).toHaveBeenCalledOnce()
+      expect(document.body.querySelector('[data-testid="menu-a"]')).not.toBeNull()
+
+      // Escape closes menu, consumed menu keys never leak to window listeners, and prior focus is restored.
+      menuA!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="menu-a"]')).toBeNull()
+      expect(windowKeydownListener).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(outsideBtn)
+      expect(onCloseA).toHaveBeenCalledTimes(1)
+
+      // Opening menu B while menu A is open closes menu A and notifies onCloseA (singleton exclusivity).
+      wrapper.get('[data-testid="trigger-a"]').element.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 60,
+          clientY: 80,
+        }),
+      )
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="menu-a"]')).not.toBeNull()
+
+      wrapper.get('[data-testid="trigger-b"]').element.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 160,
+          clientY: 180,
+        }),
+      )
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="menu-a"]')).toBeNull()
+      expect(document.body.querySelector('[data-testid="menu-b"]')).not.toBeNull()
+      expect(onCloseA).toHaveBeenCalledTimes(2)
+
+      // Outside pointerdown closes menu B immediately.
+      outsideBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="menu-b"]')).toBeNull()
+    } finally {
+      window.removeEventListener('keydown', windowKeydownListener)
+      wrapper.unmount()
+      closeContextMenu()
+    }
   })
 })

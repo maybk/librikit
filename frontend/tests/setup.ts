@@ -1,6 +1,7 @@
 import { config, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach } from 'vite-plus/test'
+import { closeContextMenu } from '@/components/base/context-menu'
 
 enableAutoUnmount(afterEach)
 
@@ -47,6 +48,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  closeContextMenu()
   if (testPinia) disposePinia(testPinia)
   testPinia = undefined
 })

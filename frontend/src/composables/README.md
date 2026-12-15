@@ -6,7 +6,8 @@
 
 - `useAppBootstrap.ts`：主工作台启动时的设置、系统信息、更新状态、任务队列与预设库加载及事件监听生命周期管理。
 - `useUpdaterBootstrap.ts`：独立更新窗口启动时的平台同步、主题/语言、更新状态与任务快照同步及非锁定态 `Esc` 关闭绑定。
-- `useCopyFeedback.ts`：剪贴板复制与即时反馈状态。
+- `useClipboard.ts`：跨平台纯文本剪贴板读写（桌面端走原生剪贴板）。
+- `useCopyFeedback.ts`：基于 `useClipboard` 的复制与短暂反馈状态。
 - `useDebouncedRecompute.ts`：带作用域自动清理的 300 ms 防抖异步重算调度器。
 - `useDelayedLoading.ts`：带作用域自动清理的延迟加载态门控，避免毫秒级本地读取闪现加载动画。
 - `useDetailSheet.ts`：详情抽屉打开焦点与逃逸键管理。

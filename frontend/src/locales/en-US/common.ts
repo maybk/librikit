@@ -29,6 +29,7 @@ export const common: MessageSchema['common'] = {
   clearFilter: 'Clear filter',
   copied: 'Copied',
   copyFailed: 'Copy failed. Please check clipboard permissions.',
+  pasteFailed: 'Paste failed. Please check clipboard permissions.',
   decrease: 'Decrease',
   increase: 'Increase',
   dragToReorder: 'Drag to reorder',

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Scissors } from '@lucide/vue'
+import { ScissorsLineDashed } from '@lucide/vue'
 import HighlightedText from '@/components/workbench/HighlightedText.vue'
 import { LEADING_SPACE_RE } from '@/components/workbench/lineGutter'
 import type { LiteralSearchMatcher } from '@/domain/workbench'
@@ -84,7 +84,7 @@ const splitAriaLabel = computed(() =>
       <span
         class="pointer-events-none absolute inset-0 inline-flex scale-75 items-center justify-center text-tone-brand-fg opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/gutter:scale-100 group-hover/gutter:opacity-100 group-focus-visible/gutter:scale-100 group-focus-visible/gutter:opacity-100"
       >
-        <Scissors class="size-3.5" aria-hidden="true" />
+        <ScissorsLineDashed class="size-3.5" aria-hidden="true" />
       </span>
     </button>
 

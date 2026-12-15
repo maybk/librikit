@@ -225,11 +225,13 @@ const openSplitDialog = (payload: { line: number; text: string }) => {
       :seed-find-query="
         chapterFind.query || (textHighlight?.mode === 'literal' ? textHighlight.query : '')
       "
+      :busy="busy"
       @update:title="emit('update:draftTitle', $event)"
       @update:body="emit('update:draftBody', $event)"
       @save-now="emit('save-edit')"
       @switch-to-raw="emit('update:contentMode', 'raw')"
       @promote-book-search="emit('promote-editor-find', $event)"
+      @request-split="openSplitDialog"
     />
 
     <div v-else class="relative flex min-h-0 flex-1 flex-col">

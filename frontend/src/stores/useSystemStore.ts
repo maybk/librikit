@@ -81,6 +81,25 @@ export const useSystemStore = defineStore('system', () => {
     }
   }
 
+  const readClipboardText = async (): Promise<string | null> => {
+    try {
+      return await systemApi.readClipboardText()
+    } catch {
+      noticeStore.showWarn(t('common.pasteFailed'))
+      return null
+    }
+  }
+
+  const writeClipboardText = async (text: string): Promise<boolean> => {
+    try {
+      await systemApi.writeClipboardText(text)
+      return true
+    } catch {
+      noticeStore.showWarn(t('common.copyFailed'))
+      return false
+    }
+  }
+
   const openLogsDir = async () => {
     if (isOpeningLogsDir.value) return
     isOpeningLogsDir.value = true
@@ -133,6 +152,8 @@ export const useSystemStore = defineStore('system', () => {
     revealPath,
     openPath,
     openRepository,
+    readClipboardText,
+    writeClipboardText,
     openLogsDir,
     openDataDir,
     subscribeNavigateEvents,

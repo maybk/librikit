@@ -5,7 +5,7 @@ import {
   type ReadingLayoutMetrics,
 } from '@/components/workbench/lineGutter'
 import { resolveReadingLineMetrics, resolveReadingWidthPx } from '@/constants/reading'
-import { createLiteralSearchMatcher } from '@/domain/workbench'
+import { canSplitChapterAtLine, createLiteralSearchMatcher } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import type { TextHighlightSpec } from '@/types/search'
 import type { ReadingSettings } from '@/types/settings'
@@ -61,11 +61,10 @@ export function useSourceViewerModel(
     return `${family}:${m.fontSize}:${m.lineHeightRatio}:${m.maxWidthPx ?? 'full'}:${m.firstLineIndent ? 1 : 0}:${props.focusMode ? 1 : 0}`
   })
 
-  const canSplitLine = (actualLine: number): boolean => {
-    if (!props.chapter || props.busy) return false
-    const minLine = props.chapter.hasTitleLine ? 0 : 1
-    return actualLine >= minLine && actualLine < effectiveTotalLines.value
-  }
+  const canSplitLine = (actualLine: number): boolean =>
+    Boolean(props.chapter) &&
+    !props.busy &&
+    canSplitChapterAtLine(actualLine, effectiveTotalLines.value, props.chapter!.hasTitleLine)
 
   const gutterWidthClass = computed(() =>
     getLineGutterWidthClass(Math.max(1, effectiveTotalLines.value)),

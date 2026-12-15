@@ -60,6 +60,8 @@ export interface SystemPort {
   subscribeNavigateEvents(listener: (view: string) => void): () => void
   subscribeDroppedFiles(listener: (event: DroppedFilesEvent) => void): () => void
   openRepository(): Promise<void>
+  readClipboardText(): Promise<string>
+  writeClipboardText(text: string): Promise<void>
 }
 
 export interface UpdatePort {

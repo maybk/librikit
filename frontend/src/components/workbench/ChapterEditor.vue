@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
-import { AlertTriangle, Check, Loader2, Save, Search } from '@lucide/vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { AlertTriangle, Check, Loader2, Save, ScissorsLineDashed, Search } from '@lucide/vue'
 import AppInput from '@/components/base/AppInput.vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ChapterFindBar from '@/components/workbench/ChapterFindBar.vue'
+import { useChapterEditorContextMenu } from '@/components/workbench/chapterEditorContextMenu'
 import type { ChapterEditorEngine } from '@/components/workbench/chapterEditorEngine'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useEditorFindBar } from '@/composables/useEditorFindBar'
+import { canSplitChapterAtLine } from '@/domain/workbench'
 import { t } from '@/lib/i18n'
 import { formatCount } from '@/presentation/format'
 import type { ChapterFindOpenRequest, ChapterFindPromotePayload } from '@/types/search'
@@ -38,8 +40,9 @@ const props = withDefaults(
     cacheEpoch?: number
     findRequest?: ChapterFindOpenRequest | null
     seedFindQuery?: string
+    busy?: boolean
   }>(),
-  { bookId: '', cacheEpoch: 0, findRequest: null, seedFindQuery: '' },
+  { bookId: '', cacheEpoch: 0, findRequest: null, seedFindQuery: '', busy: false },
 )
 
 const emit = defineEmits<{
@@ -48,12 +51,25 @@ const emit = defineEmits<{
   'save-now': []
   'switch-to-raw': []
   'promote-book-search': [payload: ChapterFindPromotePayload]
+  'request-split': [payload: { line: number; text: string }]
 }>()
 
 const editorHost = useTemplateRef<HTMLDivElement>('editorHost')
 const showSlowLoading = useDelayedLoading(() => props.loading)
+const activeLine = ref(0)
 let engine: ChapterEditorEngine | null = null
 let mountSeq = 0
+
+const canSplitLine = (line: number, totalLines: number): boolean =>
+  Boolean(props.chapter) &&
+  !props.busy &&
+  canSplitChapterAtLine(line, totalLines, props.hasTitleLine)
+
+const editorMenu = useChapterEditorContextMenu({
+  getEngine: () => engine,
+  canSplitLine,
+  onSplit: (payload) => emit('request-split', payload),
+})
 
 const findBar = useEditorFindBar({
   getEngine: () => engine,
@@ -67,9 +83,12 @@ const chapterKey = computed(() =>
 const canMountEditor = computed(() => Boolean(props.chapter) && !props.loading && !props.oversize)
 const lineCount = computed(() => (props.body ? props.body.split('\n').length : 0))
 const runeCount = computed(() => Array.from(props.body).length)
+const canSplitActiveLine = computed(() => canSplitLine(activeLine.value, lineCount.value))
 
 const destroyEngine = () => {
   mountSeq += 1
+  editorMenu.closeContextMenu()
+  activeLine.value = 0
   engine?.destroy()
   engine = null
 }
@@ -89,6 +108,9 @@ const mountEngine = async () => {
     onBlur: () => emit('save-now'),
     onCloseSearch: () => findBar.close(true),
     onSearchMetrics: findBar.applyMetrics,
+    onCursorLineChange: (line) => {
+      activeLine.value = line
+    },
   })
   findBar.syncEngineOnReady()
 }
@@ -130,6 +152,7 @@ watch(
 watch([chapterKey, () => props.body], ([nextKey, nextBody], [prevKey]) => {
   if (!engine || !nextKey) return
   if (nextKey !== prevKey) {
+    editorMenu.closeContextMenu()
     engine.switchChapter(nextKey, nextBody)
   } else {
     engine.syncExternalDoc(nextBody)
@@ -156,6 +179,13 @@ const handleTitleShortcutSave = (ev: KeyboardEvent) => {
     ev.preventDefault()
     emit('save-now')
   }
+}
+
+const handleSplitActiveLine = () => {
+  if (!engine) return
+  const current = engine.getActiveLine()
+  if (!canSplitLine(current.line, current.totalLines)) return
+  emit('request-split', { line: current.line, text: current.lineText })
 }
 </script>
 
@@ -237,7 +267,11 @@ const handleTitleShortcutSave = (ev: KeyboardEvent) => {
           @promote-book-search="findBar.promoteToBookSearch"
           @close="findBar.close(true)"
         />
-        <div ref="editorHost" class="flex min-h-0 flex-1 flex-col overflow-hidden" />
+        <div
+          ref="editorHost"
+          class="flex min-h-0 flex-1 flex-col overflow-hidden"
+          @contextmenu="editorMenu.openFromEvent"
+        />
       </div>
     </div>
 
@@ -283,6 +317,20 @@ const handleTitleShortcutSave = (ev: KeyboardEvent) => {
         >
           {{ error || t('workbench.editor.statusError') }}
         </span>
+
+        <AppButton
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          :disabled="!canSplitActiveLine"
+          :aria-label="t('workbench.preview.contextSplitHere')"
+          :title="t('workbench.preview.contextSplitHere')"
+          data-testid="chapter-editor-split-btn"
+          class="size-6 text-muted-foreground hover:text-foreground"
+          @click="handleSplitActiveLine"
+        >
+          <ScissorsLineDashed class="size-3.5" aria-hidden="true" />
+        </AppButton>
 
         <AppButton
           type="button"

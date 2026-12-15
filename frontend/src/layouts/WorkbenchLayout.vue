@@ -3,6 +3,7 @@ import { computed, onScopeDispose, watch, watchEffect } from 'vue'
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppButton from '@/components/base/button/AppButton.vue'
+import { AppContextMenuHost } from '@/components/base/context-menu'
 import NoticeToast from '@/components/common/NoticeToast.vue'
 import PageTitle from '@/components/common/PageTitle.vue'
 import FocusReadingChrome from '@/components/workbench/FocusReadingChrome.vue'
@@ -228,5 +229,6 @@ const handleSelectActiveBook = () => {
     </div>
 
     <NoticeToast />
+    <AppContextMenuHost />
   </div>
 </template>

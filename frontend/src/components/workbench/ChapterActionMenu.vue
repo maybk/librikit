@@ -1,24 +1,17 @@
 <script setup lang="ts">
-import {
-  Check,
-  CornerLeftDown,
-  CornerLeftUp,
-  GitCompareArrows,
-  MoreHorizontal,
-  Pencil,
-  RotateCcw,
-  Trash2,
-} from '@lucide/vue'
+import { computed } from 'vue'
+import { Check, MoreHorizontal } from '@lucide/vue'
 import AppDropdownMenu from '@/components/base/AppDropdownMenu.vue'
 import AppDropdownMenuContent from '@/components/base/AppDropdownMenuContent.vue'
 import AppDropdownMenuItem from '@/components/base/AppDropdownMenuItem.vue'
 import AppDropdownMenuSeparator from '@/components/base/AppDropdownMenuSeparator.vue'
 import AppDropdownMenuTrigger from '@/components/base/AppDropdownMenuTrigger.vue'
 import AppButton from '@/components/base/button/AppButton.vue'
+import { buildSingleChapterMenuEntries } from '@/components/workbench/chapterMenuEntries'
 import { t } from '@/lib/i18n'
 import type { HeadingLevel } from '@/types/recipe'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     level?: HeadingLevel
     edited?: boolean
@@ -47,12 +40,24 @@ const emit = defineEmits<{
   delete: []
 }>()
 
-const LEVELS: readonly { value: HeadingLevel; key: string }[] = [
-  { value: 1, key: 'workbench.outline.levelPart' },
-  { value: 2, key: 'workbench.outline.levelVolume' },
-  { value: 3, key: 'workbench.outline.levelChapter' },
-  { value: 4, key: 'workbench.outline.levelSection' },
-]
+const entries = computed(() =>
+  buildSingleChapterMenuEntries({
+    level: props.level,
+    edited: props.edited,
+    allowLevelEdit: props.allowLevelEdit,
+    canAttachPrevious: props.canAttachPrevious,
+    canAttachNext: props.canAttachNext,
+    canDelete: props.canDelete,
+    testIdPrefix: 'chapter-action',
+    onRename: () => emit('rename'),
+    onViewDiff: () => emit('view-diff'),
+    onRevert: () => emit('revert'),
+    onAttachPrevious: () => emit('attach-previous'),
+    onAttachNext: () => emit('attach-next'),
+    onSetLevel: (level) => emit('set-level', level),
+    onDelete: () => emit('delete'),
+  }),
+)
 </script>
 
 <template>
@@ -72,64 +77,31 @@ const LEVELS: readonly { value: HeadingLevel; key: string }[] = [
     </AppDropdownMenuTrigger>
 
     <AppDropdownMenuContent align="end" class="w-44">
-      <AppDropdownMenuItem data-testid="chapter-action-rename" @select="emit('rename')">
-        <Pencil class="size-3.5" aria-hidden="true" />
-        <span class="flex-1">{{ t('workbench.outline.renameChapter') }}</span>
-      </AppDropdownMenuItem>
-      <template v-if="edited">
-        <AppDropdownMenuItem data-testid="chapter-action-view-diff" @select="emit('view-diff')">
-          <GitCompareArrows class="size-3.5" aria-hidden="true" />
-          <span class="flex-1">{{ t('workbench.outline.viewChanges') }}</span>
-        </AppDropdownMenuItem>
-        <AppDropdownMenuItem data-testid="chapter-action-revert" @select="emit('revert')">
-          <RotateCcw class="size-3.5" aria-hidden="true" />
-          <span class="flex-1">{{ t('workbench.outline.revertChapter') }}</span>
-        </AppDropdownMenuItem>
-      </template>
-      <AppDropdownMenuItem
-        :disabled="!canAttachPrevious"
-        data-testid="chapter-action-attach-prev"
-        @select="emit('attach-previous')"
-      >
-        <CornerLeftUp class="size-3.5" aria-hidden="true" />
-        <span class="flex-1">{{ t('workbench.outline.attachPrevious') }}</span>
-      </AppDropdownMenuItem>
-      <AppDropdownMenuItem
-        :disabled="!canAttachNext"
-        data-testid="chapter-action-attach-next"
-        @select="emit('attach-next')"
-      >
-        <CornerLeftDown class="size-3.5" aria-hidden="true" />
-        <span class="flex-1">{{ t('workbench.outline.attachNext') }}</span>
-      </AppDropdownMenuItem>
-
-      <template v-if="allowLevelEdit">
-        <AppDropdownMenuSeparator />
-        <div class="px-2 py-1 text-micro font-medium text-muted-foreground">
-          {{ t('workbench.outline.changeLevel') }}
+      <template v-for="entry in entries" :key="entry.key">
+        <AppDropdownMenuSeparator v-if="entry.type === 'separator'" />
+        <div
+          v-else-if="entry.type === 'label'"
+          class="px-2 py-1 text-micro font-medium text-muted-foreground"
+        >
+          {{ entry.label }}
         </div>
         <AppDropdownMenuItem
-          v-for="item in LEVELS"
-          :key="item.value"
-          @select="emit('set-level', item.value)"
+          v-else
+          :disabled="entry.disabled"
+          :title="entry.title"
+          :data-testid="entry.testId"
+          :class="
+            entry.danger
+              ? 'text-tone-danger-fg focus:bg-tone-danger-soft focus:text-tone-danger-fg'
+              : undefined
+          "
+          @select="entry.onSelect"
         >
-          <span class="flex-1">{{ t(item.key) }}</span>
-          <Check v-if="level === item.value" class="size-3 text-tone-brand-fg" />
+          <component :is="entry.icon" v-if="entry.icon" class="size-3.5" aria-hidden="true" />
+          <span class="flex-1">{{ entry.label }}</span>
+          <Check v-if="entry.checked" class="size-3 text-tone-brand-fg" aria-hidden="true" />
         </AppDropdownMenuItem>
       </template>
-
-      <AppDropdownMenuSeparator />
-
-      <AppDropdownMenuItem
-        :disabled="!canDelete"
-        :title="!canDelete ? t('workbench.outline.deleteLastProtectedHint') : undefined"
-        data-testid="chapter-action-delete"
-        class="text-tone-danger-fg focus:bg-tone-danger-soft focus:text-tone-danger-fg"
-        @select="emit('delete')"
-      >
-        <Trash2 class="size-3.5" aria-hidden="true" />
-        <span class="flex-1">{{ t('workbench.outline.deleteChapter') }}</span>
-      </AppDropdownMenuItem>
     </AppDropdownMenuContent>
   </AppDropdownMenu>
 </template>

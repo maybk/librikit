@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Loader2 } from '@lucide/vue'
-import AppContextMenu from '@/components/base/AppContextMenu.vue'
-import AppContextMenuTrigger from '@/components/base/AppContextMenuTrigger.vue'
+import { Copy, Loader2, ScissorsLineDashed } from '@lucide/vue'
+import { useContextMenu, type MenuEntry } from '@/components/base/context-menu'
 import ChapterEndNav from '@/components/workbench/ChapterEndNav.vue'
 import HighlightedText from '@/components/workbench/HighlightedText.vue'
-import SourceLineContextMenu from '@/components/workbench/SourceLineContextMenu.vue'
 import SourceTextLine from '@/components/workbench/SourceTextLine.vue'
 import SourceWindowBanner from '@/components/workbench/SourceWindowBanner.vue'
-import { useSourceLineContextMenu } from '@/components/workbench/sourceLineContextMenu'
 import { useSourceViewerModel } from '@/components/workbench/sourceViewerModel'
 import { useSourceViewerVirtual } from '@/components/workbench/sourceViewerVirtual'
+import { useCopyFeedback } from '@/composables/useCopyFeedback'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { t } from '@/lib/i18n'
 import type { TextHighlightSpec } from '@/types/search'
@@ -70,25 +68,71 @@ const emit = defineEmits<{
 
 const scrollRef = ref<HTMLElement | null>(null)
 const showSlowLoading = useDelayedLoading(() => props.loading)
+const { copy } = useCopyFeedback()
+const contextMenu = useContextMenu()
+const activeContextLine = ref(-1)
 
 const model = useSourceViewerModel(
   props,
   () => virtualizer.value.getVirtualItems(),
-  () => ({ open: contextMenu.value.open, line: contextMenu.value.line }),
+  () => ({ open: contextMenu.isOpen.value, line: activeContextLine.value }),
 )
 
-const {
-  contextMenu,
-  closeContextMenu,
-  prepareLineContextMenu,
-  handleContextMenuOpenChange,
-  handleContextSplit,
-  handleContextCopy,
-} = useSourceLineContextMenu({
-  scrollRef,
-  canSplitLine: model.canSplitLine,
-  onSplit: (payload) => emit('request-split', payload),
-})
+const readViewerSelection = (): string => {
+  if (typeof window === 'undefined' || !scrollRef.value) return ''
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || !selection.anchorNode) return ''
+  if (!scrollRef.value.contains(selection.anchorNode)) return ''
+  const text = selection.toString()
+  return text.trim().length > 0 ? text : ''
+}
+
+const openLineContextMenu = (event: MouseEvent, actualLine: number, text: string) => {
+  const selectedText = readViewerSelection()
+  const canSplit = model.canSplitLine(actualLine)
+  const entries: MenuEntry[] = [
+    {
+      type: 'label',
+      key: 'line-label',
+      label: t('workbench.preview.diffLine', { line: String(actualLine + 1) }),
+      mono: true,
+    },
+  ]
+  if (canSplit) {
+    entries.push(
+      {
+        type: 'item',
+        key: 'split',
+        label: t('workbench.preview.contextSplitHere'),
+        icon: ScissorsLineDashed,
+        iconTone: 'brand',
+        testId: 'source-context-split-btn',
+        onSelect: () => emit('request-split', { line: actualLine, text }),
+      },
+      { type: 'separator', key: 'sep-split' },
+    )
+  }
+  entries.push({
+    type: 'item',
+    key: 'copy',
+    label: selectedText
+      ? t('workbench.preview.contextCopySelection')
+      : t('workbench.preview.contextCopyLine'),
+    icon: Copy,
+    iconTone: 'muted',
+    testId: 'source-context-copy-btn',
+    onSelect: () => void copy(selectedText || text, 'source-line'),
+  })
+
+  activeContextLine.value = actualLine
+  contextMenu.open(event, entries, {
+    ariaLabel: t('workbench.preview.contextMenuAria'),
+    testId: 'source-line-context-menu',
+    onClose: () => {
+      activeContextLine.value = -1
+    },
+  })
+}
 
 const { virtualizer, measureRow, scrollProgress } = useSourceViewerVirtual({
   scrollRef,
@@ -112,14 +156,14 @@ const { virtualizer, measureRow, scrollProgress } = useSourceViewerVirtual({
     !props.loadingMore &&
     !props.loadMoreError &&
     !props.autoLoadCapped,
-  onContextInvalidate: closeContextMenu,
+  onContextInvalidate: () => contextMenu.close(),
   onLoadMore: () => emit('load-more'),
   onVisibleLineChange: (line) => emit('visible-line-change', line),
   onRestoreApplied: () => emit('restore-applied'),
 })
 
 const triggerSplit = (actualLine: number, text: string) => {
-  closeContextMenu()
+  contextMenu.close()
   emit('request-split', { line: actualLine, text })
 }
 </script>
@@ -189,61 +233,53 @@ const triggerSplit = (actualLine: number, text: string) => {
           {{ t('workbench.preview.emptyChapterBody') }}
         </div>
 
-        <AppContextMenu v-else-if="lines.length > 0" @update:open="handleContextMenuOpenChange">
-          <AppContextMenuTrigger as-child>
-            <div class="relative w-full" :style="{ height: `${virtualizer.getTotalSize()}px` }">
-              <div
-                v-for="row in model.visibleRows.value"
-                :key="row.key"
-                :ref="measureRow"
-                :data-index="row.index"
-                :data-source-line="row.lineNumber"
-                :class="[
-                  'absolute top-0 left-0 flex w-full items-start rounded-sm transition-colors duration-150',
-                  monoFont
-                    ? 'min-h-7 gap-3.5 py-0.5 pr-3 pl-1.5 font-mono text-caption leading-6'
-                    : row.isBlank
-                      ? 'h-2.5 px-4 py-0 @[560px]:px-6'
-                      : 'reading-paragraph px-4 @[560px]:px-6',
-                  row.isHighlighted
-                    ? row.isSearchFocus
-                      ? 'bg-muted/55'
-                      : 'bg-tone-warning-soft/75'
-                    : row.contextActive
-                      ? 'bg-muted/55'
-                      : monoFont &&
-                        'has-[>[data-split-trigger]:is(:hover,:focus-visible)]:bg-muted/35',
-                ]"
-                :style="{ transform: `translateY(${row.start}px)` }"
-                @contextmenu="prepareLineContextMenu(row.actualLine, row.rawText)"
-              >
-                <SourceTextLine
-                  :line-number="row.lineNumber"
-                  :raw-text="row.rawText"
-                  :gutter-width-class="model.gutterWidthClass.value"
-                  :mono-font="monoFont"
-                  :show-gutter="model.showGutter.value"
-                  :first-line-indent="model.firstLineIndent.value"
-                  :can-split="row.canSplit"
-                  :is-title="false"
-                  :is-blank="row.isBlank"
-                  :highlight-matcher="model.highlightMatcher.value"
-                  :highlight-spans="row.highlightSpans"
-                  :active-match-col="row.activeMatchCol"
-                  @split="triggerSplit(row.actualLine, row.rawText)"
-                />
-              </div>
-            </div>
-          </AppContextMenuTrigger>
-          <SourceLineContextMenu
-            v-if="contextMenu.line >= 0"
-            :line="contextMenu.line"
-            :can-split="contextMenu.canSplit"
-            :has-selection="Boolean(contextMenu.selectedText)"
-            @split="handleContextSplit"
-            @copy="handleContextCopy"
-          />
-        </AppContextMenu>
+        <div
+          v-else-if="lines.length > 0"
+          class="relative w-full"
+          :style="{ height: `${virtualizer.getTotalSize()}px` }"
+          @contextmenu.prevent
+        >
+          <div
+            v-for="row in model.visibleRows.value"
+            :key="row.key"
+            :ref="measureRow"
+            :data-index="row.index"
+            :data-source-line="row.lineNumber"
+            :class="[
+              'absolute top-0 left-0 flex w-full items-start rounded-sm transition-colors duration-150',
+              monoFont
+                ? 'min-h-7 gap-3.5 py-0.5 pr-3 pl-1.5 font-mono text-caption leading-6'
+                : row.isBlank
+                  ? 'h-2.5 px-4 py-0 @[560px]:px-6'
+                  : 'reading-paragraph px-4 @[560px]:px-6',
+              row.isHighlighted
+                ? row.isSearchFocus
+                  ? 'bg-muted/55'
+                  : 'bg-tone-warning-soft/75'
+                : row.contextActive
+                  ? 'bg-muted/55'
+                  : monoFont && 'has-[>[data-split-trigger]:is(:hover,:focus-visible)]:bg-muted/35',
+            ]"
+            :style="{ transform: `translateY(${row.start}px)` }"
+            @contextmenu="openLineContextMenu($event, row.actualLine, row.rawText)"
+          >
+            <SourceTextLine
+              :line-number="row.lineNumber"
+              :raw-text="row.rawText"
+              :gutter-width-class="model.gutterWidthClass.value"
+              :mono-font="monoFont"
+              :show-gutter="model.showGutter.value"
+              :first-line-indent="model.firstLineIndent.value"
+              :can-split="row.canSplit"
+              :is-title="false"
+              :is-blank="row.isBlank"
+              :highlight-matcher="model.highlightMatcher.value"
+              :highlight-spans="row.highlightSpans"
+              :active-match-col="row.activeMatchCol"
+              @split="triggerSplit(row.actualLine, row.rawText)"
+            />
+          </div>
+        </div>
 
         <SourceWindowBanner
           v-if="truncated"

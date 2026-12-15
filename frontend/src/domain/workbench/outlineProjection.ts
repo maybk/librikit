@@ -86,6 +86,17 @@ export function checkMergeSelection(
   return { canMerge: true, reason: null, orderedChapterIds }
 }
 
+/** 与后端 SplitChapter 边界一致：有独立标题行时可从第 0 行起拆，无标题行时禁止拆第 0 行。 */
+export function canSplitChapterAtLine(
+  line: number,
+  totalLines: number,
+  hasTitleLine: boolean,
+): boolean {
+  if (totalLines <= 0) return false
+  const minLine = hasTitleLine ? 0 : 1
+  return line >= minLine && line < totalLines
+}
+
 export function suggestSplitTitleFromLine(rawLine: string, fallbackLabel: string): string {
   const cleaned = rawLine.trim().replace(/\s+/g, ' ')
   if (!cleaned) return fallbackLabel

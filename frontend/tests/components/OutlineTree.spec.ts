@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { AppContextMenuHost } from '@/components/base/context-menu'
 import OutlineTree from '@/components/workbench/OutlineTree.vue'
 import { OUTLINE_SELECT_ATTR } from '@/components/workbench/outlineFocus'
 import type {
@@ -49,10 +50,15 @@ interface OutlineTreeMountProps {
 
 describe('OutlineTree virtualization, right-click delete, trash, and keyboard interactions', () => {
   const mountedWrappers: Array<VueWrapper<InstanceType<typeof OutlineTree>>> = []
+  let menuHost: VueWrapper | null = null
 
   const mountTree = async (overrides: OutlineTreeMountProps = {}) => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(320)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
+
+    if (!menuHost) {
+      menuHost = mount(AppContextMenuHost, { attachTo: document.body })
+    }
 
     const wrapper = mount(OutlineTree, {
       attachTo: document.body,
@@ -75,6 +81,8 @@ describe('OutlineTree virtualization, right-click delete, trash, and keyboard in
     while (mountedWrappers.length > 0) {
       mountedWrappers.pop()?.unmount()
     }
+    menuHost?.unmount()
+    menuHost = null
     document.body.innerHTML = ''
     vi.restoreAllMocks()
   })

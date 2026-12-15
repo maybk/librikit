@@ -51,7 +51,7 @@ const emit = defineEmits<{
   'commit-edit': [title: string]
   'cancel-edit': []
   'restore-focus': []
-  contextmenu: []
+  contextmenu: [event: MouseEvent]
 }>()
 
 const draftTitle = ref(props.chapter.title)
@@ -145,7 +145,7 @@ const handleEditEnter = (ev: KeyboardEvent) => {
     ]"
     @click="handleRowClick"
     @dblclick.stop="!batchSelectMode && emit('start-edit')"
-    @contextmenu="emit('contextmenu')"
+    @contextmenu="emit('contextmenu', $event)"
   >
     <button
       v-if="batchSelectMode"

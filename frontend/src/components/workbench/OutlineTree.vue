@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, toRef, useTemplateRef } from 'vue'
 import { useVirtualizer, type VirtualItem } from '@tanstack/vue-virtual'
-import AppContextMenu from '@/components/base/AppContextMenu.vue'
-import AppContextMenuTrigger from '@/components/base/AppContextMenuTrigger.vue'
-import OutlineContextMenu from '@/components/workbench/OutlineContextMenu.vue'
+import { useContextMenu } from '@/components/base/context-menu'
+import {
+  buildMultiChapterMenuEntries,
+  buildSingleChapterMenuEntries,
+} from '@/components/workbench/chapterMenuEntries'
 import OutlineDialogs from '@/components/workbench/OutlineDialogs.vue'
 import OutlineFooterBar from '@/components/workbench/OutlineFooterBar.vue'
 import OutlineHeaderBar from '@/components/workbench/OutlineHeaderBar.vue'
 import OutlineRow from '@/components/workbench/OutlineRow.vue'
-import { useOutlineContextMenu } from '@/components/workbench/outlineContextMenu'
 import { useOutlineDialogs } from '@/components/workbench/outlineDialogs'
 import { createOutlineKeydownHandler, useOutlineFocus } from '@/components/workbench/outlineFocus'
 import {
@@ -99,19 +100,55 @@ const commitEdit = (chapterId: string, nextTitle: string) => {
   emit('edit-chapter', chapterId, nextTitle, null)
 }
 
-const ctxMenu = useOutlineContextMenu({
-  chapters: toRef(props, 'chapters'),
-  selectedChapterIds: toRef(props, 'selectedChapterIds'),
-  onRename: (id) => {
-    editingChapterId.value = id
-  },
-  onViewDiff: (id) => emit('view-diff', id),
-  onRevert: dialogs.requestRevert,
-  onAttach: (id, dir) => emit('attach-chapter', id, dir),
-  onSetLevel: (id, level) => emit('edit-chapter', id, null, level),
-  onMerge: () => emit('merge-selected'),
-  onDelete: dialogs.requestDelete,
-})
+const contextMenu = useContextMenu()
+const activeContextChapterId = ref<string | null>(null)
+
+const openRowContextMenu = (event: MouseEvent, chapterId: string) => {
+  const chapterIndex = indexById.value.get(chapterId) ?? -1
+  const chapter = chapterIndex >= 0 ? (props.chapters[chapterIndex] ?? null) : null
+  if (!chapter) return
+
+  const inMulti =
+    props.selectedChapterIds.length >= 2 && props.selectedChapterIds.includes(chapterId)
+  const targetIds = inMulti ? [...props.selectedChapterIds] : [chapterId]
+  const entries = inMulti
+    ? buildMultiChapterMenuEntries({
+        targetCount: targetIds.length,
+        totalChapters: props.chapters.length,
+        canMerge: mergeCheck.value.canMerge,
+        onMerge: () => emit('merge-selected'),
+        onDelete: () => dialogs.requestDelete(targetIds),
+      })
+    : buildSingleChapterMenuEntries({
+        headerLabel: formatChapterTitle(chapter),
+        level: chapter.level,
+        edited: Boolean(chapter.edited),
+        allowLevelEdit: chapter.kind === 'heading' || chapter.kind === 'special',
+        canAttachPrevious: chapterIndex > 0,
+        canAttachNext: chapterIndex >= 0 && chapterIndex < props.chapters.length - 1,
+        canDelete: props.chapters.length > 1,
+        testIdPrefix: 'outline-ctx',
+        onRename: () => {
+          editingChapterId.value = chapterId
+        },
+        onViewDiff: () => emit('view-diff', chapterId),
+        onRevert: () => dialogs.requestRevert(chapterId),
+        onAttachPrevious: () => emit('attach-chapter', chapterId, 'previous'),
+        onAttachNext: () => emit('attach-chapter', chapterId, 'next'),
+        onSetLevel: (level) => emit('edit-chapter', chapterId, null, level),
+        onDelete: () => dialogs.requestDelete([chapterId]),
+      })
+
+  activeContextChapterId.value = chapterId
+  contextMenu.open(event, entries, {
+    ariaLabel: t('workbench.outline.contextMenuAria'),
+    testId: 'outline-context-menu',
+    class: 'w-48',
+    onClose: () => {
+      activeContextChapterId.value = null
+    },
+  })
+}
 
 const rowVirtualizer = useVirtualizer(
   computed(() => ({
@@ -205,71 +242,48 @@ const handleKeydown = createOutlineKeydownHandler({
         {{ t('workbench.outline.empty') }}
       </div>
 
-      <AppContextMenu v-else @update:open="ctxMenu.handleContextMenuOpenChange">
-        <AppContextMenuTrigger as-child>
-          <ul
-            role="list"
-            class="relative w-full"
-            :style="{ height: `${rowVirtualizer.getTotalSize()}px` }"
-          >
-            <li
-              v-for="{ vRow, chapter } in virtualRows"
-              :key="chapter.id"
-              class="absolute top-0 left-0 w-full"
-              :style="{ transform: `translateY(${vRow.start}px)` }"
-            >
-              <OutlineRow
-                :chapter="chapter"
-                :chapter-index="indexById.get(chapter.id) ?? -1"
-                :total-chapters="chapters.length"
-                :selected="selectedChapterId === chapter.id"
-                :multi-selected="selectedIdSet.has(chapter.id)"
-                :context-active="
-                  ctxMenu.contextMenu.value.open &&
-                  ctxMenu.contextMenu.value.chapterId === chapter.id
-                "
-                :batch-select-mode="batchSelectMode"
-                :filtered-out="Boolean(matchedNodeIds && !matchedNodeIds.has(chapter.id))"
-                :diagnostic-badge="diagBadgeByChapter.get(chapter.id) ?? null"
-                :split-boundary="splitBoundaryMap.get(chapter.id) ?? null"
-                :editing="editingChapterId === chapter.id"
-                @select="emit('select', chapter.id)"
-                @toggle-multi="emit('toggle-multi', chapter.id)"
-                @range-select="emit('range-select', chapter.id)"
-                @view-diff="emit('view-diff', chapter.id)"
-                @revert="dialogs.requestRevert(chapter.id)"
-                @attach-previous="emit('attach-chapter', chapter.id, 'previous')"
-                @attach-next="emit('attach-chapter', chapter.id, 'next')"
-                @set-level="emit('edit-chapter', chapter.id, null, $event)"
-                @delete="dialogs.requestDelete([chapter.id])"
-                @start-edit="editingChapterId = chapter.id"
-                @commit-edit="commitEdit(chapter.id, $event)"
-                @cancel-edit="editingChapterId = null"
-                @restore-focus="focusRow(chapter.id)"
-                @contextmenu="ctxMenu.prepareChapterContextMenu(chapter.id)"
-              />
-            </li>
-          </ul>
-        </AppContextMenuTrigger>
-
-        <OutlineContextMenu
-          v-if="ctxMenu.contextMenu.value.chapterId"
-          :mode="ctxMenu.contextMenu.value.mode"
-          :chapter="ctxMenu.activeContextChapter.value"
-          :chapter-index="ctxMenu.activeContextIndex.value"
-          :total-chapters="chapters.length"
-          :target-count="ctxMenu.contextMenu.value.targetIds.length"
-          :can-merge="mergeCheck.canMerge"
-          @rename="ctxMenu.handleRename"
-          @view-diff="ctxMenu.handleViewDiff"
-          @revert="ctxMenu.handleRevert"
-          @attach-previous="ctxMenu.handleAttach('previous')"
-          @attach-next="ctxMenu.handleAttach('next')"
-          @set-level="ctxMenu.handleSetLevel"
-          @merge-selected="ctxMenu.handleMerge"
-          @delete="ctxMenu.handleDelete"
-        />
-      </AppContextMenu>
+      <ul
+        v-else
+        role="list"
+        class="relative w-full"
+        :style="{ height: `${rowVirtualizer.getTotalSize()}px` }"
+        @contextmenu.prevent
+      >
+        <li
+          v-for="{ vRow, chapter } in virtualRows"
+          :key="chapter.id"
+          class="absolute top-0 left-0 w-full"
+          :style="{ transform: `translateY(${vRow.start}px)` }"
+        >
+          <OutlineRow
+            :chapter="chapter"
+            :chapter-index="indexById.get(chapter.id) ?? -1"
+            :total-chapters="chapters.length"
+            :selected="selectedChapterId === chapter.id"
+            :multi-selected="selectedIdSet.has(chapter.id)"
+            :context-active="contextMenu.isOpen.value && activeContextChapterId === chapter.id"
+            :batch-select-mode="batchSelectMode"
+            :filtered-out="Boolean(matchedNodeIds && !matchedNodeIds.has(chapter.id))"
+            :diagnostic-badge="diagBadgeByChapter.get(chapter.id) ?? null"
+            :split-boundary="splitBoundaryMap.get(chapter.id) ?? null"
+            :editing="editingChapterId === chapter.id"
+            @select="emit('select', chapter.id)"
+            @toggle-multi="emit('toggle-multi', chapter.id)"
+            @range-select="emit('range-select', chapter.id)"
+            @view-diff="emit('view-diff', chapter.id)"
+            @revert="dialogs.requestRevert(chapter.id)"
+            @attach-previous="emit('attach-chapter', chapter.id, 'previous')"
+            @attach-next="emit('attach-chapter', chapter.id, 'next')"
+            @set-level="emit('edit-chapter', chapter.id, null, $event)"
+            @delete="dialogs.requestDelete([chapter.id])"
+            @start-edit="editingChapterId = chapter.id"
+            @commit-edit="commitEdit(chapter.id, $event)"
+            @cancel-edit="editingChapterId = null"
+            @restore-focus="focusRow(chapter.id)"
+            @contextmenu="openRowContextMenu($event, chapter.id)"
+          />
+        </li>
+      </ul>
     </div>
 
     <OutlineFooterBar

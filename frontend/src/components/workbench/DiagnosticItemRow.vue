@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CornerLeftUp, Scissors, SlidersHorizontal, Trash2 } from '@lucide/vue'
+import { CornerLeftUp, ScissorsLineDashed, SlidersHorizontal, Trash2 } from '@lucide/vue'
 import AppButton from '@/components/base/button/AppButton.vue'
 import { t } from '@/lib/i18n'
 import { formatDiagnosticActionLabel } from '@/presentation/diagnostics'
@@ -216,7 +216,7 @@ const triggerAction = (action: DiagnosticAction) => {
             )
           "
         >
-          <Scissors class="size-3" aria-hidden="true" />
+          <ScissorsLineDashed class="size-3" aria-hidden="true" />
           <span>{{ t('diagnostics.actions.splitHere') }}</span>
         </AppButton>
       </div>

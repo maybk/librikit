@@ -453,4 +453,40 @@ describe('useWorkbenchStore (managed library, chapter editing, trash & clean)', 
     store.restoreIgnoredDiagnostics()
     expect(store.ignoredDiagnosticCodes).toEqual([])
   })
+
+  it('aborts splitChapter when flushing pending editor changes fails and splits cleanly once save succeeds', async () => {
+    const store = useWorkbenchStore()
+    await store.loadMetadata()
+    expect(await store.openBook(BOOK_SANGUO_ID)).toBe(true)
+    await flushPromises()
+
+    await store.setContentMode('edit')
+    await flushPromises()
+    const targetChapterId = store.selectedChapterId!
+    store.updateDraft({
+      body: 'Intro paragraph\n第100章 新起点\nAfter heading',
+    })
+
+    const saveSpy = vi
+      .spyOn(workbenchApi, 'saveChapterContent')
+      .mockRejectedValueOnce(new Error('disk full'))
+    const splitSpy = vi.spyOn(workbenchApi, 'splitChapter')
+
+    try {
+      expect(await store.splitChapter(targetChapterId, 1, '第100章 新起点', 3)).toBe(false)
+      expect(splitSpy).not.toHaveBeenCalled()
+      expect(store.editorStatus).toBe('error')
+
+      // Retrying once persistence recovers flushes edits first, splits cleanly, and enters edit mode on the new chapter.
+      expect(await store.splitChapter(targetChapterId, 1, '第100章 新起点', 3)).toBe(true)
+      await flushPromises()
+      expect(splitSpy).toHaveBeenCalledOnce()
+      expect(store.contentMode).toBe('edit')
+      expect(store.selectedChapterId).not.toBe(targetChapterId)
+      expect(store.draftTitle).toBe('第100章 新起点')
+    } finally {
+      saveSpy.mockRestore()
+      splitSpy.mockRestore()
+    }
+  })
 })

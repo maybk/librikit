@@ -6,17 +6,12 @@
 
 - `button/`：桌面端统一按钮变体与 `AppButton` 组件（默认 `type="button"`）。
 - `card/`：卡片表面变体（`elevated` / `interactive` / `inset` / `divided`）与 `AppCard` 组件。
+- `context-menu/`：全局单实例桌面级上下文菜单服务（`useContextMenu`）、数据驱动菜单项契约、视口碰撞定位与 `<AppContextMenuHost />` 浮层宿主。
 - `AppAlertDialog.vue`：确认对话框根组件（透传 `reka-ui` `AlertDialogRoot`）。
 - `AppAlertDialogCancel.vue`：确认对话框取消触发器包装组件（透传 `reka-ui` `AlertDialogCancel`）。
 - `AppAlertDialogContent.vue`：确认对话框内容壳层，统一遮罩、圆角、单层浮层阴影与像素锁定宽度（`sm` / `md`）。
 - `AppAlertDialogDescription.vue`：确认对话框说明文案组件。
 - `AppAlertDialogTitle.vue`：确认对话框主标题组件。
-- `AppContextMenu.vue`：上下文菜单根组件（透传 `reka-ui` `ContextMenuRoot`）。
-- `AppContextMenuContent.vue`：桌面紧凑密度上下文菜单浮层容器（含 Portal、碰撞翻转与单层浮层阴影）。
-- `AppContextMenuItem.vue`：上下文菜单单项组件（支持危险态与禁用态）。
-- `AppContextMenuLabel.vue`：上下文菜单分组标题组件。
-- `AppContextMenuSeparator.vue`：上下文菜单分组分隔线。
-- `AppContextMenuTrigger.vue`：上下文菜单触发器包装组件（支持 `as-child` 事件委托单实例挂载）。
 - `AppDialogContent.vue`：模态弹窗内容壳层，封装四档锁定宽度、居中/顶部定位（`placement`）、自适应/定高模式（`height`）、Portal 挂载、缩放淡入动效与关闭按钮。
 - `AppDialogDescription.vue`：弹窗副标题说明组件。
 - `AppDialogTitle.vue`：弹窗主标题组件。

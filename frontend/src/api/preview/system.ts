@@ -42,4 +42,18 @@ export const systemApi: SystemPort = {
       window.open(GITHUB_REPO_URL, '_blank', 'noopener,noreferrer')
     }
   },
+
+  async readClipboardText(): Promise<string> {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) {
+      throw new Error('Clipboard read unavailable')
+    }
+    return await navigator.clipboard.readText()
+  },
+
+  async writeClipboardText(text: string): Promise<void> {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      throw new Error('Clipboard write unavailable')
+    }
+    await navigator.clipboard.writeText(text)
+  },
 }

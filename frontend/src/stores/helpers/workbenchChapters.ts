@@ -154,7 +154,8 @@ export function createWorkbenchChaptersFlow(
   ): Promise<boolean> => {
     const bookId = state.bookState.value?.book.id
     if (!bookId) return false
-    await editor.flushPendingEdit()
+    const saved = await editor.flushPendingEdit()
+    if (!saved) return false
     try {
       const res = await workbenchApi.splitChapter(bookId, chapterId, splitLine, newTitle, level)
       if (!state.isCurrent(bookId)) return false
@@ -173,7 +174,8 @@ export function createWorkbenchChaptersFlow(
   const mergeChapters = async (chapterIds: string[], title = ''): Promise<boolean> => {
     const bookId = state.bookState.value?.book.id
     if (!bookId || chapterIds.length < 2) return false
-    await editor.flushPendingEdit()
+    const saved = await editor.flushPendingEdit()
+    if (!saved) return false
     try {
       const res = await workbenchApi.mergeChapters(bookId, chapterIds, title)
       if (!state.isCurrent(bookId)) return false
@@ -199,7 +201,8 @@ export function createWorkbenchChaptersFlow(
   const attachChapter = async (chapterId: string, direction: AttachDirection): Promise<boolean> => {
     const bookId = state.bookState.value?.book.id
     if (!bookId) return false
-    await editor.flushPendingEdit()
+    const saved = await editor.flushPendingEdit()
+    if (!saved) return false
     try {
       const res = await workbenchApi.attachChapter(bookId, chapterId, direction)
       if (!state.isCurrent(bookId)) return false

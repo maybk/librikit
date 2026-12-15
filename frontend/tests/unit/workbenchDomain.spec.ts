@@ -3,6 +3,7 @@ import {
   buildChapterDiagnosticBadgeMap,
   buildCleanRulesFromDefs,
   buildSplitBoundaryMap,
+  canSplitChapterAtLine,
   checkMergeSelection,
   collectSuspiciousChapterIds,
   computeOutlineSummary,
@@ -309,6 +310,11 @@ describe('workbench domain & validation', () => {
       'Chapter 9 Final',
     )
     expect(suggestSplitTitleFromLine('   ', 'Fallback')).toBe('Fallback')
+    expect(canSplitChapterAtLine(0, 0, true)).toBe(false)
+    expect(canSplitChapterAtLine(0, 3, true)).toBe(true)
+    expect(canSplitChapterAtLine(0, 3, false)).toBe(false)
+    expect(canSplitChapterAtLine(1, 3, false)).toBe(true)
+    expect(canSplitChapterAtLine(3, 3, true)).toBe(false)
   })
 
   it('precompiles search replacement previewers for literal and regex templates', () => {

@@ -10,7 +10,7 @@
 - `usePresetsStore.ts`：四类预设目录、启停排序、规则实时测试与导入导出状态。
 - `useTasksStore.ts`：后台任务摘要列表、按需详情加载与防串台保护、尝试号/修订号/单调进度防护、筛选与侧栏运行数同步。
 - `useSettingsStore.ts`：应用通用与外观设置的读取、串行保存、跨窗口单调修订号同步与实时订阅。
-- `useSystemStore.ts`：宿主系统信息、文件/目录选择、本地定位/打开与仓库外链跳转。
+- `useSystemStore.ts`：宿主系统信息、文件/目录选择、原生剪贴板、本地定位/打开与仓库外链跳转。
 - `useUpdateStore.ts`：统一更新状态机订阅、手动检查、跳过版本、两阶段下载安装与独立更新窗口唤起编排。
 - `useDesktopWindowStore.ts`：三端平台形态识别、全屏/最大化状态与侧栏折叠控制。
 - `useFocusReadingStore.ts`：专注阅读模式开关、进入前工作台栏位快照恢复与左右翼抽屉悬停/固定状态机。

@@ -1,5 +1,5 @@
 import * as SystemAPI from '@bindings/librikit/internal/api/systemapi'
-import { Events } from '@wailsio/runtime'
+import { Clipboard, Events } from '@wailsio/runtime'
 import type { SystemPort } from '@/api/ports'
 import type { DroppedFilesEvent, SystemInfo } from '@/types/system'
 import { APP_NAVIGATE_EVENT, WINDOW_FILES_DROPPED_EVENT } from './events'
@@ -60,5 +60,14 @@ export const systemApi: SystemPort = {
 
   async openRepository(): Promise<void> {
     await SystemAPI.OpenRepository()
+  },
+
+  async readClipboardText(): Promise<string> {
+    const text = await Clipboard.Text()
+    return typeof text === 'string' ? text : ''
+  },
+
+  async writeClipboardText(text: string): Promise<void> {
+    await Clipboard.SetText(text)
   },
 }

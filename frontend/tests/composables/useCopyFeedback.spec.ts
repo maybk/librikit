@@ -1,6 +1,9 @@
 import { effectScope } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { systemApi } from '@/api/system'
 import { useCopyFeedback } from '@/composables/useCopyFeedback'
+import { useNoticeStore } from '@/stores/useNoticeStore'
 
 describe('useCopyFeedback', () => {
   const originalClipboard = navigator.clipboard
@@ -11,6 +14,8 @@ describe('useCopyFeedback', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
+    setActivePinia(undefined)
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: originalClipboard,
@@ -65,5 +70,26 @@ describe('useCopyFeedback', () => {
     resolveWrite()
     expect(await pending).toBe(false)
     expect(state.copiedKey.value).toBeNull()
+  })
+
+  it('delegates to host clipboard via SystemStore when Pinia is active and warns once on failure', async () => {
+    setActivePinia(createPinia())
+    const writeSpy = vi
+      .spyOn(systemApi, 'writeClipboardText')
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('denied'))
+
+    const scope = effectScope()
+    const state = scope.run(() => useCopyFeedback(500))!
+    try {
+      expect(await state.copy('native-copy', 'host')).toBe(true)
+      expect(writeSpy).toHaveBeenCalledWith('native-copy')
+      expect(state.copiedKey.value).toBe('host')
+
+      expect(await state.copy('fail-copy', 'host')).toBe(false)
+      expect(useNoticeStore().notices.filter((n) => n.tone === 'warn')).toHaveLength(1)
+    } finally {
+      scope.stop()
+    }
   })
 })

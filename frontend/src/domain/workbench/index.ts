@@ -22,6 +22,7 @@ export {
 } from './diagnostics'
 export {
   buildSplitBoundaryMap,
+  canSplitChapterAtLine,
   checkMergeSelection,
   computeOutlineSummary,
   MANUAL_SPLIT_RULE_ID,
