@@ -344,10 +344,9 @@ func Run(assets embed.FS) error {
 				}
 			},
 		},
-		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: false,
-		},
-		Linux: linuxAppOptions(),
+		Mac:     macAppOptions(),
+		Windows: windowsAppOptions(),
+		Linux:   linuxAppOptions(),
 	})
 
 	if appMenu := applicationMenuForPlatform(runtime.GOOS); appMenu != nil {
@@ -392,8 +391,21 @@ func Run(assets embed.FS) error {
 	return nil
 }
 
+func macAppOptions() application.MacOptions {
+	return application.MacOptions{
+		ApplicationShouldTerminateAfterLastWindowClosed: false,
+	}
+}
+
+func windowsAppOptions() application.WindowsOptions {
+	return application.WindowsOptions{
+		DisableQuitOnLastWindowClosed: true,
+	}
+}
+
 func linuxAppOptions() application.LinuxOptions {
 	return application.LinuxOptions{
-		ApplicationID: ApplicationID,
+		ApplicationID:                 ApplicationID,
+		DisableQuitOnLastWindowClosed: true,
 	}
 }

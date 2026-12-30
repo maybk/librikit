@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"slices"
 	"testing"
 	"unsafe"
@@ -119,5 +120,65 @@ func TestTrayMenuStructureAndBilingualUpdateRefresh(t *testing.T) {
 	populateTrayMenu(menu, enLabels, enAvail, trayActions{})
 	if menu.ItemAt(0).Label() != "Workbench" || !menu.ItemAt(1).IsSeparator() || menu.ItemAt(2).Label() != "Update to v0.2.0…" || !menu.ItemAt(2).Enabled() || menu.ItemAt(3).Label() != "Quit" || menu.ItemAt(4) != nil {
 		t.Fatal("en-US tray menu must contain Workbench / Separator / Update to v0.2.0… / Quit")
+	}
+}
+
+func TestTrayConfigForPlatform(t *testing.T) {
+	icons := iconSet{
+		trayTemplateIcon: []byte("darwin-template"),
+		trayWindowsIcon:  []byte("windows-ico"),
+		trayColorIcon:    []byte("linux-color"),
+	}
+
+	cases := []struct {
+		goos            string
+		wantIcon        []byte
+		wantTemplate    bool
+		wantLabel       string
+		wantTooltip     string
+		wantClickToShow bool
+	}{
+		{
+			goos:            "darwin",
+			wantIcon:        icons.trayTemplateIcon,
+			wantTemplate:    true,
+			wantTooltip:     ApplicationName,
+			wantClickToShow: false,
+		},
+		{
+			goos:            "windows",
+			wantIcon:        icons.trayWindowsIcon,
+			wantTemplate:    false,
+			wantTooltip:     ApplicationName,
+			wantClickToShow: true,
+		},
+		{
+			goos:            "linux",
+			wantIcon:        icons.trayColorIcon,
+			wantTemplate:    false,
+			wantLabel:       ApplicationName,
+			wantClickToShow: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.goos, func(t *testing.T) {
+			cfg := trayConfigForPlatform(tc.goos, icons)
+			if !bytes.Equal(cfg.icon, tc.wantIcon) {
+				t.Fatalf("%s tray icon = %q, want %q", tc.goos, cfg.icon, tc.wantIcon)
+			}
+			if cfg.template != tc.wantTemplate {
+				t.Fatalf("%s template = %v, want %v", tc.goos, cfg.template, tc.wantTemplate)
+			}
+			if cfg.label != tc.wantLabel {
+				t.Fatalf("%s label = %q, want %q", tc.goos, cfg.label, tc.wantLabel)
+			}
+			if cfg.tooltip != tc.wantTooltip {
+				t.Fatalf("%s tooltip = %q, want %q", tc.goos, cfg.tooltip, tc.wantTooltip)
+			}
+			if cfg.clickToShow != tc.wantClickToShow {
+				t.Fatalf("%s clickToShow = %v, want %v", tc.goos, cfg.clickToShow, tc.wantClickToShow)
+			}
+		})
 	}
 }

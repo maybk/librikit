@@ -97,12 +97,6 @@ func TestLoadIconsAndPlatformSelection(t *testing.T) {
 			bodyWidth, bodyHeight, minX, minY, maxX, maxY)
 	}
 
-	if icon := loaded.trayIconForPlatform("darwin"); !icon.template || !bytes.Equal(icon.icon, loaded.trayTemplateIcon) {
-		t.Fatal("darwin must use template tray icon")
-	}
-	if icon := loaded.trayIconForPlatform("windows"); icon.template || !bytes.Equal(icon.icon, loaded.trayWindowsIcon) {
-		t.Fatal("windows must use multi-frame tray ICO in non-template mode")
-	}
 	sizes := icoFrameSizes(t, loaded.trayWindowsIcon)
 	for _, want := range []int{16, 20, 24, 32} {
 		if !sizes[want] {
@@ -116,9 +110,6 @@ func TestLoadIconsAndPlatformSelection(t *testing.T) {
 	}
 	if trayColorImg.Bounds().Dx() != 64 || trayColorImg.Bounds().Dy() != 64 {
 		t.Fatalf("trayColorIcon size = %dx%d, want 64x64", trayColorImg.Bounds().Dx(), trayColorImg.Bounds().Dy())
-	}
-	if icon := loaded.trayIconForPlatform("linux"); icon.template || !bytes.Equal(icon.icon, loaded.trayColorIcon) {
-		t.Fatal("linux must use 64x64 full-color trayColorIcon in non-template mode")
 	}
 }
 
@@ -280,5 +271,17 @@ func TestPlatformBuildMetadataAndLinuxIdentity(t *testing.T) {
 	linuxOpts := linuxAppOptions()
 	if linuxOpts.ApplicationID != ApplicationID || linuxOpts.ProgramName != "" {
 		t.Fatalf("unexpected LinuxOptions: %+v (want ApplicationID=%q, empty ProgramName)", linuxOpts, ApplicationID)
+	}
+}
+
+func TestPlatformAppOptionsKeepTrayResident(t *testing.T) {
+	if macAppOptions().ApplicationShouldTerminateAfterLastWindowClosed {
+		t.Fatal("macOS must keep running in system tray after last window closes")
+	}
+	if !windowsAppOptions().DisableQuitOnLastWindowClosed {
+		t.Fatal("Windows must disable quit on last window closed to stay resident in tray")
+	}
+	if !linuxAppOptions().DisableQuitOnLastWindowClosed {
+		t.Fatal("Linux must disable quit on last window closed to stay resident in tray")
 	}
 }

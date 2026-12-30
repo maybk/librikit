@@ -3,17 +3,17 @@ module librikit
 go 1.27.5
 
 require (
-	github.com/dlclark/regexp2/v2 v2.14.0
+	github.com/dlclark/regexp2/v2 v2.19.0
 	github.com/ebitengine/purego v0.11.3
-	github.com/wailsapp/wails/v3 v3.1.0
+	github.com/wailsapp/wails/v3 v3.2.0
 	github.com/wlynxg/chardet v1.0.5
-	github.com/yuin/goldmark v1.8.7
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 )
 
 require (
-	github.com/coder/websocket v1.8.16 // indirect
+	github.com/coder/websocket v1.8.17 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	golang.org/x/term v0.49.0 // indirect

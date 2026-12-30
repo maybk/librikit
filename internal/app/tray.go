@@ -24,10 +24,13 @@ type iconSet struct {
 	trayColorIcon    []byte // Linux StatusNotifierItem 彩色 PNG
 }
 
-// trayIcon 描述某个平台的托盘图标装配方式。
-type trayIcon struct {
-	icon     []byte
-	template bool // 仅 macOS：交由 AppKit 按菜单栏外观着色
+// trayPlatformConfig 描述某个平台的托盘图标、标题提示与左键点击装配策略。
+type trayPlatformConfig struct {
+	icon        []byte
+	template    bool   // 仅 macOS：交由 AppKit 按菜单栏外观着色
+	label       string // 仅 Linux：StatusNotifierItem 标题（Tooltip 标题复用 label，避免重复传入相同 tooltip）
+	tooltip     string // macOS 与 Windows 悬停提示
+	clickToShow bool   // Windows 与 Linux 左键单击直接显示主窗口；macOS 保持原生菜单行为
 }
 
 func loadIcons(assets fs.FS) (iconSet, error) {
@@ -52,14 +55,26 @@ func loadIcons(assets fs.FS) (iconSet, error) {
 	return icons, nil
 }
 
-func (s iconSet) trayIconForPlatform(goos string) trayIcon {
+func trayConfigForPlatform(goos string, icons iconSet) trayPlatformConfig {
 	switch goos {
 	case "darwin":
-		return trayIcon{icon: s.trayTemplateIcon, template: true}
+		return trayPlatformConfig{
+			icon:     icons.trayTemplateIcon,
+			template: true,
+			tooltip:  ApplicationName,
+		}
 	case "windows":
-		return trayIcon{icon: s.trayWindowsIcon}
+		return trayPlatformConfig{
+			icon:        icons.trayWindowsIcon,
+			tooltip:     ApplicationName,
+			clickToShow: true,
+		}
 	default:
-		return trayIcon{icon: s.trayColorIcon}
+		return trayPlatformConfig{
+			icon:        icons.trayColorIcon,
+			label:       ApplicationName,
+			clickToShow: true,
+		}
 	}
 }
 
@@ -186,18 +201,19 @@ func (t *trayController) init(appCtx context.Context, deps trayDeps) {
 	icons := deps.icons
 
 	tray := wailsApp.SystemTray.New()
-	if icon := icons.trayIconForPlatform(runtime.GOOS); icon.template {
-		tray.SetTemplateIcon(icon.icon)
+	cfg := trayConfigForPlatform(runtime.GOOS, icons)
+	if cfg.template {
+		tray.SetTemplateIcon(cfg.icon)
 	} else {
-		tray.SetIcon(icon.icon)
+		tray.SetIcon(cfg.icon)
 	}
-	tray.SetTooltip(ApplicationName)
-	if runtime.GOOS == "linux" {
-		// Linux StatusNotifierItem 未实现 setTooltip，其标题与提示均取自 label。
-		tray.SetLabel(ApplicationName)
+	if cfg.tooltip != "" {
+		tray.SetTooltip(cfg.tooltip)
 	}
-	if runtime.GOOS != "darwin" {
-		// Windows 与 Linux 左键单击托盘直接显示并聚焦主窗口；macOS 保持原生菜单行为。
+	if cfg.label != "" {
+		tray.SetLabel(cfg.label)
+	}
+	if cfg.clickToShow {
 		tray.OnClick(windowCtrl.Show)
 	}
 
